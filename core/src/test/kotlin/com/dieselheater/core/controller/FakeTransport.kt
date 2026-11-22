@@ -176,6 +176,16 @@ open class FakeTransport(
     fun wrote(frame: ByteArray, from: Int = 0): Boolean = count(frame, from) > 0
 }
 
+/** Answers normally until [junk] is set, then answers every poll with a frame that is no status. */
+class JunkTransport(scope: CoroutineScope) : FakeTransport(scope) {
+    var junk = false
+    override suspend fun write(uuid: String, data: ByteArray) {
+        if (!junk) return super.write(uuid, data)
+        writes += data.copyOf()
+        reply(byteArrayOf(1, 2, 3))
+    }
+}
+
 /** Answers everything with the CBFF 'locked' beacon, never a status. */
 class LockedCbffTransport(scope: CoroutineScope) : FakeTransport(scope) {
     override suspend fun write(uuid: String, data: ByteArray) {

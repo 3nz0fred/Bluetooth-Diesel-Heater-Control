@@ -476,6 +476,7 @@ class HeaterController(
      * kept, the loss alerted) and releases the dead link. Does nothing unless connected or detecting.
      */
     suspend fun linkLost() = onLoop {
+        if (demo) return@onLoop Unit                // the demo heater is simulated: Bluetooth state is none of its business
         val job = scope.async { dropLink("Bluetooth turned off or the link went away") }
         awaitDetached(job, 10.0, "Link lost")
         Unit
@@ -1127,6 +1128,9 @@ class HeaterController(
         val p = proto
         if (p != null) {
             val ok = p.parse(data)
+            // Progress for the watchdog: a status, or a protocol that says what is wrong (a heater refusing the PIN
+            // beacons forever: that is a wrong PIN, not a dead link). Junk and echoes earn nothing.
+            if (ok || !p.problem.isNullOrEmpty()) lastProgress = mono.now()
             var actions: List<Action> = emptyList()
             var epoch = emergencyEpoch
             var busy = false

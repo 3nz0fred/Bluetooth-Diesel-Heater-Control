@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.dieselheater.app.service.owedWording
 import com.dieselheater.app.ui.disconnectWarning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -272,8 +273,7 @@ private fun OwedProgramme(status: ProgramStatus, onEStop: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ProgramCard(status)
             Text(
-                "The heater is out of reach, so this ends the moment it answers. E-STOP is queued now and goes out first. " +
-                    "Stop and the other controls come back once it has answered.",
+                owedWording(status),
                 style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontSize = 13.sp),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { EStopButton(onEStop) }

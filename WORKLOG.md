@@ -43,3 +43,6 @@ is in [docs/plans/ledger.md](docs/plans/ledger.md); the design and plan are in [
   connected, unusable buttons didn't look disabled, "Reconnect on launch" did nothing) plus ten
   minor items. Re-review: ready to hand over.
 - Results: 3,386 core tests, 97 app unit tests, 37 connected tests, all passing; APK 3.86 MB.
+
+## 2026-11-22 — v1.0.1 polish
+- Fixed the five leftovers from the final re-review (N1-N5): the PIN-refusing CBFF watchdog cycle (any frame counts as progress), the notification countdown before the programme timer starts ("Starting…"), the double alert on resume, the owed-programme wording, and the demo ignoring Bluetooth off. Test-first; version 1.0.1 (code 2).

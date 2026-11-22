@@ -98,10 +98,21 @@ private fun progressOf(p: ProgramStatus?): Pair<Int, Int>? {
     return done to total.toInt()
 }
 
+/**
+ * The engine starts a programme's timer only once the heater reports running, so until then the time left is
+ * still the whole time. That is "starting": no countdown and no end time.
+ */
+private fun timerStarted(p: ProgramStatus?): Boolean {
+    val left = p?.remainingS ?: return true
+    val total = p.totalS ?: return true
+    return total <= 0.0 || left < total
+}
+
 private fun endsAt(p: ProgramStatus?, nowMs: Long): Long? {
     if (p?.program == null) return null
     val left = p.remainingS ?: return null
     if (left <= 0.0) return null
+    if (!timerStarted(p)) return null
     return nowMs + (left * 1000).toLong()
 }
 
@@ -115,7 +126,8 @@ private fun stateText(s: Snapshot): String {
     temperatures(st)?.let { parts += it }
     if (p?.program != null) {
         val label = programmeLabel(p.program!!)
-        parts += label                                // the time left is the notification's own countdown
+        // the time left is the notification's own countdown; until the programme's timer starts there is none
+        parts += if (timerStarted(p)) label else "$label · Starting…"
     }
     return parts.joinToString(" · ")
 }
@@ -151,9 +163,26 @@ fun notificationModel(s: Snapshot, nowMs: Long = System.currentTimeMillis()): No
     }
 }
 
+/** The programme's end has fallen due (or an ending is already being sent): it is finished the moment the heater answers. */
+internal fun endingDue(p: ProgramStatus): Boolean =
+    p.finishing == "restore" || p.finishing == "stop" || (p.program != null && (p.remainingS ?: 1.0) <= 0.0)
+
+/** What the Connect screen's owed-programme panel tells the user while the heater is out of reach. */
+internal fun owedWording(p: ProgramStatus): String {
+    val first = when {
+        p.emergency == "sending" -> "The heater is out of reach. E-STOP is queued: it goes out first as soon as the heater answers."
+        endingDue(p) -> "The heater is out of reach. The programme's time is up, so it is ended as soon as the heater answers."
+        else -> "The heater is out of reach. The programme keeps its own time and ends on schedule; " +
+            "if the heater is not back by then, it ends as soon as the heater answers."
+    }
+    val estop = if (p.emergency == "sending") "" else " Press E-STOP to queue an emergency stop: it goes out first when the heater answers."
+    return "$first$estop Stop and the other controls come back once it has answered."
+}
+
 /** The link is down: say so, and what is waiting (a queued emergency stop in particular). */
 private fun reconnectingText(p: ProgramStatus?): String = when {
     p?.emergency == "sending" -> "Emergency stop queued — sent when back in range"
-    p?.program != null -> "Out of range — reconnecting · ${programmeLabel(p.program!!)} ends when back"
+    p?.program != null && endingDue(p) -> "Out of range — reconnecting · ${programmeLabel(p.program!!)} ends the moment the heater answers"
+    p?.program != null -> "Out of range — reconnecting · ${programmeLabel(p.program!!)} still running, ends on time"
     else -> "Out of range — reconnecting"
 }

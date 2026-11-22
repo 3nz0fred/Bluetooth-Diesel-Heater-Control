@@ -59,7 +59,7 @@ class NotificationModelTest {
         // I1: no state yet (the heater has not answered), but the programme is owed
         val s = snap(link = "reconnecting", phase = null, program = "turbo", remainingS = 600.0, totalS = 900.0)
         val m = notificationModel(s)
-        assertEquals("Out of range — reconnecting · turbo ends when back", m.text)
+        assertEquals("Out of range — reconnecting · turbo still running, ends on time", m.text)
         assertEquals(listOf(NotifAction.EMERGENCY_STOP), m.actions)
         assertTrue(heaterBusy(s))
         val ending = notificationModel(snap(link = "reconnecting", phase = null, program = "turbo", remainingS = 0.0, totalS = 900.0, exitPending = true))
@@ -69,7 +69,7 @@ class NotificationModelTest {
     @Test
     fun `unrecognised_heater_is_not_busy`() {
         // M1: connected, nothing identified, nothing owed: no wake lock, no Stop that can only fail
-        val s = snap(phase = null, error = NO_PROTOCOL_TEXT)
+        val s = snap(phase = null, error = com.dieselheater.core.controller.NO_PROTOCOL)
         assertFalse(heaterBusy(s))
         val m = notificationModel(s)
         assertEquals("Heater not recognised", m.text)
@@ -160,6 +160,36 @@ class NotificationModelTest {
         assertEquals(listOf(NotifAction.DISCONNECT), notificationModel(snap(link = "connecting", phase = null)).actions)
         assertEquals("Waiting for the first reading…", notificationModel(snap(phase = null)).text)
     }
-}
 
-private const val NO_PROTOCOL_TEXT = "Connected, but the device didn't answer in any supported heater protocol."
+    @Test
+    fun `v101_no_countdown_until_the_programme_timer_has_started`() {
+        // N2: Turbo held from off: self-test and ignition, the engine has no end time yet (remaining == total)
+        val a = notificationModel(snap(phase = "ignition", program = "turbo", remainingS = 900.0, totalS = 900.0), nowMs = 1_000_000L)
+        val b = notificationModel(snap(phase = "ignition", program = "turbo", remainingS = 900.0, totalS = 900.0), nowMs = 1_006_000L)
+        assertNull(a.endsAtMs)
+        assertTrue(a.text.contains("Starting…"), a.text)
+        assertEquals(a, stabilised(b, a), "an unchanged model is not re-posted")
+        // the timer starts: now there is an end time
+        val c = notificationModel(snap(program = "turbo", remainingS = 899.0, totalS = 900.0), nowMs = 1_007_000L)
+        assertEquals(1_007_000L + 899_000L, c.endsAtMs)
+        assertFalse(c.text.contains("Starting"), c.text)
+    }
+
+    @Test
+    fun `v101_owed_programme_wording_says_what_is_true_for_each_case`() {
+        // N4
+        val due = notificationModel(snap(link = "reconnecting", phase = null, program = "turbo", remainingS = 0.0, totalS = 900.0)).text
+        val notDue = notificationModel(snap(link = "reconnecting", phase = null, program = "turbo", remainingS = 480.0, totalS = 900.0)).text
+        assertEquals("Out of range — reconnecting · turbo ends the moment the heater answers", due)
+        assertEquals("Out of range — reconnecting · turbo still running, ends on time", notDue)
+        for (t in listOf(due, notDue)) assertFalse(t.contains("ends when back"), t)
+        val queued = owedWording(snap(link = "reconnecting", phase = null, emergency = "sending").program!!)
+        assertTrue(queued.contains("E-STOP is queued") && queued.contains("goes out first"), queued)
+        val avail = owedWording(snap(link = "reconnecting", phase = null, program = "turbo", remainingS = 480.0, totalS = 900.0).program!!)
+        assertTrue(avail.contains("Press E-STOP"), avail)
+        assertFalse(avail.contains("moment it answers"), avail)
+        assertFalse(avail.contains("queued now"), avail)
+        val dueText = owedWording(snap(link = "reconnecting", phase = null, program = "turbo", remainingS = 0.0, totalS = 900.0).program!!)
+        assertTrue(dueText.contains("as soon as the heater answers"), dueText)
+    }
+}

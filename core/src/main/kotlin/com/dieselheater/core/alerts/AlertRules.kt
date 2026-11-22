@@ -43,7 +43,10 @@ private fun label(kind: String?): String = when (kind) {
 
 private fun capitalised(s: String) = s.replaceFirstChar { it.uppercaseChar() }
 
-class AlertRules {
+/** How long after a resume its own first reconnect may stay quiet; after that a loss is alerted as normal. */
+const val RESUME_QUIET_MS = 60_000L
+
+class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
     /** The programme last seen running: [away] once its end fell due while the link was down. */
     private data class Track(val kind: String, val then: String?, val remaining: Double?, val away: Boolean)
 
@@ -60,16 +63,20 @@ class AlertRules {
     private var system24 = false                   // a reading above 16 V was seen on this heater
     private var coHigh = false
     private var notice: String? = null
+    private var resumeUntil = 0L
+    private var resumeWaiting = false                // resumed after a kill and not yet connected once
 
     /** Alerts raised going from [prev] (the snapshot given last time; null at first) to [now]. */
     fun next(prev: Snapshot?, now: Snapshot): List<Alert> {
         val out = mutableListOf<Alert>()
         if (prev != null && prev.device?.address != now.device?.address) forgetHeater()
         resumed(now, out)
+        if (now.link == "connected") resumeWaiting = false      // connected once: the resume's own reconnect is over
         if (now.device == null || now.link == "idle") {
             // left the heater (the user's own doing) or never had one: nothing to report or carry over
             track = null
             linkLost = false
+            resumeWaiting = false
             finishingAway = false
             return out
         }
@@ -89,6 +96,7 @@ class AlertRules {
         lastKind = null
         lastFinishing = null
         linkLost = false
+        resumeWaiting = false
         finishingAway = false
         failed = false
         emergency = null
@@ -104,6 +112,8 @@ class AlertRules {
         if (n != null && n.startsWith(RESUMED_NOTICE_PREFIX)) {
             if (notice != n) {
                 notice = n
+                resumeWaiting = true
+                resumeUntil = clock() + RESUME_QUIET_MS
                 out += Alert(AlertKind.RESUMED_AFTER_KILL, "Programme resumed", n)
             }
         } else {
@@ -116,11 +126,17 @@ class AlertRules {
 
     private fun linkLoss(now: Snapshot, p: ProgramStatus, out: MutableList<Alert>) {
         when (now.link) {
-            "reconnecting" -> if (!linkLost && owes(p)) {
+            // the resume's own first reconnect is not a loss: it was already announced by "Programme resumed"
+            "reconnecting" -> if (resumeWaiting && clock() < resumeUntil) {
+                // quiet for now; once the window has passed a loss alerts as normal
+            } else if (!linkLost && owes(p)) {
                 linkLost = true
                 out += Alert(AlertKind.LINK_LOST_DURING_PROGRAMME, "Lost the heater", lostText(p))
             }
-            "connected" -> linkLost = false
+            "connected" -> {
+                linkLost = false
+                resumeWaiting = false
+            }
         }
     }
 

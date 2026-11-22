@@ -194,4 +194,50 @@ class AlertRulesTest {
         )
         assertEquals(emptyList<Alert>(), alerts)
     }
+
+    @Test
+    fun `v101_a_resume_does_not_also_say_lost_the_heater_for_its_own_first_reconnect`() {
+        // N3
+        val n = "The phone stopped the app — resumed turbo"
+        val rules = AlertRules()
+        val resumed = snap(link = "reconnecting", fresh = false, state = null,
+            program = prog("turbo", "restore", remaining = 600.0), notice = n)
+        val first = rules.feed(resumed)
+        assertEquals(listOf(AlertKind.RESUMED_AFTER_KILL), first.map { it.kind }, "$first")
+        val connected = snap(program = prog("turbo", "restore", remaining = 590.0), notice = n)
+        assertTrue(rules.next(resumed, connected).isEmpty())
+        // lost after the resumed programme has connected once: that is worth an alert
+        val lost = snap(link = "reconnecting", fresh = false, program = prog("turbo", "restore", remaining = 580.0), notice = n)
+        assertEquals(listOf(AlertKind.LINK_LOST_DURING_PROGRAMME), rules.next(connected, lost).map { it.kind })
+    }
+
+    @Test
+    fun `resume_suppression_clears_on_connect_without_programme`() {
+        var now = 0L
+        val rules = AlertRules { now }
+        val n = "The phone stopped the app — resumed turbo"
+        val resumed = snap(link = "reconnecting", fresh = false, state = null, program = prog("turbo", "restore", remaining = 600.0), notice = n)
+        rules.feed(resumed)
+        val noProg = snap(program = prog(), notice = n)                  // connected, the programme already gone
+        rules.next(resumed, noProg)
+        now = 5_000
+        val again = snap(program = prog("turbo", "restore", remaining = 500.0), notice = n)
+        rules.next(noProg, again)
+        val lost = snap(link = "reconnecting", fresh = false, program = prog("turbo", "restore", remaining = 490.0), notice = n)
+        assertEquals(listOf(AlertKind.LINK_LOST_DURING_PROGRAMME), rules.next(again, lost).map { it.kind })
+    }
+
+    @Test
+    fun `resume_that_never_connects_alerts_after_the_window`() {
+        var now = 0L
+        val rules = AlertRules { now }
+        val n = "The phone stopped the app — resumed turbo"
+        val resumed = snap(link = "reconnecting", fresh = false, state = null, program = prog("turbo", "restore", remaining = 600.0), notice = n)
+        assertEquals(listOf(AlertKind.RESUMED_AFTER_KILL), rules.feed(resumed).map { it.kind })
+        now = 30_000
+        assertTrue(rules.next(resumed, resumed.copy(program = prog("turbo", "restore", remaining = 570.0))).isEmpty())
+        now = 61_000
+        val later = resumed.copy(program = prog("turbo", "restore", remaining = 539.0))
+        assertEquals(listOf(AlertKind.LINK_LOST_DURING_PROGRAMME), rules.next(resumed, later).map { it.kind })
+    }
 }

@@ -166,4 +166,39 @@ class FixWaveTest {
         val commands = t.writes.drop(mark).filterNot { it.contentEquals(STATUS_REQ) }
         assertArrayEquals(build(3, 0), commands.first())
     }
+
+    @Test
+    fun `v101_a_heater_that_refuses_the_pin_is_not_cycled_by_the_watchdog`() = ctest { r ->
+        // N1: a locked CBFF answers every poll, but never with a status; that is a wrong PIN, not a dead link
+        val (c, t) = r.make(LockedCbffTransport(backgroundScope), cfg)
+        c.connect(ADDR)
+        assertTrue(waitFor(8.0) { c.snap().link == "connected" })
+        delay(120_000)
+        assertEquals("connected", c.snap().link)
+        assertEquals(1, t.connects, "no reconnect cycle")
+        assertTrue("PIN" in (c.snap().error ?: ""), "the PIN hint stays: ${c.snap().error}")
+    }
+
+    @Test
+    fun `v101_the_demo_heater_ignores_bluetooth_going_off`() = ctest { r ->
+        // N5
+        val c = r.controller({ com.dieselheater.core.sim.SimTransport(60.0, com.dieselheater.core.sim.SimHeater(random = kotlin.random.Random(3)), backgroundScope) }, cfg)
+        c.startDemo()
+        assertTrue(waitFor { c.snap().link == "connected" })
+        c.linkLost()
+        assertEquals("connected", c.snap().link)
+        delay(5_000)
+        assertEquals("connected", c.snap().link)
+    }
+
+    @Test
+    fun `junk_only_link_is_still_dropped_by_the_watchdog`() = ctest { r ->
+        val jt = JunkTransport(backgroundScope)
+        val (c, t) = r.make(jt, cfg)
+        c.connect(ADDR)
+        assertTrue(waitFor(8.0) { c.snap().fresh })
+        jt.junk = true
+        t.failConnect = TransportException(TransportException.Kind.FAILED, "out of range")
+        assertTrue(waitFor(60.0) { t.connects >= 2 || c.snap().link == "reconnecting" }, "junk earns no watchdog credit")
+    }
 }

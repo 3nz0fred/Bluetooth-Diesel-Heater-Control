@@ -2,6 +2,15 @@
 
 All notable changes to Sunster Heater for Android. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-11-22
+
+### Fixed
+- A Sunster V2.1 heater that refuses the PIN no longer drops and reconnects every 30 seconds; the PIN hint stays on screen.
+- The notification no longer shows a countdown (or flickers back to the full time) while the heater is still igniting; it says "Starting…" until the programme's timer begins.
+- Resuming a programme after the phone stopped the app no longer also says "Lost the heater" for its own first reconnect.
+- The out-of-range programme wording now says what is true: a programme that is not due yet ends on time, and E-STOP is described as something you can press, not something already queued.
+- Turning Bluetooth off no longer drops the demo heater.
+
 ## [1.0.0] - 2026-11-22
 
 First release: a native Kotlin / Jetpack Compose port of the Sunster Heater Windows app.
