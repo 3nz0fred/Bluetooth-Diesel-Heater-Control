@@ -1,0 +1,47 @@
+package com.dieselheater.core.model
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+val PHASES = listOf("off", "standby", "self_test", "ignition", "running", "cooldown",
+    "ventilation", "shutting_down", "fault", "unknown")
+
+@Serializable
+class HeaterState(
+    @SerialName("power_on") var powerOn: Boolean? = null,
+    var phase: String = "unknown",
+    @SerialName("phase_raw") var phaseRaw: Int? = null,
+    var mode: String? = null,
+    @SerialName("set_level") var setLevel: Int? = null,
+    @SerialName("set_temp") var setTemp: Double? = null,
+    var gear: Int? = null,
+    @SerialName("cabin_temp") var cabinTemp: Double? = null,
+    @SerialName("case_temp") var caseTemp: Double? = null,
+    var voltage: Double? = null,
+    var altitude: Int? = null,
+    @SerialName("altitude_unit") var altitudeUnit: String? = null,
+    @SerialName("temp_unit") var tempUnit: String? = null,
+    @SerialName("error_code") var errorCode: Int? = null,
+    @SerialName("error_text") var errorText: String? = null,
+    @SerialName("co_ppm") var coPpm: Double? = null,
+    @SerialName("remaining_min") var remainingMin: Int? = null,
+    var settings: MutableMap<String, Int> = mutableMapOf(),
+    var info: MutableMap<String, String> = mutableMapOf(),
+) {
+    fun copyDeep(): HeaterState = HeaterState(
+        powerOn, phase, phaseRaw, mode, setLevel, setTemp, gear, cabinTemp, caseTemp, voltage,
+        altitude, altitudeUnit, tempUnit, errorCode, errorText, coPpm, remainingMin,
+        LinkedHashMap(settings), LinkedHashMap(info),
+    )
+
+    /** Replace every field with those of [o] (deep-copied). */
+    fun assignFrom(o: HeaterState) {
+        val c = o.copyDeep()
+        powerOn = c.powerOn; phase = c.phase; phaseRaw = c.phaseRaw; mode = c.mode
+        setLevel = c.setLevel; setTemp = c.setTemp; gear = c.gear; cabinTemp = c.cabinTemp
+        caseTemp = c.caseTemp; voltage = c.voltage; altitude = c.altitude
+        altitudeUnit = c.altitudeUnit; tempUnit = c.tempUnit; errorCode = c.errorCode
+        errorText = c.errorText; coPpm = c.coPpm; remainingMin = c.remainingMin
+        settings = c.settings; info = c.info
+    }
+}

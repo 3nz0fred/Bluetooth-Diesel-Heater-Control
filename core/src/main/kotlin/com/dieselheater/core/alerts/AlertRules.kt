@@ -1,0 +1,269 @@
+package com.dieselheater.core.alerts
+
+import com.dieselheater.core.controller.RESUMED_NOTICE_PREFIX
+import com.dieselheater.core.controller.Snapshot
+import com.dieselheater.core.programs.MAX_LEVEL
+import com.dieselheater.core.programs.ProgramStatus
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+/*
+ * Pocket alerts (design: "Behaviour details beyond the Windows app"). Pure: the service feeds every
+ * snapshot it sees and posts what comes back. Each occurrence alerts once; the rule re-arms when its
+ * condition clears. Leaving the heater (link idle) never alerts: that was the user's own doing.
+ */
+
+enum class AlertKind {
+    LINK_LOST_DURING_PROGRAMME, ENDING_SENT_AFTER_RETURN, FAULT, LOW_FUEL, LOW_VOLTAGE, CO_HIGH,
+    PROGRAMME_FINISHED, PROGRAMME_FAILED, EMERGENCY_CONFIRMED, EMERGENCY_FAILED, RESUMED_AFTER_KILL,
+}
+
+data class Alert(val kind: AlertKind, val title: String, val text: String)
+
+const val LOW_VOLTAGE_12V = 11.8
+const val LOW_VOLTAGE_24V = 23.6
+const val SYSTEM_24V_ABOVE = 16.0           // a reading above this means a 24 V system
+const val VOLTAGE_REARM_V = 0.3             // per 12 V: hovering at the limit is one occurrence, not many
+const val CO_HIGH_PPM = 50.0
+const val CO_REARM_PPM = 40.0
+const val END_SLACK_S = 5.0                 // a programme that vanishes this close to its end has finished
+
+/** The heater's own low-voltage faults (fault tables, errors.py): reported as LOW_VOLTAGE, not FAULT. */
+val LOW_VOLTAGE_FAULTS = setOf("Low battery", "Voltage too low")
+
+private fun fmt(x: Double, digits: Int): String = BigDecimal(x).setScale(digits, RoundingMode.HALF_EVEN).toPlainString()
+
+/** "turbo", "burn-off", "the shutdown burn-off". */
+private fun label(kind: String?): String = when (kind) {
+    "turbo" -> "turbo"
+    "burn_off" -> "burn-off"
+    "shutdown" -> "the shutdown burn-off"
+    else -> "the programme"
+}
+
+private fun capitalised(s: String) = s.replaceFirstChar { it.uppercaseChar() }
+
+class AlertRules {
+    /** The programme last seen running: [away] once its end fell due while the link was down. */
+    private data class Track(val kind: String, val then: String?, val remaining: Double?, val away: Boolean)
+
+    private var track: Track? = null
+    private var lastKind: String? = null           // the last programme seen, for texts about its ending
+    private var lastFinishing: String? = null      // restore | stop: the last ending seen in progress
+    private var linkLost = false
+    private var finishingAway = false              // an ending was still unconfirmed while the link was down
+    private var failed = false
+    private var emergency: String? = null
+    private var fault: Int? = null
+    private var lowFuel = false
+    private var lowVoltage = false
+    private var system24 = false                   // a reading above 16 V was seen on this heater
+    private var coHigh = false
+    private var notice: String? = null
+
+    /** Alerts raised going from [prev] (the snapshot given last time; null at first) to [now]. */
+    fun next(prev: Snapshot?, now: Snapshot): List<Alert> {
+        val out = mutableListOf<Alert>()
+        if (prev != null && prev.device?.address != now.device?.address) forgetHeater()
+        resumed(now, out)
+        if (now.device == null || now.link == "idle") {
+            // left the heater (the user's own doing) or never had one: nothing to report or carry over
+            track = null
+            linkLost = false
+            finishingAway = false
+            return out
+        }
+        val p = now.program
+        if (p != null) {
+            linkLoss(now, p, out)
+            programme(now, p, out)
+            emergency(p, out)
+        }
+        heater(now, out)
+        fuel(now, out)
+        return out
+    }
+
+    private fun forgetHeater() {
+        track = null
+        lastKind = null
+        lastFinishing = null
+        linkLost = false
+        finishingAway = false
+        failed = false
+        emergency = null
+        fault = null
+        lowFuel = false
+        lowVoltage = false
+        system24 = false
+        coHigh = false
+    }
+
+    private fun resumed(now: Snapshot, out: MutableList<Alert>) {
+        val n = now.notice
+        if (n != null && n.startsWith(RESUMED_NOTICE_PREFIX)) {
+            if (notice != n) {
+                notice = n
+                out += Alert(AlertKind.RESUMED_AFTER_KILL, "Programme resumed", n)
+            }
+        } else {
+            notice = null
+        }
+    }
+
+    private fun owes(p: ProgramStatus) =
+        p.program != null || p.emergency == "sending" || p.finishing == "restore" || p.finishing == "stop"
+
+    private fun linkLoss(now: Snapshot, p: ProgramStatus, out: MutableList<Alert>) {
+        when (now.link) {
+            "reconnecting" -> if (!linkLost && owes(p)) {
+                linkLost = true
+                out += Alert(AlertKind.LINK_LOST_DURING_PROGRAMME, "Lost the heater", lostText(p))
+            }
+            "connected" -> linkLost = false
+        }
+    }
+
+    private fun lostText(p: ProgramStatus): String {
+        val kind = p.program
+        return when {
+            p.emergency == "sending" ->
+                "Lost the heater during the emergency stop — it is sent again as soon as you're back in range."
+            kind == "shutdown" ->
+                "Lost the heater during the shutdown burn-off — it stays at level $MAX_LEVEL until you're back in range, then it is stopped."
+            kind != null -> "Lost the heater during ${label(kind)} — it stays at level $MAX_LEVEL until you're back in range."
+            p.finishing == "stop" ->
+                "Lost the heater before it confirmed the stop — the stop is sent again when you're back in range."
+            else -> "Lost the heater while setting it back after ${label(lastKind)} — it may stay at level $MAX_LEVEL " +
+                "until you're back in range."
+        }
+    }
+
+    private fun programme(now: Snapshot, p: ProgramStatus, out: MutableList<Alert>) {
+        val kind = p.program
+        if (kind != null) lastKind = kind
+        val connected = now.link == "connected"
+
+        // the programme we were following has gone
+        val t = track
+        if (t != null && kind != t.kind) {
+            track = null
+            val natural = t.remaining != null && t.remaining <= END_SLACK_S   // not cancelled or overridden early
+            if (natural && p.emergency != "sending") {                         // an emergency has its own alerts
+                out += if (t.away) {
+                    val what = if (t.then == "stop") "sent the stop" else "set the heater back"
+                    Alert(AlertKind.ENDING_SENT_AFTER_RETURN, "Ending sent", "Back in range — ended ${label(t.kind)} and $what.")
+                } else {
+                    val what = if (t.then == "stop") "stopping the heater" else "setting the heater back"
+                    Alert(AlertKind.PROGRAMME_FINISHED, "Programme finished", "${capitalised(label(t.kind))} finished — $what.")
+                }
+            }
+        }
+        if (kind != null) {
+            val dueAway = !connected && p.remainingS.let { it != null && it <= END_SLACK_S }
+            track = Track(kind, p.then, p.remainingS, away = (track?.away ?: false) || dueAway)
+        }
+
+        // an ending still unconfirmed while out of range, confirmed once back
+        val ending = p.finishing == "restore" || p.finishing == "stop"
+        if (ending) lastFinishing = p.finishing
+        if (ending && !connected) finishingAway = true
+        if (finishingAway && connected && p.finishing == null && kind == null && now.fresh) {
+            finishingAway = false
+            val what = if (lastFinishing == "stop") "the stop" else "the heater's setting"
+            out += Alert(AlertKind.ENDING_SENT_AFTER_RETURN, "Ending sent", "Back in range — sent $what after ${label(lastKind)}.")
+        }
+
+        if (p.finishing == "failed") {
+            finishingAway = false
+            if (!failed) {
+                failed = true
+                out += if (lastFinishing == "stop") {
+                    Alert(AlertKind.PROGRAMME_FAILED, "Stop not confirmed",
+                        "Couldn't stop the heater — it still reports running. Press Stop or Emergency stop.")
+                } else {
+                    val s = now.state
+                    val level = s?.setLevel?.takeIf { s.mode == "level" } ?: MAX_LEVEL
+                    Alert(AlertKind.PROGRAMME_FAILED, "Programme ending failed",
+                        "Couldn't set ${label(lastKind)} back — heater still at level $level.")
+                }
+            }
+        } else {
+            failed = false
+        }
+    }
+
+    private fun emergency(p: ProgramStatus, out: MutableList<Alert>) {
+        when (p.emergency) {
+            "confirmed" -> if (emergency != "confirmed") {
+                emergency = "confirmed"
+                out += Alert(AlertKind.EMERGENCY_CONFIRMED, "Emergency stop confirmed",
+                    "The heater is off. The fan keeps running to cool it.")
+            }
+            "failed" -> if (emergency != "failed") {
+                emergency = "failed"
+                out += Alert(AlertKind.EMERGENCY_FAILED, "Emergency stop not confirmed",
+                    "The heater still reports running after the emergency stop. Check it now.")
+            }
+            else -> emergency = null                 // sending, or shown long enough: the next one alerts again
+        }
+    }
+
+    /** Readings: only from a fresh status on a live link. */
+    private fun heater(now: Snapshot, out: MutableList<Alert>) {
+        val s = now.state ?: return
+        if (now.link != "connected" || !now.fresh) return
+        val code = s.errorCode ?: 0
+        val text = s.errorText.orEmpty()
+        val lowFault = code != 0 && text in LOW_VOLTAGE_FAULTS
+
+        if (code != 0 && !lowFault) {
+            if (fault != code) {
+                fault = code
+                val desc = text.ifEmpty { "Unknown fault" }
+                out += Alert(AlertKind.FAULT, "Heater fault", if ("code" in desc) desc else "$desc (code $code)")
+            }
+        } else {
+            fault = null
+        }
+
+        val v = s.voltage
+        if (v != null && v > SYSTEM_24V_ABOVE) system24 = true
+        val limit = if (system24) LOW_VOLTAGE_24V else LOW_VOLTAGE_12V
+        val rearm = limit + VOLTAGE_REARM_V * (if (system24) 2 else 1)
+        if (lowFault || (v != null && v < limit)) {
+            if (!lowVoltage) {
+                lowVoltage = true
+                out += Alert(AlertKind.LOW_VOLTAGE, "Low voltage",
+                    if (v != null && v < limit) "Supply voltage is low — ${fmt(v, 1)} V. Charge or check the battery."
+                    else "The heater reports low supply voltage ($text). Charge or check the battery.")
+            }
+        } else if (v == null || v >= rearm) {
+            lowVoltage = false
+        }
+
+        val co = s.coPpm
+        if (co != null && co >= CO_HIGH_PPM) {
+            if (!coHigh) {
+                coHigh = true
+                out += Alert(AlertKind.CO_HIGH, "CO high",
+                    "Carbon monoxide is high — ${fmt(co, 0)} ppm. Ventilate and check the heater's exhaust.")
+            }
+        } else if (co == null || co < CO_REARM_PPM) {
+            coHigh = false
+        }
+    }
+
+    private fun fuel(now: Snapshot, out: MutableList<Alert>) {
+        val u = now.usage ?: return
+        if (u.low) {
+            if (!lowFuel) {
+                lowFuel = true
+                out += Alert(AlertKind.LOW_FUEL, "Low fuel",
+                    "About ${fmt(u.fuelLeftL, 1)} L left (${fmt(u.fuelPct, 0)}%). Refill soon.")
+            }
+        } else {
+            lowFuel = false
+        }
+    }
+}

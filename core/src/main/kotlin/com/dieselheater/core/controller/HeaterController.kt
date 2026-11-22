@@ -1,0 +1,1775 @@
+package com.dieselheater.core.controller
+
+import com.dieselheater.core.alerts.Alert
+import com.dieselheater.core.alerts.AlertRules
+import com.dieselheater.core.config.AppConfig
+import com.dieselheater.core.model.HeaterState
+import com.dieselheater.core.model.Mono
+import com.dieselheater.core.model.Protocol
+import com.dieselheater.core.model.SystemMono
+import com.dieselheater.core.model.pyRound1
+import com.dieselheater.core.programs.Action
+import com.dieselheater.core.programs.EngineState
+import com.dieselheater.core.programs.FINISH_RETRY_S
+import com.dieselheater.core.programs.ProgramEngine
+import com.dieselheater.core.protocols.AaProtocol
+import com.dieselheater.core.protocols.Detect
+import com.dieselheater.core.protocols.Reassembler
+import com.dieselheater.core.usage.UsageStore
+import com.dieselheater.core.usage.UsageTracker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.io.IOException
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.ZoneId
+import kotlin.math.min
+import kotlin.math.roundToLong
+
+/*
+ * Owns the BLE link: connect, detect the protocol, poll, send commands, reconnect (port of
+ * controller.py). All state lives on [HeaterController]'s single-threaded dispatcher, the Kotlin
+ * twin of the one asyncio loop: every public suspend fun hops onto it, and code between two
+ * suspension points runs atomically (Python's RLock sections).
+ *
+ * Safety rules carried over from the three Windows review rounds (progress.md):
+ * - Never build a command from unknown or stale state: commands need a status since the last
+ *   (re)connect (freshness gate); a start within POWER_REVERSAL_S of a stop is refused (latch).
+ * - A command reported as failed (timed out, or its caller gone) is cancelled: it never goes out later.
+ * - Programme batches are built from the state the earlier frames leave behind ([framesFor]):
+ *   restore first, stop last, nothing powers on after a stop.
+ * - The emergency stop bumps an epoch that voids every command queued before it, cancels the ones
+ *   in flight, bypasses the latch and freshness gate, and is queued while the link is down.
+ * - Connecting is single-flight; leaving a heater finishes its programmes first; a failed or
+ *   credential reconnect to the same heater keeps its programme and fuel record.
+ */
+
+const val DETECT_WAIT_S = 2.5
+const val FRAME_GAP_S = 0.15
+const val POWER_REVERSAL_S = 3.0
+const val RECONNECT_HINT_AFTER = 3
+const val SLEEP_FINISH_S = 1.8
+const val CONNECT_TIMEOUT_S = 25.0           // foreground (user) connects
+const val BACKGROUND_CONNECT_S = 60.0        // each background reconnect attempt, then re-issued
+const val WRITE_TIMEOUT_S = 5.0
+const val COMMAND_TIMEOUT_S = 15.0
+const val MAX_RECONNECT_DELAY_S = 15.0
+const val STATUS_WATCHDOG_S = 30.0           // connected, but no status for this long: the link is treated as lost
+const val POLL_FAILURE_LIMIT = 5             // this many status requests in a row failing: the link is treated as lost
+const val DIRECT_CONNECT_EVERY = 3           // every 3rd background reconnect is a direct connect (it scans for the address)
+const val BEGIN_WAIT_S = 20.0                // longest a caller waits for a connect to be (re)started
+const val LOG_MAX = 2000
+const val HISTORY_MAX = 3600
+
+const val NOT_FRESH = "Waiting for the first reading from the heater. Try again in a moment."
+const val STILL_RESPONDING = "The heater is still responding to the last start/stop. Try again in a moment."
+const val EMERGENCY_BUSY = "An emergency stop is in progress. Wait until the heater confirms it."
+const val NO_PROTOCOL = "Connected, but the device didn't answer in any supported heater protocol. " +
+    "Check the PIN in Settings, or look at the raw data on the Diagnostics tab."
+const val NOT_CONNECTED = "Not connected to a heater."
+const val NO_PROTOCOL_DETECTED = "No supported heater protocol was detected on this device."
+const val CONNECT_FIRST = "Connect to a heater first."
+const val COMMAND_TIMED_OUT = "The heater didn't respond in time, so the command was cancelled."
+const val CANCELLED_BY_EMERGENCY = "Cancelled by the emergency stop."
+const val CREDENTIALS_NOTICE = "Saved. Reconnecting to the heater to use the new details."
+const val DEMO_ADDRESS = "DEMO"
+const val DEMO_NAME = "Sunster 8 kW (demo)"
+
+// Task 11: programme persistence and the swipe-away exit
+const val RESUME_MAX_AGE_S = 12 * 3600.0     // an older saved programme is not resumed
+const val EXIT_WAIT_S = 30.0                  // longest exit() waits for the finish-and-disconnect
+const val EXIT_CONFIRM_S = 3.0                // connected: how long leaving waits for the heater to confirm an ending
+const val RESUMED_NOTICE_PREFIX = "The phone stopped the app — resumed "
+const val STALE_PROGRAMME_NOTICE = "The saved programme was more than 12 hours old, so it wasn't resumed."
+const val FAILED_RETRY_MAX_AGE_S = 30 * 60.0  // a failed ending is retried on start only this long after it failed
+const val STALE_FAILED_ENDING_NOTICE =
+    "The heater didn't confirm a programme's ending more than 30 minutes ago, so it wasn't tried again."
+const val UNKNOWN_PROGRAMME_NOTICE =
+    "The saved programme came from a different version of the app, so it wasn't resumed."
+
+/** What [HeaterController.exit] did: left the heater, or is still waiting to send an owed ending first. */
+enum class ExitOutcome { DONE, WAITING_FOR_HEATER }
+
+val FAMILY_LABELS: Map<String, String> = mapOf(
+    "AA55" to "AirHeaterBLE (AA55)", "AA55-enc" to "AirHeaterBLE (AA55, encrypted)",
+    "AA66" to "AirHeaterBLE (AA66)", "AA66-enc" to "AirHeaterBLE (AA66, encrypted)",
+    "CBFF" to "Sunster V2.1 (CBFF)", "NEO" to "Sunster Neo (DZ06)", "ABBA" to "HeaterCC (ABBA)",
+)
+
+/** Settings whose change needs a reconnect (Python api.CREDENTIALS). */
+private val CREDENTIALS = listOf("pin", "neo_password", "mac_override")
+
+/** Reject values the setting's own spec doesn't allow (the UI also limits them). */
+internal fun checkSettingRange(p: Protocol, key: String, value: Int) {
+    val spec = p.capabilities().settings.firstOrNull { it.key == key }
+    if (spec == null || spec.kind == "action") return   // unknown keys are rejected by the codec itself
+    val ok = when (spec.kind) {
+        "choice" -> value in (spec.options ?: emptyList()).map { it.first }
+        "bool" -> value == 0 || value == 1
+        else -> (spec.min == null || value >= spec.min) && (spec.max == null || value <= spec.max)
+    }
+    if (!ok) throw IllegalArgumentException("${spec.label}: $value is out of range.")
+}
+
+private fun desc(e: Throwable): String = e.message?.takeIf { it.isNotEmpty() } ?: e.javaClass.simpleName
+
+private fun ms(seconds: Double): Long = (seconds * 1000.0).roundToLong()
+
+/** Python `f"{x:.0f}"` (round half to even on the exact value). */
+private fun fmt0(x: Double): String = BigDecimal(x).setScale(0, RoundingMode.HALF_EVEN).toPlainString()
+
+/** Python's `f"{c}"` for a number the UI sent: whole numbers without ".0". */
+private fun num(x: Double): String = if (x == Math.rint(x) && !x.isInfinite()) x.toLong().toString() else x.toString()
+
+private val HEX = "0123456789abcdef"
+
+/** Python `bytes.hex(" ")`. */
+private fun spacedHex(data: ByteArray): String {
+    val sb = StringBuilder(data.size * 3)
+    for ((i, b) in data.withIndex()) {
+        if (i > 0) sb.append(' ')
+        val v = b.toInt() and 0xFF
+        sb.append(HEX[v shr 4]).append(HEX[v and 15])
+    }
+    return sb.toString()
+}
+
+/** A timeout (asyncio.TimeoutError in Python): an ordinary failure, never a cancellation. */
+private class TimedOut(what: String) : IOException("$what timed out")
+
+/** A heater to connect to, as the user (or a resumed programme) asked for it. */
+private data class Target(val address: String, val name: String, val demo: Boolean)
+
+/** What the controller last wrote to the programme store. */
+private data class Persisted(val device: DeviceRef, val engine: EngineState, val exiting: Boolean)
+
+/** How the notice and the log name what a saved engine state was doing. */
+private fun resumedLabel(e: EngineState): String = when {
+    e.active?.kind == "turbo" -> "turbo"
+    e.active?.kind == "burn_off" -> "burn-off"
+    e.active?.kind == "shutdown" -> "the shutdown burn-off"
+    e.emergency?.state == "sending" -> "the emergency stop"
+    e.finishing?.kind == "stop" -> "the stop"
+    e.finishing != null -> "setting the heater back"
+    else -> "the programme"
+}
+
+/**
+ * @param transportFactory a transport for an address: [DEMO_ADDRESS] means the demo heater, and ""
+ *   is asked for scanning only (Python's `factory(None)`).
+ * @param saveConfig persists [config] (after a connect it holds last_device / last_device_name).
+ * @param usageStoreFor the run-time / fuel store for a heater address (never asked for the demo).
+ * @param hooks platform duties (keep-awake).
+ * @param mono monotonic seconds; [wall] epoch seconds (log/history stamps, status age).
+ * @param dispatcher a single-threaded dispatcher: every bit of controller state lives on it.
+ */
+class HeaterController(
+    val config: AppConfig,
+    private val transportFactory: (String) -> Transport,
+    private val saveConfig: ((AppConfig) -> Unit)? = null,
+    private val usageStoreFor: ((String) -> UsageStore)? = null,
+    private val programStore: ProgramStore? = null,
+    private val hooks: PlatformHooks = object : PlatformHooks {},
+    private val mono: Mono = SystemMono,
+    private val wall: () -> Double = { System.currentTimeMillis() / 1000.0 },
+    private val dispatcher: CoroutineDispatcher,
+) {
+    // ------------------------------------------------------------------ state (dispatcher only)
+    var programs: ProgramEngine = ProgramEngine { config }
+        private set
+    var usage: UsageTracker? = null                 // null until a heater is chosen
+        private set
+    private var emergencyEpoch = 0                  // bumped by every emergency stop
+    private var awake = false
+    private var seq = 0
+    private val logBuf = ArrayDeque<LogEntry>()
+    private val historyBuf = ArrayDeque<HistoryPoint>()
+    private var link = "idle"
+    private var error: String? = null
+    private var devices: List<DeviceInfo> = emptyList()
+    private var scanning = false
+    private var device: DeviceRef? = null
+    private var demo = false
+    private var proto: Protocol? = null
+    private var transport: Transport? = null
+    private var reassembler: Reassembler? = null   // one per connection attempt
+    private var linkUp = false                      // the current transport's connect returned and no loss since
+    private var attempt = 0                         // connect-attempt token: callbacks from other attempts are ignored
+    private var lostToken = 0                       // the attempt whose link was reported lost while reconnecting
+    private var installs = 0                        // bumped each time a connect installs a transport
+    private var statusAt: Double? = null
+    private var lastHist = 0.0
+    private var detectQ: Channel<ByteArray>? = null
+    private var fresh = false                       // a status arrived since the last (re)connect
+    private var lastPower: Pair<Boolean, Double>? = null   // (on, mono) of the last power command
+    private var gen = 0                             // connect generation; bumps supersede older attempts
+    private var connectJob: Job? = null
+    private var userDisconnect = true
+    private var pollJob: Job? = null
+    private var reconnectJob: Job? = null
+    private var reconnectWaiting = false            // the reconnect loop is waiting (connect or back-off)
+    private var lastProgress = 0.0                  // mono: when the link came up, or the last status arrived (watchdog)
+    private val wlock = Mutex()                     // one write at a time
+    private val cmdLock = Mutex()                   // one command's frames never interleave with another's
+    private val connectGate = Mutex()               // connect / disconnect are single-flight
+    private val kickGate = Mutex()                  // kickReconnect is single-flight
+    private val cmdJobs = LinkedHashSet<Job>()      // so an emergency stop can cancel them
+    private var notice: String? = null              // resume / discard notices
+    private var exitPending = false                 // exit() is waiting to send an owed ending before it leaves
+    private var exitJob: Job? = null
+    private var wanted: Target? = null              // the connection asked for last (null: none, or leaving)
+    private var requests = 0                        // bumped by every connect, reconnect, disconnect and exit request
+    private var finishJob: Deferred<Unit>? = null   // the programmes' ending batch in flight: never cut short
+    private var persistedKnown = false              // this controller has written the programme store
+    private var persisted: Persisted? = null        // what it last wrote
+    private var keptSaved = false                   // leaveKeepingSaved() left a file that this session has not rewritten
+    private var persistFrozen = false               // shutting down: what is saved now stays for resumeSaved()
+
+    private val _snapshot = MutableStateFlow(buildSnapshot())
+    val snapshot: StateFlow<Snapshot> = _snapshot.asStateFlow()
+
+    // Pocket alerts, raised from every published snapshot (not only the ones a collector happens to see:
+    // a StateFlow conflates, and a failed ending's snapshot can be replaced within a few milliseconds).
+    private val alertRules = AlertRules()
+    private var alertPrev: Snapshot? = null
+    private val _alerts = MutableSharedFlow<Alert>(replay = 0, extraBufferCapacity = 64)
+    val alerts: SharedFlow<Alert> = _alerts.asSharedFlow()
+    private val _history = MutableStateFlow<List<HistoryPoint>>(emptyList())
+    val history: StateFlow<List<HistoryPoint>> = _history.asStateFlow()
+    private val _log = MutableStateFlow<List<LogEntry>>(emptyList())
+    val log: StateFlow<List<LogEntry>> = _log.asStateFlow()
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e ->
+        addLog("error", note = "Internal error: ${desc(e)}")
+    })
+
+    init {
+        // status age keeps growing while readings are missing: republish once a second
+        scope.launch {
+            while (true) {
+                delay(1000)
+                if (link != "idle") publish()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ public
+    suspend fun scan(timeoutS: Double = 6.0): CmdResult = onLoop {
+        if (!scanning) {
+            scanning = true
+            error = null
+            publish()
+            scope.launch { doScan(timeoutS) }
+        }
+        CmdResult(true)
+    }
+
+    suspend fun connect(address: String, name: String? = null): CmdResult = onLoop {
+        requestConnect(Target(address, name ?: address, demo = false))
+        CmdResult(true)
+    }
+
+    suspend fun startDemo(): CmdResult = onLoop {
+        requestConnect(Target(DEMO_ADDRESS, DEMO_NAME, demo = true))
+        CmdResult(true)
+    }
+
+    suspend fun disconnect(): CmdResult = onLoop {
+        requests += 1                               // connects queued before this are void
+        wanted = null
+        val job = scope.async {
+            doDisconnect()
+            if (keptSaved) clearSaved()             // the user's own disconnect: a failed ending kept earlier is not retried
+        }
+        val failure = awaitDetached(job, 10.0, "Disconnecting")
+        if (failure == null) CmdResult(true) else CmdResult(false, desc(failure))
+    }
+
+    suspend fun clearError() = onLoop {
+        error = null
+        publish()
+    }
+
+    suspend fun clearLog() = onLoop {
+        logBuf.clear()
+        _log.value = emptyList()
+        publish()
+    }
+
+    suspend fun power(on: Boolean): CmdResult = onLoop {
+        if (on && programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)   // the real reason first
+        val last = lastPower
+        if (last != null && last.first != on && mono.now() - last.second < POWER_REVERSAL_S) {
+            // e.g. a double-tapped Stop: never flip a combustion heater straight back
+            return@onLoop CmdResult(false, STILL_RESPONDING)
+        }
+        // A refused tap (e.g. out of range) must not cancel a programme's owed restore or stop.
+        refusal()?.let { return@onLoop it }
+        programs.userOverride()                      // no suspension between the checks and this
+        // A stop is detached from its caller (no engine retries a plain Stop); the latch is set
+        // when the frames have gone out, even if nobody is waiting any more.
+        val res = command({ it.cmdPower(on) }, if (on) "power on" else "power off",
+            detached = !on, startLatch = on, onSent = { lastPower = on to mono.now() })
+        publish()
+        res
+    }
+
+    // user changes win over any running programme (turbo, burn-off, shutdown)
+    suspend fun setMode(mode: String): CmdResult = userChange("mode $mode") { it.cmdMode(mode) }
+
+    suspend fun setLevel(n: Int): CmdResult = userChange("level $n") { it.cmdLevel(n) }
+
+    suspend fun setTemp(c: Double): CmdResult = userChange("target ${num(c)}°C") { it.cmdTemp(c) }
+
+    suspend fun setSetting(key: String, value: Int): CmdResult = onLoop {
+        if (programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)
+        command({ p ->
+            checkSettingRange(p, key, value)
+            p.cmdSetting(key, value)
+        }, "setting $key=$value")
+    }
+
+    // programmes ---------------------------------------------------------------
+    suspend fun turbo(minutes: Double? = null): CmdResult = onLoop {
+        val m = (minutes ?: config.turboMinutes.toDouble()).takeIf { it != 0.0 }   // 0 = until changed
+        programCall({ s, now -> programs.startTurbo(s, now, m) }, "turbo")
+    }
+
+    suspend fun burnOffNow(minutes: Double? = null): CmdResult = onLoop {
+        programCall({ s, now -> programs.startBurnOff(s, now, minutes) }, "burn-off")
+    }
+
+    /** The Stop button: the shutdown sequence (burn-off first if enabled). */
+    suspend fun stopHeater(skipBurnOff: Boolean = false): CmdResult = onLoop {
+        programCall({ s, now -> programs.requestStop(s, now, skipBurnOff) }, "stop")
+    }
+
+    suspend fun cancelProgram(): CmdResult = onLoop {
+        programCall({ s, now -> programs.cancel(s, now) }, "cancel programme")
+    }
+
+    /**
+     * Fuel off now: cancels every programme and queued command, bypasses the latch and freshness
+     * gate, and keeps re-sending stop until the heater confirms. Queued while the link is down.
+     */
+    suspend fun emergencyStop(): CmdResult = onLoop {
+        val p = proto
+        if (link == "reconnecting") {
+            // can't send now: arm it so the stop goes out with the first reading after reconnect (the
+            // protocol may not be known yet: a resumed programme's heater that hasn't answered so far)
+            programs.emergencyStop(mono.now())
+            emergencyEpoch += 1
+            cancelCommands(null)
+            lastPower = false to mono.now()
+            info("EMERGENCY STOP queued: it will be sent as soon as the heater reconnects.")
+            return@onLoop CmdResult(true, queued = true)
+        }
+        if (p == null || link != "connected") return@onLoop CmdResult(false, NOT_CONNECTED)
+        // Arm everything here, before anything can be scheduled in between; only the writes run detached.
+        emergencyEpoch += 1                          // anything queued before this point is void
+        programs.emergencyStop(mono.now())
+        cancelCommands(null)                         // nothing queued may follow the stop
+        val frames = try {
+            p.cmdPower(false)
+        } catch (e: IllegalArgumentException) {      // e.g. HeaterCC: a stop toggle is already on its way
+            emptyList()
+        }
+        lastPower = false to mono.now()
+        info("EMERGENCY STOP: fuel off and every programme cancelled. The fan keeps running to cool the heater.")
+        val job = scope.async { for (f in frames) write(p.writeUuid, f, "EMERGENCY STOP") }
+        val failure = awaitDetached(job, 10.0, "Emergency stop")
+        if (failure != null) {
+            val msg = desc(failure)
+            addLog("error", note = "Emergency stop: $msg")
+            return@onLoop CmdResult(false, msg)
+        }
+        CmdResult(true)
+    }
+
+    // run time & fuel -------------------------------------------------------------
+    suspend fun refill(litresAdded: Double? = null): CmdResult = onLoop {
+        val res = usageCall { it.refill(litresAdded) }
+        if (res.ok) res.copy(factor = usage?.factor) else res   // so the UI can say how it calibrated
+    }
+
+    suspend fun setTank(litres: Double): CmdResult = onLoop { usageCall { it.setTank(litres) } }
+
+    suspend fun setFuelLeft(litres: Double): CmdResult = onLoop { usageCall { it.setFuelLeft(litres) } }
+
+    suspend fun setRates(lphMin: Double, lphMax: Double): CmdResult = onLoop { usageCall { it.setRates(lphMin, lphMax) } }
+
+    suspend fun resetRunTotal(): CmdResult = onLoop { usageCall { it.resetTotal() } }
+
+    /** Push changed app settings into the live protocol / trackers. */
+    suspend fun applyOptions() = onLoop { applyOptionsNow() }
+
+    /** The phone is about to stop the app (Windows: suspend): finish programmes now, as leaving does. */
+    suspend fun prepareForSleep() = onLoop {
+        val job = scope.async { finishPrograms() }
+        awaitDetached(job, SLEEP_FINISH_S, "Finishing programmes")   // keeps running after the timeout
+        Unit
+    }
+
+    /** Reconnect to the current device (e.g. after its PIN changed). False if none. */
+    suspend fun reconnect(): Boolean = onLoop { reconnectNow() }
+
+    /**
+     * Bluetooth came back (or the service restarted): stop waiting for the current background attempt
+     * or back-off and try again at once. Does nothing unless the link is reconnecting.
+     */
+    suspend fun kickReconnect() = onLoop {
+        // Detached from the caller: once the old loop is cancelled a new one must start, even if the
+        // caller goes away while the old one is still releasing its attempt (up to 5 s).
+        val job = scope.async { kickNow() }
+        awaitDetached(job, 10.0, "Reconnect")
+        Unit
+    }
+
+    private suspend fun kickNow() = kickGate.withLock {   // two kicks at once (Bluetooth on + service restart): one loop
+        if (userDisconnect || link != "reconnecting") return@withLock
+        val job = reconnectJob
+        if (job != null && !job.isCompleted) {
+            // isActive on purpose: only a loop that is still running and mid-handshake is left alone;
+            // one already being cancelled is joined below like any other
+            if (job.isActive && !reconnectWaiting) return@withLock   // mid-handshake: it is already getting there
+            job.cancelAndJoin()                       // also waits for a loop that is already being cancelled
+        }
+        // re-check after the join: the link may have been dropped, or another loop started
+        if (userDisconnect || link != "reconnecting") return@withLock
+        val now = reconnectJob
+        if (now !== job && now != null && !now.isCompleted) return@withLock
+        info("Trying to reconnect now")
+        startReconnectLoop()
+    }
+
+    /**
+     * The platform says the link is gone but its disconnect callback was not delivered (Bluetooth switched
+     * off): treat it as a loss now. Runs the same path as a reported disconnect (reconnecting, owed endings
+     * kept, the loss alerted) and releases the dead link. Does nothing unless connected or detecting.
+     */
+    suspend fun linkLost() = onLoop {
+        val job = scope.async { dropLink("Bluetooth turned off or the link went away") }
+        awaitDetached(job, 10.0, "Link lost")
+        Unit
+    }
+
+    /** api.py `set_config`: coerce known keys, save, apply, and reconnect when credentials changed. */
+    suspend fun setConfig(patch: JsonObject): ConfigResult = onLoop {
+        val before = CREDENTIALS.associateWith { config[it] }
+        for ((key, value) in patch) {
+            if (key in AppConfig.DEFAULTS) config.set(key, value)
+        }
+        try {
+            saveConfig?.invoke(config)
+        } catch (e: Exception) {
+            // like Python's OSError: an unsaved setting still applies for this session
+        }
+        applyOptionsNow()
+        val changed = CREDENTIALS.any { config[it] != before[it] }
+        val notice = if (changed && reconnectNow()) CREDENTIALS_NOTICE else null
+        ConfigResult(config.toMap(), notice)
+    }
+
+    /** api.py `export_log` text (header lines, then one line per log entry); writing the file is the app's job. */
+    fun exportLogText(
+        appName: String = APP_NAME,
+        version: String = APP_VERSION,
+        revision: String = "source",
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String = formatExportLog(snapshot.value, log.value, appName, version, revision, zone)
+
+    /**
+     * Android stopped the app while a programme was running: pick it up again. Call it first, on a new
+     * controller (service restart or app start). A programme saved more than 12 h ago, or by another
+     * version, is discarded with a notice. Otherwise its engine state is loaded (moved onto this process's
+     * clock, so wall time that passed meanwhile counts) and the controller waits for that heater in the
+     * background; the engine acts on it from the first status, so an ending that fell due goes out then.
+     * An ending that had visibly failed is tried again. If the app was stopped while an exit was waiting
+     * for the heater, the exit carries on: the ending goes out on the first fresh status, then it leaves.
+     * True if a programme is being resumed.
+     *
+     * Clock accuracy: the shift `(monoNow − savedAtMono) − (wallNow − savedAtWall)` is exact while the
+     * wall clock runs steadily. A wall-clock change between save and resume (set by hand, or an NTP step)
+     * moves the programme's end by that change: put forward, it ends that much earlier; put back, the
+     * elapsed wall time is taken as zero, so the programme keeps the time it had left when saved and is
+     * never extended beyond it (the time the app was dead is then not counted). Within one process
+     * (monotonic clock unchanged) the same rule over-shifts by at most the time since the save.
+     */
+    suspend fun resumeSaved(): Boolean = onLoop {
+        val store = programStore ?: return@onLoop false
+        val saved = try {
+            store.load()
+        } catch (e: Exception) {
+            addLog("error", note = "Couldn't read the saved programme: ${desc(e)}")
+            null
+        } ?: return@onLoop false
+        val refused = when {
+            saved.version != SavedProgramme.VERSION -> UNKNOWN_PROGRAMME_NOTICE
+            wall() - saved.savedAtWall > RESUME_MAX_AGE_S -> STALE_PROGRAMME_NOTICE
+            // the user may have changed the heater from its own panel since: don't override or stop it hours later
+            saved.engine.finishing?.state == "failed" && wall() - saved.savedAtWall > FAILED_RETRY_MAX_AGE_S ->
+                STALE_FAILED_ENDING_NOTICE
+            else -> null
+        }
+        if (refused != null) {
+            notice = refused
+            info(refused)
+            clearSaved()
+            return@onLoop false
+        }
+        // R16: the saving process's monotonic clock had another origin; time the app was dead counts
+        val away = maxOf(0.0, wall() - saved.savedAtWall)
+        var engine = saved.engine.shifted((mono.now() - saved.savedAtMono) - away)
+        val f = engine.finishing
+        if (f != null && f.state == "failed") {
+            // the heater never confirmed this ending: try it again, from the first status
+            engine = engine.copy(finishing = f.copy(state = "running", attempts = 1, last = mono.now() - FINISH_RETRY_S))
+        }
+        if (!ProgramEngine { config }.also { it.loadState(engine) }.busy()) {
+            clearSaved()                             // nothing left to do (e.g. only a confirmed emergency)
+            return@onLoop false
+        }
+        requests += 1
+        val req = requests
+        wanted = Target(saved.address, saved.name, demo = false)
+        if (saved.exitRequested) exitPending = true  // the user had already asked to leave
+        val job = scope.async {
+            beginBackground(req, engine, RESUMED_NOTICE_PREFIX + resumedLabel(engine), exiting = saved.exitRequested)
+        }
+        awaitDetached(job, BEGIN_WAIT_S, "Resuming")
+        true
+    }
+
+    /**
+     * The app is swiped away (closing the Windows app). Connected: finish programmes (on_exit: restore
+     * first, stop now) and give the heater [EXIT_CONFIRM_S] to confirm; confirmed (or nothing was running):
+     * disconnect, clear the saved programme -> [ExitOutcome.DONE]. Otherwise an ending is still owed —
+     * not confirmed yet, the heater out of reach, or an emergency stop still in its watch window:
+     * `snapshot.exitPending` is set (and saved, so a restart carries on leaving), the controller keeps
+     * (re)connecting, the engine keeps re-sending the ending, and it disconnects once the heater matches
+     * -> [ExitOutcome.WAITING_FOR_HEATER]. If the ending visibly fails (`program.finishing == "failed"`) it
+     * still leaves, but keeps the saved programme so the next start tries again. `exitPending` clears when
+     * it has left. Connects queued before this are void.
+     */
+    suspend fun exit(): ExitOutcome = onLoop {
+        val job = scope.async { doExit() }
+        val failure = awaitDetached(job, EXIT_WAIT_S, "Exiting")
+        when {
+            failure == null -> job.await()
+            !job.isCompleted -> {                    // still finishing: it carries on; leaving is announced by exitPending
+                exitPending = true
+                publish()
+                ExitOutcome.WAITING_FOR_HEATER
+            }
+            else -> {
+                addLog("error", note = "Exiting failed: ${desc(failure)}")
+                ExitOutcome.DONE
+            }
+        }
+    }
+
+    /** Stop waiting for the heater (the notification's Abandon): disconnect now and forget the programme. */
+    suspend fun abandonExit() = onLoop {
+        requests += 1
+        wanted = null
+        exitPending = false
+        val job = scope.async {
+            doDisconnect()
+            clearSaved()
+        }
+        awaitDetached(job, 10.0, "Disconnecting")
+        Unit
+    }
+
+    suspend fun clearNotice() = onLoop {
+        notice = null
+        publish()
+    }
+
+    /**
+     * The service is torn down. Programmes are finished first (before anything that can wait) and the
+     * heater gets [EXIT_CONFIRM_S] to confirm, then the link is closed. A programme whose ending is still
+     * owed (unconfirmed, out of reach, or visibly failed) stays saved for [resumeSaved]; otherwise the
+     * saved programme is cleared.
+     */
+    suspend fun shutdown() {
+        try {
+            onLoop {
+                requests += 1                        // connects queued before this are void
+                wanted = null
+                val job = scope.async {
+                    if (link == "connected") {
+                        finishPrograms()
+                        awaitConfirmation()
+                    }
+                    if (owesEnding() || endingFailed()) leaveKeepingSaved() else {
+                        doDisconnect()
+                        clearSaved()
+                    }
+                }
+                awaitDetached(job, 20.0, "Disconnecting")
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    // ------------------------------------------------------------------ internals
+    private suspend fun <T> onLoop(block: suspend CoroutineScope.() -> T): T = withContext(dispatcher, block)
+
+    /**
+     * Waits up to [timeoutS] for a job that must not be abandoned with its caller (Python's
+     * `fut.result(timeout)` without a cancel): the job keeps running after a timeout. Returns the
+     * failure, or null on success.
+     */
+    private suspend fun awaitDetached(job: Deferred<*>, timeoutS: Double, what: String): Throwable? = try {
+        if (withTimeoutOrNull(ms(timeoutS)) { job.await(); true } == null) TimedOut(what) else null
+    } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()    // our caller was cancelled: let that propagate
+        e                                           // the job itself was cancelled
+    } catch (e: Exception) {
+        e
+    }
+
+    private fun nextSeq(): Int {
+        seq += 1
+        return seq
+    }
+
+    private fun publish() {
+        persist()
+        val s = buildSnapshot()
+        raiseAlerts(s)                              // before the snapshot: a collector that sees "idle" has the alert queued
+        _snapshot.value = s
+    }
+
+    private fun raiseAlerts(s: Snapshot) {
+        val prev = alertPrev
+        alertPrev = s
+        try {
+            for (a in alertRules.next(prev, s)) _alerts.tryEmit(a)
+        } catch (e: Exception) {
+            // an alert rule must never break publishing
+        }
+    }
+
+    private fun buildSnapshot(): Snapshot {
+        val p = proto
+        val fam = p?.family
+        val label = fam?.let { FAMILY_LABELS[it] ?: it }
+        val at = statusAt
+        return Snapshot(
+            seq = seq, link = link, demo = demo, device = device, family = fam,
+            familyLabel = if (label != null && demo) "Demo heater, $label" else label,
+            state = p?.state?.copyDeep(),
+            caps = p?.capabilities(),
+            statusAge = at?.let { pyRound1(wall() - it) },
+            fresh = fresh,
+            // Before the heater is identified (a resumed programme waiting for it) there is no state, but what the
+            // engine owes is still shown: the UI needs it for the emergency stop and the "Stop trying" warning.
+            program = if (p != null) programs.status(p.state, mono.now())
+                else if (device != null && link != "idle") programs.status(HeaterState(), mono.now()) else null,
+            usage = usage?.snapshot(),
+            devices = devices, scanning = scanning, error = error, notice = notice, exitPending = exitPending,
+        )
+    }
+
+    private fun addLog(dir: String, data: ByteArray = ByteArray(0), note: String = "") {
+        logBuf.addLast(LogEntry(nextSeq(), wall(), dir, spacedHex(data), note))
+        while (logBuf.size > LOG_MAX) logBuf.removeFirst()
+        _log.value = logBuf.toList()
+        publish()
+    }
+
+    private fun info(note: String) = addLog("info", note = note)
+
+    private fun setError(msg: String) {
+        error = msg
+        addLog("error", note = msg)
+    }
+
+    private fun mac(): String? = config.macOverride.trim().ifEmpty { null } ?: transport?.mac
+
+    private fun applyOptionsNow() {
+        (proto as? AaProtocol)?.allowVentilation = config.fanOnlyOptIn
+        usage?.lowPct = config.lowFuelPct.toDouble()
+        publish()
+    }
+
+    private fun usageCall(fn: (UsageTracker) -> Unit): CmdResult {
+        val u = usage ?: return CmdResult(false, CONNECT_FIRST)
+        fn(u)
+        publish()
+        return CmdResult(true)
+    }
+
+    private fun keepAwake(on: Boolean) {
+        if (on == awake) return
+        awake = on
+        try {
+            hooks.keepAwake(on)
+        } catch (e: Exception) {
+            // best effort, like SetThreadExecutionState
+        }
+    }
+
+    /**
+     * [block] under a timeout. A timeout, or a cancellation that is not ours (e.g. a transport's own
+     * internal timeout), becomes an ordinary failure; our own cancellation propagates.
+     */
+    private suspend fun <T : Any> guarded(timeoutS: Double, what: String, block: suspend () -> T): T {
+        val r = try {
+            withTimeoutOrNull(ms(timeoutS)) { block() }
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw IOException(desc(e))
+        }
+        return r ?: throw TimedOut(what)
+    }
+
+    private suspend fun write(uuid: String, data: ByteArray, note: String) {
+        val t = transport ?: throw IOException("Not connected")
+        wlock.withLock {
+            guarded(config.double("write_timeout_s") ?: WRITE_TIMEOUT_S, "Write") { t.write(uuid, data) }
+        }
+        addLog("tx", data, note)
+    }
+
+    /** Background write: failures are logged, never thrown. */
+    private suspend fun quietWrite(uuid: String, data: ByteArray, note: String) {
+        try {
+            write(uuid, data, note)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            addLog("error", note = "$note failed: ${desc(e)}")
+        }
+    }
+
+    // scanning ------------------------------------------------------------------
+    private suspend fun doScan(timeoutS: Double) {
+        try {
+            val found = transportFactory("").scan(timeoutS)
+            devices = found
+            info("Scan found ${found.size} device(s)")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            setError(Messages.scanFailed(desc(e)))
+        } finally {
+            scanning = false
+            publish()
+        }
+    }
+
+    // connecting ----------------------------------------------------------------
+    /**
+     * A connect request (on the loop, at call time): [target] becomes the connection asked for (null: the
+     * current one again, e.g. reconnect()). Every request is numbered; a begin still queued when a later
+     * request (connect, reconnect, disconnect, exit) arrives does nothing, so only the latest one acts.
+     * A user connect also cancels a pending exit: they are back in the app.
+     */
+    private suspend fun requestConnect(target: Target?) {
+        if (target != null) {
+            wanted = target
+            if (exitPending) {
+                exitPending = false
+                info("Not leaving after all: connecting again")
+            }
+        }
+        requests += 1
+        val req = requests
+        val job = scope.async { beginConnect(req) }
+        awaitDetached(job, BEGIN_WAIT_S, "Connecting")
+    }
+
+    /**
+     * Single-flight: a new connect supersedes (and cleans up) any in progress. Runs detached from the
+     * caller: once it has started superseding the previous connect it always finishes and launches the
+     * new one, even if the caller goes away while it waits (a superseded connect may take seconds to
+     * release its link). The target is resolved here, under the gate, from the latest request.
+     */
+    private suspend fun beginConnect(req: Int) = connectGate.withLock {
+        if (req != requests) return@withLock       // a later request came in while this one queued
+        val target = wanted ?: return@withLock      // e.g. reconnect() after a disconnect was asked for
+        cancelConnect()
+        gen += 1
+        val g = gen
+        connectJob = scope.launch { connectFlow(g, target.address, target.name, target.demo) }
+    }
+
+    /**
+     * [beginConnect] for a heater that may be out of range: wait for it in the background (Android
+     * auto-connect) instead of a foreground connect that gives up. [engine]: a resumed programme to load;
+     * null keeps the current programmes (exit waiting for the heater). [exiting]: carry on an exit.
+     */
+    private suspend fun beginBackground(
+        req: Int, engine: EngineState?, notice: String?, exiting: Boolean = false,
+    ) = connectGate.withLock {
+        if (req != requests) return@withLock
+        val target = wanted ?: return@withLock
+        cancelConnect()
+        gen += 1
+        val g = gen
+        connectJob = scope.launch { backgroundFlow(g, target, engine, notice, exiting) }
+    }
+
+    private suspend fun cancelConnect() {
+        val job = connectJob ?: return
+        // !isCompleted: a connect already being cancelled may still be tearing down (releasing a loop,
+        // closing its link); it must finish before a new one starts, or its late teardown hits the new one
+        if (!job.isCompleted && job !== currentCoroutineContext()[Job]) job.cancelAndJoin()
+    }
+
+    /**
+     * Python reconnect(): connect again to the heater asked for last (detached from the caller). The
+     * target is resolved under the connect gate, so a reconnect during a disconnect stays disconnected
+     * and one right after a connect to another heater keeps that choice. False if none.
+     */
+    private suspend fun reconnectNow(): Boolean {
+        if (wanted == null) return false
+        requestConnect(null)
+        return true
+    }
+
+    /** Disconnect [t], at most 5 s, even while being cancelled. */
+    private suspend fun close(t: Transport) = withContext(NonCancellable) {
+        try {
+            withTimeoutOrNull(5000) { t.disconnect() }
+        } catch (e: Throwable) {
+            // best effort
+        }
+        Unit
+    }
+
+    private fun newReassembler() = Reassembler(
+        lengthOf = { head ->
+            // before the family is known any family's framing; afterwards the chosen protocol's
+            val p = proto
+            if (p != null) p.frameLength(head) else Detect.frameLength(head, mac())
+        },
+        mono = mono,
+    )
+
+    /**
+     * Transport callbacks may come from any thread: hop onto the loop. Each connect attempt gets its
+     * own token, so callbacks from a superseded transport or an earlier (cancelled, failed, timed-out)
+     * attempt are ignored.
+     */
+    private fun frameSink(t: Transport, token: Int): (ByteArray) -> Unit = { data ->
+        val copy = data.copyOf()
+        scope.launch { onChunk(t, token, copy) }
+    }
+
+    private fun disconnectSink(t: Transport, token: Int): () -> Unit = { scope.launch { onDisconnected(t, token) } }
+
+    private fun current(t: Transport, token: Int) = t === transport && token == attempt
+
+    private suspend fun connectFlow(g: Int, address: String, name: String, demo: Boolean) {
+        val same = device?.address == address
+        if (!same) finishPrograms()                 // leaving a heater: don't park it at full power
+        else usage?.save()
+        teardown()
+        currentCoroutineContext().ensureActive()   // superseded while the teardown waited (it can't be cancelled)
+        if (g != gen) return
+        link = "connecting"
+        error = null
+        device = DeviceRef(address, name)
+        this.demo = demo
+        proto = null
+        statusAt = null
+        fresh = false
+        historyBuf.clear()
+        _history.value = emptyList()
+        lastPower = null
+        if (!same || usage == null) {               // same heater (e.g. new PIN): programmes carry on
+            programs = ProgramEngine { config }
+            usage = UsageTracker(if (demo) null else usageStoreFor?.invoke(address), address,
+                lowPct = config.lowFuelPct.toDouble())
+        }
+        userDisconnect = false
+        val t = transportFactory(address)
+        transport = t
+        installs += 1
+        reassembler = newReassembler()
+        attempt += 1
+        val token = attempt
+        info("Connecting to $name ($address)…")
+        val chars: Map<String, Set<String>>
+        try {
+            chars = guarded(CONNECT_TIMEOUT_S, "Connect") {
+                t.connect(address, frameSink(t, token), disconnectSink(t, token), background = false)
+            }
+        } catch (e: CancellationException) {
+            close(t)
+            throw e
+        } catch (e: Exception) {
+            addLog("error", note = "Connect failed: ${desc(e)}")
+            close(t)
+            if (g != gen) return
+            if (same && programs.busy()) {
+                // e.g. new credentials while out of reach: an ending is still owed to this heater, so keep
+                // waiting for it in the background (the service must not stop) instead of going idle
+                val msg = Messages.connectErrorText(e, name)
+                keepWaitingForOwedEnding(address, name)
+                error = msg
+                publish()
+                return
+            }
+            transport = null
+            reassembler = null
+            userDisconnect = true
+            link = "idle"
+            error = Messages.connectErrorText(e, name)
+            if (!same) {                            // same heater: keep it (and its programme) for the next connect
+                device = null
+                this.demo = false
+                if (wanted == Target(address, name, demo)) wanted = null   // nothing to reconnect to
+            }
+            keepAwake(false)
+            publish()
+            return
+        }
+        if (g != gen || userDisconnect) {
+            close(t)
+            return
+        }
+        linkUp = true
+
+        info("Connected; found ${chars.size} characteristics. Identifying protocol…")
+        link = "detecting"
+        publish()
+        val found = try {
+            detect(t, chars)
+        } catch (e: CancellationException) {
+            close(t)
+            throw e
+        } catch (e: Exception) {
+            addLog("error", note = "Protocol detection error: ${desc(e)}")
+            null
+        }
+        if (g != gen || userDisconnect) return
+        // lost while identifying it: the reconnect loop has taken over (and identifies it once it is back)
+        if (link == "reconnecting") return
+        proto = found
+        link = "connected"
+        if (found == null) {
+            error = NO_PROTOCOL
+            publish()
+            return
+        }
+        info("Detected ${FAMILY_LABELS[found.family] ?: found.family}")
+        val save = saveConfig
+        if (!demo && save != null) {
+            config.set("last_device", JsonPrimitive(address))
+            config.set("last_device_name", JsonPrimitive(name))
+            try {
+                save(config)
+            } catch (e: Exception) {
+                // remembering the heater is a convenience
+            }
+        }
+        startPoll()
+    }
+
+    /**
+     * Attach to [target] without a foreground connect: the link goes straight to "reconnecting" and the
+     * reconnect loop waits for the heater (Android auto-connect, re-issued every 60 s, with the usual
+     * back-off and hint), identifies it, then polls. For a resumed programme ([engine], loaded now so an
+     * emergency stop pressed meanwhile applies to it) and for exit waiting on an owed ending.
+     */
+    private suspend fun backgroundFlow(g: Int, target: Target, engine: EngineState?, notice: String?, exiting: Boolean) {
+        val address = target.address
+        val same = device?.address == address
+        if (!same) finishPrograms()                 // leaving a heater: don't park it at full power
+        else usage?.save()
+        teardown()
+        currentCoroutineContext().ensureActive()
+        if (g != gen) return
+        error = null
+        device = DeviceRef(address, target.name)
+        demo = target.demo
+        proto = null
+        statusAt = null
+        fresh = false
+        historyBuf.clear()
+        _history.value = emptyList()
+        lastPower = null
+        if (!same || usage == null) {
+            programs = ProgramEngine { config }
+            usage = UsageTracker(if (target.demo) null else usageStoreFor?.invoke(address), address,
+                lowPct = config.lowFuelPct.toDouble())
+        }
+        if (engine != null) programs.loadState(engine)
+        if (notice != null) this.notice = notice
+        userDisconnect = false
+        val t = transportFactory(address)
+        transport = t
+        installs += 1
+        reassembler = newReassembler()
+        link = "reconnecting"
+        info(if (notice != null) "$notice. Waiting for ${target.name} ($address)…"
+             else "Waiting for ${target.name} ($address) to come back in range…")
+        startReconnectLoop()
+        if (exiting && exitPending) startExitWatch()   // a resumed exit: leave once the ending is confirmed
+    }
+
+    /** A foreground connect to the heater that owes an ending failed: carry on as a background reconnect. */
+    private fun keepWaitingForOwedEnding(address: String, name: String) {
+        val t = transportFactory(address)
+        transport = t
+        installs += 1
+        reassembler = newReassembler()
+        userDisconnect = false
+        link = "reconnecting"
+        info("Couldn't reach $name ($address) now. Waiting for it in the background: it still has an ending to send.")
+        startReconnectLoop()
+    }
+
+    private suspend fun detect(t: Transport, chars: Map<String, Set<String>>): Protocol? {
+        val candidates = Detect.familiesForGatt(chars)
+        if (candidates.isEmpty()) return null
+        val mac = mac()
+        val notifying = mutableSetOf<String>()
+        for (c in candidates) {
+            info("Trying ${Detect.LABELS[c.family] ?: c.family}…")
+            val q = Channel<ByteArray>(Channel.UNLIMITED)
+            detectQ = q
+            try {
+                try {
+                    if (c.notifyUuid !in notifying) {
+                        guarded(WRITE_TIMEOUT_S, "Start notify") { t.startNotify(c.notifyUuid) }
+                        notifying += c.notifyUuid
+                    }
+                    for (frame in Detect.probeFrames(c.family, config, mac)) {
+                        write(c.writeUuid, frame, "probe ${c.family}")
+                        delay(ms(FRAME_GAP_S))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {                // this layout didn't work: try the next family
+                    addLog("error", note = "Probe for ${c.family} failed: ${desc(e)}")
+                    continue
+                }
+                val match = withTimeoutOrNull(ms(DETECT_WAIT_S)) {
+                    var hit: ByteArray? = null
+                    while (hit == null) {
+                        val frame = q.receive()
+                        val kind = Detect.classify(frame, mac)
+                        if (kind == c.family || (c.family == "CBFF" && kind == "CBFF-locked")) hit = frame
+                    }
+                    hit
+                } ?: continue
+                val p = Detect.make(c.family, config, mac, c.writeUuid to c.notifyUuid)
+                // Hand the match and everything queued behind it to the codec (e.g. Neo's settings
+                // reply carries the altitude), then route later frames straight to it via onFrame.
+                val backlog = mutableListOf(match)
+                while (true) backlog += q.tryReceive().getOrNull() ?: break
+                detectQ = null
+                for (f in backlog) {
+                    if (p.parse(f)) {
+                        statusAt = wall()
+                        fresh = true
+                    }
+                }
+                proto = p
+                publish()
+                for (f in p.takePending()) write(c.writeUuid, f, "handshake")
+                return p
+            } finally {
+                detectQ = null
+            }
+        }
+        return null
+    }
+
+    private fun onChunk(t: Transport, token: Int, data: ByteArray) {
+        if (!current(t, token)) return              // a superseded connection or attempt
+        if (!linkUp) {
+            // raced the link loss (sent before it, handled after): never let it count as a fresh reading
+            addLog("rx", data, "after the link was lost (ignored)")
+            return
+        }
+        val frames = reassembler?.push(data) ?: listOf(data)
+        for (f in frames) onFrame(f)
+    }
+
+    private fun onFrame(data: ByteArray) {
+        var note = ""
+        val p = proto
+        if (p != null) {
+            val ok = p.parse(data)
+            var actions: List<Action> = emptyList()
+            var epoch = emergencyEpoch
+            var busy = false
+            if (ok) {
+                note = "status"
+                val now = wall()
+                statusAt = now
+                fresh = true
+                val m = mono.now()
+                lastProgress = m
+                usage?.update(p.state, m)
+                actions = programs.tick(p.state, m)
+                epoch = emergencyEpoch
+                busy = programs.busy()
+                if (now - lastHist >= 0.9) {
+                    lastHist = now
+                    val s = p.state
+                    historyBuf.addLast(HistoryPoint(nextSeq(), now, s.cabinTemp,
+                        if (s.mode == "temperature") s.setTemp else null, s.caseTemp, s.voltage))
+                    while (historyBuf.size > HISTORY_MAX) historyBuf.removeFirst()
+                    _history.value = historyBuf.toList()
+                }
+            }
+            val pending = p.takePending()
+            val problem = p.problem
+            for (f in pending) scope.launch { quietWrite(p.writeUuid, f, "handshake") }
+            if (ok) keepAwake(busy)
+            if (actions.isNotEmpty()) scope.launch { runProgramActions(p, actions, "programme", epoch) }
+            if (!problem.isNullOrEmpty() && problem != error) setError(problem)
+        }
+        addLog("rx", data, note)
+        detectQ?.trySend(data)
+    }
+
+    // polling / reconnect ------------------------------------------------------
+    private fun startPoll() {
+        lastProgress = mono.now()
+        pollJob?.cancel()
+        pollJob = scope.launch { pollLoop() }
+    }
+
+    private suspend fun pollLoop() {
+        var failures = 0
+        while (true) {
+            val p = proto
+            if (link != "connected" || p == null) return
+            try {
+                write(p.writeUuid, p.statusRequest(), "status request")
+                failures = 0
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures += 1
+                addLog("error", note = "Poll failed: ${desc(e)}")
+                if (failures >= POLL_FAILURE_LIMIT) {
+                    dropLink("The link stopped accepting requests ($failures in a row)")
+                    return
+                }
+            }
+            // Backstop for a loss the platform never reported: a link that answers nothing for this long is gone.
+            if (mono.now() - lastProgress > STATUS_WATCHDOG_S) {
+                dropLink("No reply from the heater for ${fmt0(STATUS_WATCHDOG_S)} s")
+                return
+            }
+            delay(ms(config.pollIntervalS))
+        }
+    }
+
+    /**
+     * Treat the current link as lost although no disconnect callback came: release it, then take the
+     * [onDisconnected] path (reconnecting, the engine keeps what is owed). Only for the link it was called on.
+     */
+    private suspend fun dropLink(why: String) {
+        val t = transport ?: return
+        val token = attempt
+        fun live() = !userDisconnect && current(t, token) && (link == "connected" || link == "detecting")
+        if (!live()) return
+        info("$why: treating the connection as lost")
+        close(t)                                    // closing first: a closed link reports nothing more
+        if (live()) onDisconnected(t, token)
+    }
+
+    private fun onDisconnected(t: Transport, token: Int) {
+        if (userDisconnect || !current(t, token)) return
+        if (link == "reconnecting") {
+            // this attempt lost its link (before or after its connect returned): it must fail and be
+            // retried, not end up 'connected' on a dead link
+            if (lostToken != token) {
+                lostToken = token
+                linkUp = false
+                info("Connection lost again while reconnecting")
+            }
+            return
+        }
+        if (link != "connected" && link != "detecting") return
+        link = "reconnecting"
+        linkUp = false
+        fresh = false                               // whatever we knew may be stale once it comes back
+        info("Connection lost — reconnecting…")
+        pollJob?.cancel()
+        // isActive on purpose (not !isCompleted): a loop that is being cancelled will never reconnect,
+        // so a new one is needed; startReconnectLoop makes it wait until the old one has completed.
+        if (reconnectJob?.isActive != true) startReconnectLoop()
+    }
+
+    /**
+     * Starts the reconnect loop and records it before it can run (the loop exits if it isn't the recorded
+     * one). It first waits for the previous loop to finish releasing its attempt, so two attempts never
+     * overlap on one transport.
+     */
+    private fun startReconnectLoop() {
+        if (error != null) {                         // a hint from an earlier loop ("Bluetooth is off") must not outlive it
+            error = null
+            publish()
+        }
+        val previous = reconnectJob
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            previous?.join()
+            reconnectLoop()
+        }
+        reconnectJob = job
+        job.start()
+    }
+
+    /**
+     * Background reconnects (Android auto-connect): each attempt waits up to [BACKGROUND_CONNECT_S],
+     * then is cancelled and re-issued at once; failures back off 2 s, 4 s ... 15 s. Both count
+     * towards the hint after [RECONNECT_HINT_AFTER] attempts.
+     */
+    private suspend fun reconnectLoop() {
+        val me = currentCoroutineContext()[Job]
+        var delayS = config.double("reconnect_min_s") ?: 2.0
+        var failures = 0
+        var attempts = 0                            // of this loop (a kick, e.g. Bluetooth back on, starts a new loop)
+        while (!userDisconnect) {
+            if (reconnectJob !== me) return         // superseded: never two loops on one transport
+            val t = transport
+            val p = proto
+            val dev = device
+            if (t == null || dev == null) return
+            reassembler = newReassembler()
+            linkUp = false
+            fresh = false                           // only a status from this attempt counts
+            attempt += 1
+            val token = attempt
+            attempts += 1
+            // After a Bluetooth restart the stack may not know an unbonded heater's address type, and an
+            // auto-connect then never fires: every few attempts connect directly (it scans for the address).
+            val background = attempts % DIRECT_CONNECT_EVERY != 0
+            try {
+                val chars = try {
+                    reconnectWaiting = true
+                    withTimeoutOrNull(ms(BACKGROUND_CONNECT_S)) {
+                        t.connect(dev.address, frameSink(t, token), disconnectSink(t, token), background = background)
+                    }
+                } catch (e: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    throw IOException(desc(e))      // not ours: a transport-level cancellation
+                } finally {
+                    reconnectWaiting = false
+                }
+                if (chars == null) {
+                    endAttempt(t)
+                    failures += 1
+                    info("Reconnect attempt timed out after ${fmt0(BACKGROUND_CONNECT_S)}s; trying again")
+                    if (failures == RECONNECT_HINT_AFTER) setError(Messages.CANT_REACH)
+                    continue
+                }
+                if (lostToken == token) throw IOException("Connection lost while connecting")
+                linkUp = true
+                if (p != null) {
+                    guarded(WRITE_TIMEOUT_S, "Start notify") { t.startNotify(p.notifyUuid) }
+                    for (f in p.handshake()) {
+                        write(p.writeUuid, f, "handshake")
+                        delay(ms(FRAME_GAP_S))
+                    }
+                } else {
+                    // not identified yet (a resumed programme's heater, or lost during the first detection)
+                    val found = detect(t, chars) ?: throw IOException(NO_PROTOCOL_DETECTED)
+                    info("Detected ${FAMILY_LABELS[found.family] ?: found.family}")
+                }
+                // no suspension from here on: a loss during the handshake makes this attempt fail
+                if (!linkUp || token != attempt || lostToken == token) {
+                    throw IOException("Connection lost during the handshake")
+                }
+                link = "connected"
+                error = null
+                info("Reconnected")
+                startPoll()
+                return
+            } catch (e: CancellationException) {
+                endAttempt(t)                       // kicked or torn down: release this attempt first
+                throw e
+            } catch (e: Exception) {
+                endAttempt(t)
+                failures += 1
+                info("Reconnect failed (${desc(e)}); retrying in ${fmt0(delayS)}s")
+                if (failures == RECONNECT_HINT_AFTER) setError(Messages.reconnectHint(e, dev.name))
+                try {
+                    reconnectWaiting = true
+                    delay(ms(delayS))
+                } finally {
+                    reconnectWaiting = false
+                }
+                delayS = min(delayS * 2, MAX_RECONNECT_DELAY_S)
+            }
+        }
+    }
+
+    /** A reconnect attempt that didn't make it: ignore its callbacks from now on and release the link. */
+    private suspend fun endAttempt(t: Transport) {
+        if (transport === t) {
+            attempt += 1
+            linkUp = false
+        }
+        close(t)
+    }
+
+    // commands -------------------------------------------------------------------
+    private suspend fun userChange(label: String, build: (Protocol) -> List<ByteArray>): CmdResult = onLoop {
+        if (programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)
+        // A refused tap (e.g. out of range) must not cancel a programme's owed restore or stop.
+        refusal()?.let { return@onLoop it }
+        programs.userOverride()                      // no suspension between the checks and this
+        val res = command(build, label)
+        publish()
+        res
+    }
+
+    /** Why a command can't be sent now (Python `_command`'s refusals), or null. */
+    private fun refusal(): CmdResult? = when {
+        link != "connected" -> CmdResult(false, NOT_CONNECTED)
+        proto == null -> CmdResult(false, NO_PROTOCOL_DETECTED)
+        !fresh -> CmdResult(false, NOT_FRESH)       // never build a command from unknown or stale state
+        else -> null
+    }
+
+    /**
+     * Sends [builder]'s frames in their own job and waits up to command_timeout_s. A timed-out command
+     * is cancelled: it never goes out later. If the caller is cancelled, the command is cancelled too,
+     * unless [detached] (a stop): then it still goes out, under the same deadline. [onSent] runs once
+     * every frame has been written, whether or not anyone is still waiting. [startLatch]: the command
+     * starts the heater, so the power-reversal latch is checked again just before its frames go out.
+     */
+    private suspend fun command(
+        builder: (Protocol) -> List<ByteArray>, label: String, epoch0: Int? = null,
+        detached: Boolean = false, startLatch: Boolean = false, onSent: (() -> Unit)? = null,
+    ): CmdResult {
+        val p = proto
+        val epoch = epoch0 ?: emergencyEpoch
+        refusal()?.let { return it }
+        if (p == null) return CmdResult(false, NO_PROTOCOL_DETECTED)
+        val job = scope.async { runCommand(p, builder, label, epoch, startLatch, onSent) }
+        val timeoutS = config.double("command_timeout_s") ?: COMMAND_TIMEOUT_S
+        val started = mono.now()
+        val failure: Throwable? = try {
+            if (withTimeoutOrNull(ms(timeoutS)) { job.await(); true } == null) {
+                job.cancel()                        // a command reported as failed must never go out later
+                addLog("error", note = "$label: $COMMAND_TIMED_OUT")
+                return CmdResult(false, COMMAND_TIMED_OUT)
+            }
+            null
+        } catch (e: CancellationException) {
+            if (!currentCoroutineContext().isActive) {
+                if (detached) {
+                    // our caller gave up, the stop still goes out; the deadline still holds
+                    val left = maxOf(0.0, timeoutS - (mono.now() - started))
+                    scope.launch {
+                        if (withTimeoutOrNull(ms(left)) { job.join(); true } == null) {
+                            job.cancel()
+                            addLog("error", note = "$label: $COMMAND_TIMED_OUT")
+                            return@launch
+                        }
+                        // nobody awaits it any more: report its failure here, as the caller would have
+                        val failure = try {
+                            job.await()
+                            null
+                        } catch (e: CancellationException) {
+                            currentCoroutineContext().ensureActive()
+                            CANCELLED_BY_EMERGENCY  // the command itself was cancelled
+                        } catch (e: Exception) {
+                            desc(e)
+                        }
+                        if (failure != null) addLog("error", note = "$label failed: $failure")
+                    }
+                } else {
+                    job.cancel()                    // our caller gave up: it must not go out later either
+                }
+                throw e
+            }
+            IllegalStateException(CANCELLED_BY_EMERGENCY)   // the command itself was cancelled
+        } catch (e: Exception) {
+            e
+        }
+        if (failure != null) {
+            val msg = desc(failure)
+            addLog("error", note = "$label failed: $msg")
+            return CmdResult(false, msg)
+        }
+        return CmdResult(true)
+    }
+
+    private suspend fun runCommand(
+        p: Protocol, builder: (Protocol) -> List<ByteArray>, label: String, epoch: Int?,
+        startLatch: Boolean = false, onSent: (() -> Unit)? = null,
+    ) {
+        val job = currentCoroutineContext()[Job]!!
+        cmdJobs += job                              // so an emergency stop can cancel it
+        try {
+            cmdLock.withLock {
+                if (epoch != null && epoch != emergencyEpoch) throw IllegalStateException(CANCELLED_BY_EMERGENCY)
+                // a stop that was still queued when this start was tapped may have gone out since
+                if (startLatch && stopLatched()) throw IllegalStateException(STILL_RESPONDING)
+                val frames = builder(p)
+                for ((i, frame) in frames.withIndex()) {
+                    if (i > 0) delay(250)
+                    write(p.writeUuid, frame, label)
+                }
+                onSent?.invoke()
+            }
+            delay(300)
+            try {                                   // just to refresh the readings sooner: never makes the command 'fail'
+                write(p.writeUuid, p.statusRequest(), "status request")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                addLog("error", note = "Status request after $label failed: ${desc(e)}")
+            }
+        } finally {
+            cmdJobs -= job
+        }
+    }
+
+    /** A stop went out less than [POWER_REVERSAL_S] ago: no start yet. */
+    private fun stopLatched(): Boolean {
+        val last = lastPower ?: return false
+        return !last.first && mono.now() - last.second < POWER_REVERSAL_S
+    }
+
+    private fun cancelCommands(current: Job?) {
+        for (job in cmdJobs.toList()) if (job !== current) job.cancel()
+    }
+
+    // programmes -----------------------------------------------------------------
+    private suspend fun programCall(fn: (HeaterState, Double) -> List<Action>, label: String): CmdResult {
+        val p = proto
+        if (link != "connected" || p == null) return CmdResult(false, NOT_CONNECTED)
+        if (!fresh) return CmdResult(false, NOT_FRESH)
+        if (programs.emergencyActive()) return CmdResult(false, EMERGENCY_BUSY)
+        val saved = programs.saveState()
+        val actions = try {
+            fn(p.state, mono.now())
+        } catch (e: IllegalArgumentException) {      // e.g. not during fan-only / cool-down / shutdown
+            programs.loadState(saved)
+            return CmdResult(false, e.message)
+        }
+        val powers = actions.filterIsInstance<Action.Power>().map { it.on }
+        val last = lastPower
+        if (true in powers && last != null && !last.first && mono.now() - last.second < POWER_REVERSAL_S) {
+            programs.loadState(saved)               // nothing sent yet, nothing else ran: safe to undo
+            return CmdResult(false, STILL_RESPONDING)
+        }
+        val epoch = emergencyEpoch                  // read with the decision, not later
+        if (actions.isEmpty()) {
+            publish()
+            return CmdResult(true)
+        }
+        // From here on never roll the engine back: frames may have gone out, and the engine re-sends
+        // stops/restores until the heater matches, and drops starts that never happened. (Rolling
+        // back once erased an emergency stop pressed mid-call.)
+        publish()
+        // A batch that stops the heater still goes out if its caller leaves (the engine retries the
+        // stop too); the latch is set when the frames have gone out.
+        val res = command({ framesFor(it, actions) }, label, epoch, detached = false in powers,
+            startLatch = true in powers,
+            onSent = if (powers.isEmpty()) null else ({ lastPower = powers.last() to mono.now() }))
+        publish()
+        return res
+    }
+
+    private suspend fun runProgramActions(p: Protocol, actions: List<Action>, label: String, epoch: Int?) {
+        try {
+            runCommand(p, { framesFor(it, actions) }, label, epoch)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            addLog("error", note = "$label failed: ${desc(e)}")
+        }
+    }
+
+    // teardown -------------------------------------------------------------------
+    private suspend fun teardown() {
+        userDisconnect = true
+        val current = currentCoroutineContext()[Job]
+        pollJob?.let { if (it !== current) it.cancel() }
+        pollJob = null
+        // What this teardown owns, captured before it waits: a newer connection installed meanwhile
+        // (even on the same transport object) is never cleared or closed by it.
+        val t = transport
+        val mine = installs
+        val loop = reconnectJob
+        reconnectJob = null
+        // Join, even a loop already being cancelled (isActive is false then, but it may still be
+        // releasing its attempt), and even if we are cancelled meanwhile: nothing new may use the
+        // transport until it is done.
+        if (loop != null && loop !== current && !loop.isCompleted) {
+            withContext(NonCancellable) { loop.cancelAndJoin() }
+        }
+        // an ending batch still going out (≤ 8 s) gets there before its link is closed
+        val ending = finishJob
+        if (ending != null && !ending.isCompleted) withContext(NonCancellable) { ending.join() }
+        if (installs != mine) return                // a newer connection took over while we waited
+        reconnectWaiting = false
+        transport = null
+        reassembler = null
+        linkUp = false
+        if (t != null) close(t)
+    }
+
+    /**
+     * Leaving: never park the heater at full power (turbo/burn-off restore, a shutdown sequence stops now).
+     * The ending batch runs on its own, limited to 8 s: whoever asked for it (e.g. a connect superseded
+     * by another tap) can't cut it short, and the next caller waits for it too.
+     */
+    private suspend fun finishPrograms() {
+        val p = proto
+        val u = usage
+        // link down: leave the programme in place so it finishes after reconnect/wake
+        val actions = if (p != null && link == "connected") programs.onExit(p.state, mono.now()) else emptyList()
+        val epoch = emergencyEpoch
+        u?.save()
+        if (p != null && actions.isNotEmpty()) {
+            val job = scope.async { runProgramActions(p, actions, "finishing programme", epoch) }
+            finishJob = job
+            scope.launch { if (withTimeoutOrNull(8000) { job.join(); true } == null) job.cancel() }
+        }
+        // ours or one already in flight; an emergency stop cancels it (nothing else to send then)
+        val job = finishJob
+        if (job != null && !job.isCompleted) job.join()   // our own cancellation propagates; the batch carries on
+        keepAwake(false)
+        publish()
+    }
+
+    private suspend fun doDisconnect() = connectGate.withLock {
+        gen += 1                                    // supersede any connect in progress
+        cancelConnect()
+        finishPrograms()
+        teardown()
+        link = "idle"
+        proto = null
+        device = null
+        demo = false
+        statusAt = null
+        fresh = false
+        exitPending = false                         // gone: nothing left to wait for
+        info("Disconnected")
+    }
+
+    // exit and persistence ---------------------------------------------------------
+    /**
+     * Something must still reach the heater, or be confirmed by it, before it is safe to leave: a
+     * programme, an ending the engine is still re-sending (until the heater matches or it visibly fails),
+     * or an emergency stop in its watch window.
+     */
+    private fun owesEnding(): Boolean = device != null && programs.busy()
+
+    /** The last ending was given up after its retries (`program.finishing == "failed"`). */
+    private fun endingFailed(): Boolean = programs.saveState().finishing?.state == "failed"
+
+    /** Connected: give the heater a moment (a status or two) to confirm the ending just sent. */
+    private suspend fun awaitConfirmation() {
+        withTimeoutOrNull(ms(EXIT_CONFIRM_S)) {
+            while (link == "connected" && programs.busy()) delay(100)
+        }
+    }
+
+    private suspend fun doExit(): ExitOutcome {
+        requests += 1                               // connects queued before this are void
+        // finish what can be finished now (on_exit), before anything that can wait or time out
+        if (link == "connected") {
+            finishPrograms()
+            awaitConfirmation()
+        }
+        if (owesEnding()) {
+            if (!exitPending) {
+                exitPending = true
+                info("Leaving once the heater has confirmed its ending: waiting for it…")
+            }
+            publish()                               // also saves the exit, so a restart carries on leaving
+            startExitWatch()
+            return ExitOutcome.WAITING_FOR_HEATER
+        }
+        wanted = null
+        if (endingFailed()) leaveKeepingSaved() else {
+            doDisconnect()
+            clearSaved()
+        }
+        return ExitOutcome.DONE
+    }
+
+    private fun startExitWatch() {
+        val job = exitJob
+        if (job == null || job.isCompleted) exitJob = scope.launch { exitWatch() }
+    }
+
+    /**
+     * Leave the heater but keep what is saved (an ending still owed or visibly failed), for [resumeSaved]
+     * to try again on the next start. Afterwards this controller is "untouched" again: an idle state
+     * writes nothing over it.
+     */
+    private suspend fun leaveKeepingSaved() {
+        persistFrozen = true
+        try {
+            doDisconnect()
+        } finally {
+            persistFrozen = false
+            persistedKnown = false
+            persisted = null
+            keptSaved = true
+        }
+    }
+
+    /**
+     * Exit waiting for the heater: whenever it is connected with a fresh status, end what is still running
+     * (on_exit); once nothing is owed any more (the heater matched, or the ending visibly failed after its
+     * retries) disconnect — clearing the saved programme, or keeping it when the ending failed. If nothing
+     * is trying to reach it (a foreground connect failed, or no protocol answered), wait for it in the
+     * background.
+     */
+    private suspend fun exitWatch() {
+        while (exitPending) {
+            val dev = device
+            when {
+                dev == null -> {                    // left meanwhile (disconnect or abandon)
+                    exitPending = false
+                    publish()
+                }
+                link == "connected" && proto != null && fresh -> {
+                    if (programs.active != null) finishPrograms()
+                    if (exitPending && link == "connected" && !programs.busy()) {
+                        wanted = null
+                        if (endingFailed()) {
+                            // visible in the snapshot (and alerted); kept so the next start tries again
+                            exitPending = false
+                            info("The heater didn't confirm the programme's ending: leaving it saved to try again next time.")
+                            leaveKeepingSaved()
+                        } else {
+                            doDisconnect()
+                            clearSaved()
+                        }
+                        return
+                    }
+                }
+                (link == "idle" || (link == "connected" && proto == null)) && connectJob?.isCompleted != false -> {
+                    requests += 1
+                    val req = requests
+                    wanted = Target(dev.address, dev.name, demo)
+                    beginBackground(req, null, null)
+                }
+            }
+            delay(250)
+        }
+    }
+
+    /**
+     * Saves the running programme whenever its state changes (on every publish), with whether an exit is
+     * waiting: while the engine is busy, or its last ending visibly failed (so a restart tries it again);
+     * null once nothing is owed or the heater is left. Until this controller has saved something, an idle
+     * state writes nothing, so a programme saved by a dead process is still there for [resumeSaved]. Demo
+     * programmes are never saved.
+     */
+    private fun persist() {
+        if (programStore == null || persistFrozen) return
+        val dev = device
+        val want = if (dev != null && !demo && (programs.busy() || endingFailed())) {
+            Persisted(dev, programs.saveState(), exitPending)
+        } else null
+        if (want == null && !persistedKnown) return
+        if (persistedKnown && want == persisted) return
+        persistedKnown = true
+        persisted = want                            // before writing: a failure logged below can't loop back here
+        writeSaved(want?.let {
+            SavedProgramme(SavedProgramme.VERSION, it.device.address, it.device.name, wall(), mono.now(), it.engine,
+                exitRequested = it.exiting)
+        })
+    }
+
+    /** A deliberate, clean exit (or nothing worth resuming): forget the saved programme. */
+    private fun clearSaved() {
+        persistedKnown = true
+        persisted = null
+        writeSaved(null)
+    }
+
+    private fun writeSaved(saved: SavedProgramme?) {
+        val store = programStore ?: return
+        keptSaved = false
+        try {
+            store.save(saved)
+        } catch (e: Exception) {
+            addLog("error", note = "Couldn't save the programme state: ${desc(e)}")
+        }
+    }
+
+    companion object {
+        /**
+         * Build a batch so each frame sees the state the earlier frames leave behind. On some heaters
+         * a level/target frame also carries the power state (Sunster V2.1) or a start carries the level
+         * (Neo), so building every frame from the last *reported* state could restart a heater just
+         * stopped, or start one at the old level. The real state is restored afterwards.
+         */
+        fun framesFor(p: Protocol, actions: List<Action>): List<ByteArray> {
+            val real = p.state.copyDeep()
+            try {
+                val frames = mutableListOf<ByteArray>()
+                for (a in actions) {
+                    val s = p.state
+                    when (a) {
+                        is Action.Power -> {
+                            frames += p.cmdPower(a.on)
+                            s.powerOn = a.on
+                            s.phase = if (a.on) "self_test" else "cooldown"
+                        }
+                        is Action.Level -> {
+                            frames += p.cmdLevel(a.n)
+                            s.mode = "level"
+                            s.setLevel = a.n
+                        }
+                        is Action.Temp -> {
+                            frames += p.cmdTemp(a.c)
+                            s.mode = "temperature"
+                            s.setTemp = a.c
+                        }
+                        is Action.Mode -> {
+                            frames += p.cmdMode(a.mode)
+                            s.mode = a.mode
+                        }
+                    }
+                }
+                return frames
+            } finally {
+                p.state.assignFrom(real)
+            }
+        }
+    }
+}

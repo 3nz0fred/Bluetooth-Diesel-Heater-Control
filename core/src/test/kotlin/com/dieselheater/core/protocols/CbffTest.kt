@@ -1,0 +1,237 @@
+package com.dieselheater.core.protocols
+
+import com.dieselheater.core.model.*
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import java.util.Random
+
+private fun H(s: String) = s.unhex()
+private fun assertFrames(exp: List<ByteArray>, act: List<ByteArray>) {
+    assertEquals(exp.map { it.hex() }, act.map { it.hex() })
+}
+
+private const val MAC = "DC32623528D3"
+private val CAPTURED = H("feaa00002f00800001000100000000000000130001e40c7f00000000006e010000000000" +
+    "ffff0a020201000094816d")
+
+private fun fixChecksum(f: ByteArray): ByteArray {
+    var sum = 0
+    for (i in 0 until f.size - 1) sum += f[i].toInt() and 0xFF
+    f[f.size - 1] = (sum and 0xFF).toByte()
+    return f
+}
+
+private class FakeMono(var t: Double = 1000.0) : Mono {
+    override fun now(): Double = t
+}
+
+class CbffTest {
+    @Test
+    fun `test_normalize_mac`() {
+        assertEquals(MAC, normalizeMac("dc:32:62:35:28:d3"))
+        assertEquals(MAC, normalizeMac("DC-32-62-35-28-D3"))
+    }
+
+    @Test
+    fun `test_crypt_vectors`() {
+        assertEquals("ca884041485d4151c2", crypt(H("feaa000009000000b1"), MAC).hex())
+        assertEquals("ca8840414c5d405072008ffcbd", crypt(H("feaa00000d000101010affffc0"), MAC).hex())
+        assertEquals(CAPTURED.hex(), crypt(crypt(CAPTURED, MAC), MAC).hex())
+    }
+
+    @Test
+    fun `test_status_request_encrypted_with_mac`() {
+        assertEquals("ca884041485d4151c2", CbffProtocol(mac = "dc:32:62:35:28:d3").statusRequest().hex())
+    }
+
+    @Test
+    fun `test_handshake_and_power_frames`() {
+        val p = CbffProtocol(pin = 1234)
+        assertFrames(listOf(H("feaa00000b000600220ce7")), p.handshake())
+        p.state.mode = "temperature"; p.state.setTemp = 26.0; p.state.powerOn = true
+        assertFrames(listOf(H("feaa00000d000100021affffd0")), p.cmdPower(false))
+        p.state.powerOn = false
+        assertFrames(listOf(H("feaa00000d000101021affffd1")), p.cmdPower(true))
+    }
+
+    @Test
+    fun `test_set_level_encrypted_vector`() {
+        val p = CbffProtocol(mac = MAC)
+        p.state.powerOn = true; p.state.mode = "level"
+        assertFrames(listOf(H("ca8840414c5d405072008ffcbd")), p.cmdLevel(10))
+    }
+
+    @Test
+    fun `test_set_level_while_off_keeps_heater_off`() {
+        val p = CbffProtocol()
+        p.state.powerOn = false
+        val frame = p.cmdLevel(4)[0]
+        assertEquals("0100", frame.copyOfRange(6, 8).hex())
+        assertEquals("0104", frame.copyOfRange(8, 10).hex())
+    }
+
+    @Test
+    fun `test_parse_captured_status`() {
+        val p = CbffProtocol()
+        assertTrue(p.parse(CAPTURED))
+        val s = p.state
+        assertEquals(19.0, s.cabinTemp)
+        assertEquals(330, s.altitude)
+        assertEquals("ft", s.altitudeUnit)
+        assertEquals(12.7, s.voltage!!, 1e-6)
+        assertEquals(false, s.powerOn)
+        assertEquals("C", s.tempUnit)
+        assertEquals(10, s.settings["backlight"])
+        assertEquals(2, s.settings["startup_temp_diff"])
+        assertEquals(2, s.settings["shutdown_temp_diff"])
+        assertFalse("tank_volume" in s.settings)  // reported as 255 = unsupported
+        assertNull(s.remainingMin)
+        assertTrue(s.errorCode == 0 && s.errorText == "")
+    }
+
+    @Test
+    fun `test_parse_encrypted_status_switches_to_encrypted_tx`() {
+        val p = CbffProtocol(mac = MAC)
+        p.encrypt = false
+        assertTrue(p.parse(crypt(CAPTURED, MAC)))
+        assertTrue(p.encrypt)
+        assertEquals(19.0, p.state.cabinTemp)
+    }
+
+    @Test
+    fun `test_settings_write_keeps_unsupported_fields`() {
+        val p = CbffProtocol()
+        p.parse(CAPTURED)
+        val frame = p.cmdSetting("language", 2)[0]
+        assertEquals("0301", frame.copyOfRange(6, 8).hex())
+        val payload = frame.copyOfRange(8, 21)
+        assertEquals(13, payload.size)
+        assertEquals(2, payload[5].toInt() and 0xFF)      // language changed
+        assertEquals(255, payload[6].toInt() and 0xFF)    // tank untouched (unsupported)
+        assertEquals(10, payload[8].toInt() and 0xFF)     // backlight preserved
+        assertTrue((payload[3].toInt() and 0x80) != 0)    // clock carries the 0x8000 flag
+        assertEquals(frame.last().toInt() and 0xFF, frame.dropLast(1).sumOf { it.toInt() and 0xFF } and 0xFF)
+    }
+
+    @Test
+    fun `test_clock_sync_refused_before_any_status`() {
+        // the settings write is read-modify-write; without a status it would zero pump type etc.
+        assertThrows(IllegalArgumentException::class.java) { CbffProtocol().cmdSetting("sync_clock", 0) }
+    }
+
+    @Test
+    fun `test_unsupported_setting_raises`() {
+        val p = CbffProtocol()
+        p.parse(CAPTURED)
+        assertThrows(IllegalArgumentException::class.java) { p.cmdSetting("tank_volume", 3) }
+    }
+
+    @Test
+    fun `test_capabilities_hide_unsupported_settings`() {
+        val p = CbffProtocol()
+        p.parse(CAPTURED)
+        val keys = p.capabilities().settings.map { it.key }.toSet()
+        assertTrue("backlight" in keys && "language" in keys)
+        assertFalse("tank_volume" in keys)
+    }
+
+    @Test
+    fun `test_locked_beacon_queues_handshake`() {
+        val p = CbffProtocol(pin = 1234)
+        assertFalse(p.parse(H("aa77") + ByteArray(8)))
+        assertFrames(listOf(H("feaa00000b000600220ce7")), p.takePending())
+        assertFrames(emptyList(), p.takePending())
+    }
+
+    @Test
+    fun `test_locked_beacons_do_not_flood_handshakes`() {
+        val p = CbffProtocol(pin = 1234, mono = FakeMono())
+        val beacon = H("aa77") + ByteArray(8)
+        val sent = mutableListOf<ByteArray>()
+        repeat(5) { p.parse(beacon); sent += p.takePending() }
+        assertEquals(1, sent.size)                        // rate limited, not one per beacon
+        assertTrue("PIN" in (p.problem ?: ""))            // gives up and explains after repeated refusals
+        p.parse(CAPTURED)
+        assertNull(p.problem)                             // a real status clears it
+    }
+
+    @Test
+    fun `test_rejected_pin_reply_sets_problem`() {
+        val body = H("feaa00000b0086000000")
+        val reply = body + byteArrayOf((body.sumOf { it.toInt() and 0xFF } and 0xFF).toByte())
+        val p = CbffProtocol()
+        p.parse(reply)
+        assertEquals(false, p.authenticated)
+        assertTrue("PIN" in p.problem!!)
+    }
+
+    @Test
+    fun `test_fault_families`() {
+        for ((family, raw, expected) in listOf(
+            Triple(129, 2, "Out of fuel"),
+            Triple(128, 8, "Out of fuel"),
+            Triple(130, 14, "Flame-out"),
+            Triple(130, 33, "Combustion sensor open"),
+        )) {
+            val f = CAPTURED.copyOf()
+            f[15] = raw.toByte(); f[16] = family.toByte()
+            val p = CbffProtocol()
+            assertTrue(p.parse(fixChecksum(f)))
+            assertEquals(expected, p.state.errorText, "family=$family raw=$raw")
+        }
+    }
+
+    @Test
+    fun `test_fault_code_in_byte16_when_no_family`() {
+        val f = CAPTURED.copyOf()
+        f[15] = 0; f[16] = 7
+        val p = CbffProtocol()
+        p.parse(fixChecksum(f))
+        assertEquals(7, p.state.errorCode)
+        assertEquals("Fan fault", p.state.errorText)
+    }
+
+    @Test
+    fun `test_parse_garbage_returns_false`() {
+        val p = CbffProtocol(mac = MAC)
+        val badChecksum = CAPTURED.copyOf()
+        badChecksum[badChecksum.size - 1] = (badChecksum.last().toInt() xor 0xFF).toByte()
+        val rnd = ByteArray(47).also { Random().nextBytes(it) }
+        for (junk in listOf(ByteArray(0), ByteArray(9), rnd, badChecksum)) {
+            assertFalse(p.parse(junk))
+        }
+    }
+
+    @Test
+    fun `test_cooldown_and_shutdown_steps_are_not_heating`() {
+        for ((step, phase) in listOf(4 to "cooldown", 5 to "shutting_down")) {
+            val f = CAPTURED.copyOf()
+            f[10] = 2; f[14] = step.toByte()              // run state still 'on', step says cooling
+            val p = CbffProtocol()
+            p.parse(fixChecksum(f))
+            assertTrue(p.state.phase == phase && p.state.powerOn == false)
+        }
+    }
+
+    @Test
+    fun `frame_length_is_47_for_cb_ff_status_heads`() {
+        assertEquals(47, CbffProtocol().frameLength(H("cbff")))
+        assertEquals(47, CbffProtocol(mac = MAC).frameLength(H("cbff")))
+        val enc = crypt(H("cbff0000"), MAC)
+        assertEquals(47, CbffProtocol(mac = MAC).frameLength(enc))
+        assertNull(CbffProtocol().frameLength(H("cb")))
+    }
+
+    @Test
+    fun `test_setpoint_frames_after_a_stop_never_say_power_on`() {
+        val f = CAPTURED.copyOf()
+        f[10] = 2; f[11] = 1; f[12] = 5                   // running, level 5
+        val p = CbffProtocol()
+        p.parse(fixChecksum(f))
+        fun st(fr: ByteArray) = fr.copyOfRange(6, 8).hex()
+        assertEquals("0100", st(p.cmdPower(false)[0]))
+        assertEquals("0100", st(p.cmdLevel(4)[0]))        // state still says 'on' until the next status
+        assertEquals("0101", st(p.cmdPower(true)[0]))
+        assertEquals("0101", st(p.cmdLevel(4)[0]))
+    }
+}

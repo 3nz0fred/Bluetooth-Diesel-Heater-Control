@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to Sunster Heater for Android. Versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - 2026-11-22
+
+First release: a native Kotlin / Jetpack Compose port of the Sunster Heater Windows app.
+
+### Added
+- Bluetooth LE scan and connect with automatic protocol detection: AirHeaterBLE AA55/AA66
+  (plain and encrypted), Sunster V2.1 (CBFF), Sunster Neo (DZ06) and HeaterCC (ABBA).
+- Heater dashboard: room-temperature dial (drag to set the target), hold-to-start, Stop,
+  Thermostat / Fixed level, phase tracker, readings, fault banner, fuel card with Refilled,
+  cool-down progress, pending markers until the heater confirms a change.
+- Programmes: Emergency stop, Turbo (15 / 30 / 60 min or until changed), Burn off (now, after
+  start, before stop), shutdown sequence, experimental fan-only opt-in, fuel and run-time estimates.
+- Pocket behaviour: foreground service with a status notification (Stop and Emergency stop,
+  never Start), quiet reconnect when back in range, programme endings sent the moment the
+  heater is back, one-off alerts (link lost during a programme, fault, low fuel, low voltage,
+  high CO, programme finished or failed, emergency stop confirmed or failed).
+- Resume after Android stops the app: a running programme is saved and continues on restart,
+  counted on real clock time. Swiping the app away finishes programmes safely and waits while
+  an ending is still owed.
+- History charts (room and target, heat exchanger, supply voltage over 5 / 15 / 60 min).
+- Settings: every heater setting the protocol reports (with Experimental badges and the
+  unattended-timer warning), app settings, programme and fuel settings, battery-optimisation
+  status with phone-maker steps (OPPO / OnePlus / realme, Samsung, vivo, Xiaomi, Honor / Huawei).
+- Five themes: System, Light, Dark, Colourful and Neon, with Neon presets (Synthwave, Acid,
+  Blade, Ice, Inferno), custom glow and accent colours, and Calm visuals.
+- Diagnostics log with export to a text file and share.
+- Demo heater that runs through the same protocol code.
+- Adaptive layout for foldables, tablets and landscape.
+- Signed release build (`build.ps1`), 3.86 MB.

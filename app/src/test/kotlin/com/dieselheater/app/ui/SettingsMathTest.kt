@@ -1,0 +1,53 @@
+package com.dieselheater.app.ui
+
+import androidx.compose.ui.graphics.Color
+import com.dieselheater.app.ui.components.ColourMath
+import com.dieselheater.app.ui.screens.logFileName
+import com.dieselheater.app.ui.screens.shareText
+import java.time.Instant
+import java.time.ZoneId
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class SettingsMathTest {
+    @Test
+    fun hex_round_trip() {
+        assertEquals(Color(0xFFFF2BD6), ColourMath.parseHex("#ff2bd6"))
+        assertEquals(Color(0xFF00F0FF), ColourMath.parseHex("00F0FF"))
+        assertEquals("#ff2bd6", ColourMath.toHex(Color(0xFFFF2BD6)))
+        assertNull(ColourMath.parseHex("#ff2bd"))
+        assertNull(ColourMath.parseHex("#gg2bd6"))
+    }
+
+    @Test
+    fun hsv_round_trip_keeps_the_colour() {
+        for (c in listOf(0xFFFF2BD6, 0xFF00F0FF, 0xFFB6FF00, 0xFF808080, 0xFF102030)) {
+            val (h, s, v) = ColourMath.toHsv(Color(c))
+            assertEquals(ColourMath.toHex(Color(c)), ColourMath.toHex(ColourMath.fromHsv(h, s, v)))
+        }
+        assertEquals(Color(0xFFFF0000), ColourMath.fromHsv(0f, 1f, 1f))
+        assertEquals(Color(0xFF00FF00), ColourMath.fromHsv(120f, 1f, 1f))
+        assertEquals(Color(0xFFFFFFFF), ColourMath.fromHsv(200f, 0f, 1f))
+    }
+
+    @Test
+    fun log_file_name_is_windows_style() {
+        val t = Instant.parse("2026-03-07T14:05:09Z")
+        assertEquals("heater-log-20260307-140509.txt", logFileName(t, ZoneId.of("UTC")))
+        assertEquals("heater-log-20260307-150509.txt", logFileName(t, ZoneId.of("Europe/Paris")))
+    }
+
+    @Test
+    fun share_text_is_cut_from_the_front_when_too_long() {
+        val header = "Sunster Heater 1.0.0 (revision 1) diagnostics log\n"
+        val lines = (1..5000).joinToString("") { "line $it\n" }
+        assertEquals(header + lines, shareText(header + lines, 1_000_000))
+        val cut = shareText(header + lines, 2_000)
+        assertTrue(cut.length <= 2_200)
+        assertTrue(cut.startsWith("Sunster Heater 1.0.0"))
+        assertTrue(cut.endsWith("line 5000\n"))
+        assertTrue(cut.contains("shortened"))
+    }
+}

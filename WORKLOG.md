@@ -1,0 +1,45 @@
+# Work log
+
+How the Android app was built. The full record of every decision, review finding and fix round
+is in [docs/plans/ledger.md](docs/plans/ledger.md); the design and plan are in [docs/](docs/).
+
+## 2026-11-19 — Design
+- Agreed the use case: heater in an unheated extension, phone in a pocket, in and out of
+  Bluetooth range; the app must finish programmes safely in the background.
+- Considered three approaches (Python on Android via Chaquopy, Capacitor + TypeScript, native
+  Kotlin). The user chose a **native Kotlin / Jetpack Compose rewrite** for speed, size and a
+  proper phone feel.
+- Five themes designed as an HTML mockup and approved
+  ([docs/mockups/themes.html](docs/mockups/themes.html)).
+- Design written and approved ([docs/2026-11-19-android-app-design.md](docs/2026-11-19-android-app-design.md)),
+  plan of 18 tasks written ([docs/plans/2026-11-19-android-app.md](docs/plans/2026-11-19-android-app.md)).
+
+## 2026-11-19 to 11-20 — Toolchain and the heater core
+- Installed Temurin JDK 17, Gradle 9.9, Android SDK 37 and an emulator per-user.
+- Built a Python generator ([tools/gen_vectors.py](tools/gen_vectors.py)) that records what the
+  Windows app's Python code sends and decodes; the Kotlin port must match it byte for byte.
+- Ported the four protocol codecs, detection, frame reassembly (new: Android may split frames
+  into 20-byte notifications), the programme engine, fuel / run-time tracking, settings and the
+  demo heater. Every task was implemented by one agent and reviewed by another.
+
+## 2026-11-20 to 11-21 — Controller and Android-specific safety
+- Ported the heater controller; three review rounds closed a family of connect / disconnect
+  races (a screen closing mid-connect could leave a stray Bluetooth link or stop reconnects).
+- Added pocket alerts, programme persistence and resume after Android kills the app (clock
+  shift, 12 h and 30 min limits), and a swipe-away exit that waits for the heater to confirm.
+- Android Bluetooth transport (MTU 517, one GATT operation at a time, background
+  `autoConnect` reconnects) and the foreground service with notifications, wake lock and
+  battery-settings help.
+
+## 2026-11-21 — Screens and release
+- Themes and animated components (dial, flame, sparks, neon effects, hold-to-start).
+- Connect and dashboard screens, then History, Settings and Log.
+- Signed release build with R8 shrinking; end-to-end runs on Pixel 9 Pro XL, foldable and
+  360 dp phone emulators; cold start about 0.85 s.
+
+## 2026-11-22 — Final review
+- Whole-app review on the most capable model: no critical issues; four important gaps fixed
+  (a resumed programme was invisible on screen, Bluetooth off could leave the link looking
+  connected, unusable buttons didn't look disabled, "Reconnect on launch" did nothing) plus ten
+  minor items. Re-review: ready to hand over.
+- Results: 3,386 core tests, 97 app unit tests, 37 connected tests, all passing; APK 3.86 MB.

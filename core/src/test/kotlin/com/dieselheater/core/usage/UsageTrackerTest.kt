@@ -1,0 +1,261 @@
+package com.dieselheater.core.usage
+
+import com.dieselheater.core.model.HeaterState
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+/** In-memory [UsageStore] holding the raw file text (null = no file yet). */
+class MemoryUsageStore(var text: String? = null) : UsageStore {
+    override fun read(): JsonObject? = text?.let(::parseUsageJson)
+    override fun write(all: JsonObject) { text = encodeUsageJson(all) }
+}
+
+private fun run(level: Int = 5) = HeaterState(phase = "running", gear = level)
+private fun idle() = HeaterState(phase = "standby")
+
+private fun burnOneLitre(t: UsageTracker) {
+    t.update(run(10), 0.0)
+    var now = 0.0
+    val target = 3600 / 0.52
+    while (now < target) {
+        val step = minOf(10.0, target - now)
+        now += step
+        t.update(run(10), now)
+    }
+    assertEquals(1.0, t.usedSinceRefill, 1e-6)
+}
+
+class UsageTrackerTest {
+    @Test
+    fun `test_counts_only_while_running`() {
+        val t = UsageTracker(null, "a")
+        t.update(idle(), 0.0)
+        t.update(idle(), 10.0)
+        var s = t.snapshot()
+        assertTrue(s.totalRunS == 0.0 && s.sessionRunS == 0.0)
+        assertEquals(s.tankL, s.fuelLeftL)
+        t.update(run(), 20.0)
+        t.update(run(), 30.0)
+        s = t.snapshot()
+        assertTrue(s.totalRunS == 20.0 && s.sessionRunS == 20.0)
+        t.update(run(), 40.0)
+        assertEquals(30.0, t.snapshot().totalRunS)
+        assertTrue(t.snapshot().fuelLeftL < t.snapshot().tankL)
+    }
+
+    @Test
+    fun `test_fuel_rate_by_level`() {
+        val t = UsageTracker(null, "a")
+        t.update(run(1), 0.0)
+        assertEquals(0.16, t.snapshot().rateLph!!, 1e-6)
+        t.update(run(10), 1.0)
+        assertEquals(0.52, t.snapshot().rateLph!!, 1e-6)
+        t.setTank(5.0)
+        t.setFuelLeft(5.0)
+        t.update(run(10), 1000.0) // gap, not counted
+        val start = t.snapshot().fuelLeftL
+        var now = 1000.0
+        repeat(360) {
+            now += 10
+            t.update(run(10), now)
+        }
+        assertEquals(0.52, start - t.snapshot().fuelLeftL, 1e-6)
+    }
+
+    @Test
+    fun `test_gear_wins_over_set_level`() {
+        val t = UsageTracker(null, "a")
+        t.update(HeaterState(phase = "running", gear = 10, setLevel = 1), 0.0)
+        assertEquals(0.52, t.snapshot().rateLph!!, 1e-6)
+    }
+
+    @Test
+    fun `test_gap_over_15s_not_counted`() {
+        val t = UsageTracker(null, "a")
+        t.update(run(), 0.0)
+        t.update(run(), 16.0)
+        assertEquals(0.0, t.snapshot().totalRunS)
+        t.update(run(), 31.0) // exactly 15 counts
+        assertEquals(15.0, t.snapshot().totalRunS)
+    }
+
+    @Test
+    fun `test_tank_default_from_heater_setting`() {
+        var t = UsageTracker(null, "a")
+        t.update(HeaterState(phase = "standby", settings = mutableMapOf("tank_volume" to 1)), 0.0)
+        assertEquals(5.0, t.snapshot().tankL)
+        t = UsageTracker(null, "b")
+        t.update(HeaterState(phase = "standby", settings = mutableMapOf("tank_volume" to 4)), 0.0)
+        val s = t.snapshot()
+        assertTrue(s.tankL == 20.0 && s.fuelLeftL == 20.0)
+        t = UsageTracker(null, "c")
+        t.update(idle(), 0.0)
+        assertEquals(5.0, t.snapshot().tankL)
+    }
+
+    @Test
+    fun `test_refill_calibrates_factor`() {
+        var t = UsageTracker(null, "a")
+        burnOneLitre(t)
+        t.refill(1.2)
+        val s = t.snapshot()
+        assertEquals(1.1, s.factor, 1e-6) // moves halfway towards the measured 1.2
+        assertEquals(s.tankL, s.fuelLeftL)
+        assertEquals(0.0, t.usedSinceRefill)
+
+        t = UsageTracker(null, "b")
+        burnOneLitre(t)
+        t.refill(10.0)
+        assertEquals(1.25, t.snapshot().factor, 1e-6) // one refill moves it at most 25 %
+
+        t = UsageTracker(null, "c")
+        t.update(run(10), 0.0)
+        t.update(run(10), 10.0)
+        assertTrue(t.usedSinceRefill < 0.2)
+        t.refill(3.0)
+        assertEquals(1.0, t.snapshot().factor)
+    }
+
+    @Test
+    fun `test_refill_ignores_zero_and_small_samples`() {
+        var t = UsageTracker(null, "z")
+        burnOneLitre(t)
+        t.refill(0.0) // "0" typed in the litres box: no calibration
+        assertEquals(1.0, t.snapshot().factor)
+        t = UsageTracker(null, "s")
+        t.update(run(10), 0.0)
+        for (i in 1 until 140) t.update(run(10), i * 10.0) // about 0.2 L: too little to judge from
+        assertTrue(t.usedSinceRefill > 0.15 && t.usedSinceRefill < 1.0)
+        t.refill(5.0)
+        assertEquals(1.0, t.snapshot().factor)
+    }
+
+    @Test
+    fun `test_persists_per_device`() {
+        val store = MemoryUsageStore()
+        val a = UsageTracker(store, "A")
+        val b = UsageTracker(store, "B")
+        a.update(run(), 0.0)
+        a.update(run(), 10.0)
+        b.update(idle(), 0.0)
+        b.setTank(40.0)
+        a.save()
+        b.save()
+        val a2 = UsageTracker(store, "A")
+        val b2 = UsageTracker(store, "B")
+        assertEquals(10.0, a2.snapshot().totalRunS)
+        assertEquals(0.0, a2.snapshot().sessionRunS)
+        assertEquals(5.0, a2.snapshot().tankL)
+        assertEquals(40.0, b2.snapshot().tankL)
+        assertEquals(0.0, b2.snapshot().totalRunS)
+        assertEquals(setOf("A", "B"), store.read()!!.keys)
+    }
+
+    @Test
+    fun `test_low_flag_and_hours_left`() {
+        val t = UsageTracker(null, "a")
+        t.update(run(5), 0.0)
+        t.setFuelLeft(0.5)
+        val s = t.snapshot()
+        assertTrue(s.fuelPct == 10.0 && s.low)
+        assertEquals(Math.round(0.5 / s.rateLph!! * 100) / 100.0, s.hoursLeft!!, 1e-6)
+        t.setFuelLeft(4.0)
+        assertFalse(t.snapshot().low)
+    }
+
+    @Test
+    fun `test_corrupt_file_starts_fresh`() {
+        val store = MemoryUsageStore("{not json")
+        val t = UsageTracker(store, "a")
+        val s = t.snapshot()
+        assertTrue(s.totalRunS == 0.0 && s.rateLph == null && s.hoursLeft == null)
+        t.update(idle(), 0.0)
+        t.save()
+        assertTrue("a" in store.read()!!)
+    }
+
+    @Test
+    fun `test_memory_only_never_writes`() {
+        val t = UsageTracker(null, "a")
+        t.update(run(), 0.0)
+        t.update(run(), 10.0)
+        t.setTank(10.0)
+        t.refill(null)
+        t.save() // no store: nothing to write, must not throw
+    }
+
+    @Test
+    fun `test_setters_clamp`() {
+        val t = UsageTracker(null, "a")
+        t.update(idle(), 0.0)
+        t.setTank(1000.0)
+        assertEquals(200.0, t.snapshot().tankL)
+        t.setFuelLeft(500.0)
+        assertEquals(200.0, t.snapshot().fuelLeftL)
+        t.setTank(10.0)
+        assertEquals(10.0, t.snapshot().fuelLeftL)
+        t.setRates(1.0, 0.01)
+        val s = t.snapshot()
+        assertTrue(s.lphMin == 0.05 && s.lphMax == 1.0)
+        t.update(run(5), 1.0)
+        t.resetTotal()
+        assertEquals(0.0, t.snapshot().totalRunS)
+    }
+
+    @Test
+    fun `test_infinity_in_usage_file_is_ignored`() {
+        val store = MemoryUsageStore("""{"A": {"total_run_s": Infinity, "fuel_left_l": NaN, "tank_l": 5}}""")
+        val snap = UsageTracker(store, "A").snapshot()
+        Json.encodeToString(snap) // must stay valid JSON for the UI (throws on non-finite)
+        assertEquals(0.0, snap.totalRunS)
+    }
+
+    @Test
+    fun `test_refill_typo_cannot_drag_calibration_far`() {
+        val t = UsageTracker(null, "x")
+        burnOneLitre(t)
+        t.refill(0.1) // meant 1.0
+        assertTrue(t.snapshot().factor >= 0.8)
+    }
+
+    @Test
+    fun `nan_set_tank_behaves_like_python`() {
+        val t = UsageTracker(null, "n")
+        t.update(idle(), 0.0)
+        t.setTank(Double.NaN)
+        assertEquals(200.0, t.snapshot().tankL)
+        Json.encodeToString(t.snapshot()) // must not throw
+    }
+
+    @Test
+    fun `nan_set_fuel_left_behaves_like_python`() {
+        val t = UsageTracker(null, "n")
+        t.update(idle(), 0.0)
+        t.setTank(10.0)
+        t.setFuelLeft(Double.NaN)
+        assertEquals(10.0, t.snapshot().fuelLeftL) // min(hi, nan) = hi = tank
+        Json.encodeToString(t.snapshot())
+    }
+
+    @Test
+    fun `nan_set_rates_behaves_like_python`() {
+        val t = UsageTracker(null, "n")
+        t.setRates(Double.NaN, 0.3)
+        assertTrue(t.snapshot().lphMin == 0.3 && t.snapshot().lphMax == 2.0) // nan -> 2.0, then swapped
+        t.setRates(0.3, Double.NaN)
+        assertTrue(t.snapshot().lphMin == 0.3 && t.snapshot().lphMax == 2.0)
+        Json.encodeToString(t.snapshot())
+    }
+
+    @Test
+    fun `nan_refill_behaves_like_python`() {
+        val t = UsageTracker(null, "n")
+        burnOneLitre(t)
+        t.refill(Double.NaN) // NaN > 0 is false: no calibration
+        assertEquals(1.0, t.snapshot().factor)
+        Json.encodeToString(t.snapshot())
+    }
+}

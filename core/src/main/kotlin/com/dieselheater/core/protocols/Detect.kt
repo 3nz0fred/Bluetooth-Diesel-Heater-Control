@@ -1,0 +1,111 @@
+package com.dieselheater.core.protocols
+
+import com.dieselheater.core.config.AppConfig
+import com.dieselheater.core.model.*
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+
+/** A (family, write uuid, notify uuid) candidate for a GATT layout. */
+data class Candidate(val family: String, val writeUuid: String, val notifyUuid: String)
+
+/** Works out which heater family is on the other end of a BLE link. */
+object Detect {
+    private val FFE1 = uuid16(0xFFE1)
+    private val FFF1 = uuid16(0xFFF1)
+    private val FFF2 = uuid16(0xFFF2)
+    private val WRITES = setOf("write", "write-without-response")
+    private val NEO_HEADS = setOf(0x5A, 0x5C, 0xA5, 0x5D)
+
+    val LABELS: Map<String, String> = linkedMapOf(
+        "AA" to "AirHeaterBLE (AA55/AA66)",
+        "CBFF" to "Sunster V2.1 (CBFF)",
+        "NEO" to "Sunster Neo (DZ06)",
+        "ABBA" to "HeaterCC (ABBA)",
+    )
+
+    private fun localEpoch(): Long = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
+
+    private fun ByteArray.u(i: Int): Int = this[i].toInt() and 0xFF
+
+    /** Ordered (family, write_uuid, notify_uuid) candidates for a GATT layout. */
+    fun familiesForGatt(chars: Map<String, Set<String>>): List<Candidate> {
+        val c = chars.entries.associate { (k, v) -> k.lowercase() to v.toSet() }
+        val out = mutableListOf<Candidate>()
+        if (FFE1 in c) {
+            out += Candidate("AA", FFE1, FFE1)
+            out += Candidate("CBFF", FFE1, FFE1)
+        }
+        val p1 = c[FFF1]
+        val p2 = c[FFF2]
+        if (p1 != null && p2 != null) {
+            if (p1.any { it in WRITES } && "notify" in p2) out += Candidate("NEO", FFF1, FFF2)
+            if ("notify" in p1 && p2.any { it in WRITES }) out += Candidate("ABBA", FFF2, FFF1)
+        } else if (p1 != null && p1.any { it in WRITES } && "notify" in p1 && FFE1 !in c) {
+            out += Candidate("CBFF", FFF1, FFF1)
+            out += Candidate("AA", FFF1, FFF1)
+        }
+        return out
+    }
+
+    fun classify(frame: ByteArray, mac: String?): String? {
+        if (frame.isEmpty()) return null
+        if (AaProtocol().parse(frame)) return "AA"
+        if (frame.size == 10 && frame.u(0) == 0xAA && frame.u(1) == 0x77) return "CBFF-locked"
+        if (CbffProtocol(mac = mac).parse(frame)) return "CBFF"
+        if (validFeaa(frame) || (!mac.isNullOrEmpty() && validFeaa(crypt(frame, mac)))) return "CBFF"
+        if (frame.size >= 2 && frame.u(0) == 0xAB && frame.u(1) == 0xBA) return "ABBA"
+        if (frame.size >= 4 && frame.u(0) in NEO_HEADS && frame.u(1) == frame.size - 2) return "NEO"
+        return null
+    }
+
+    /** Full frame length from a frame head, trying each family in turn; null if none recognises it. */
+    fun frameLength(head: ByteArray, mac: String?): Int? =
+        AaProtocol().frameLength(head)
+            ?: CbffProtocol(mac = mac).frameLength(head)
+            ?: NeoProtocol().frameLength(head)
+            ?: AbbaProtocol().frameLength(head)
+
+    fun make(
+        family: String, pin: Int, neoPassword: Long, fanOnlyOptIn: Boolean, mac: String?,
+        uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch,
+    ): Protocol {
+        val p: Protocol = when (family) {
+            "AA" -> AaProtocol(pin = pin, allowVentilation = fanOnlyOptIn)
+            "CBFF" -> CbffProtocol(pin = pin, mac = mac)
+            "NEO" -> NeoProtocol(password = neoPassword, now = now)
+            "ABBA" -> AbbaProtocol()
+            else -> throw IllegalArgumentException("Unknown heater family $family")
+        }
+        if (uuids != null) {
+            p.writeUuid = uuids.first
+            p.notifyUuid = uuids.second
+        }
+        return p
+    }
+
+    /** Python `make(family, cfg, mac, uuids)`: pin, Neo password and fan-only opt-in come from the settings. */
+    fun make(
+        family: String, cfg: AppConfig, mac: String?,
+        uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch,
+    ): Protocol = make(family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, uuids, now)
+
+    fun probeFrames(family: String, cfg: AppConfig, mac: String?, now: () -> Long = ::localEpoch): List<ByteArray> =
+        probeFrames(family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, now)
+
+    fun probeFrames(
+        family: String, pin: Int, neoPassword: Long, fanOnlyOptIn: Boolean, mac: String?,
+        now: () -> Long = ::localEpoch,
+    ): List<ByteArray> {
+        val p = make(family, pin, neoPassword, fanOnlyOptIn, mac, now = now)
+        if (family == "CBFF") {
+            var frames = p.handshake() + listOf(p.statusRequest())
+            if (!mac.isNullOrEmpty()) { // also try the unencrypted dialect
+                val plain = CbffProtocol(pin = pin)
+                frames = frames + plain.handshake() + listOf(plain.statusRequest())
+            }
+            return frames
+        }
+        if (family == "NEO") return p.handshake() // its replies identify the heater; polling waits for its altitude
+        return listOf(p.statusRequest())
+    }
+}

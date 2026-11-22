@@ -1,0 +1,49 @@
+package com.dieselheater.core.model
+
+/**
+ * One heater family. Holds the last parsed state so commands can be built
+ * read-modify-write where the family needs it.
+ */
+abstract class Protocol {
+    var family: String = "?"
+    var writeUuid: String = ""
+    var notifyUuid: String = ""
+    open val serviceUuid: String = ""
+    val state: HeaterState = HeaterState()
+    /** User-facing link problem (e.g. PIN refused). */
+    var problem: String? = null
+
+    private var pending: MutableList<ByteArray> = mutableListOf()
+
+    open fun handshake(): List<ByteArray> = emptyList()
+
+    /** Frames the protocol wants sent unprompted; clears the queue. */
+    fun takePending(): List<ByteArray> {
+        val out = pending
+        pending = mutableListOf()
+        return out
+    }
+
+    /** Non-clearing view of the queue (used by the vector harness). */
+    fun peekPending(): List<ByteArray> = pending.toList()
+
+    protected fun queue(f: ByteArray) {
+        pending.add(f)
+    }
+
+    abstract fun statusRequest(): ByteArray
+    abstract fun parse(frame: ByteArray): Boolean
+    abstract fun cmdPower(on: Boolean): List<ByteArray>
+    abstract fun cmdMode(mode: String): List<ByteArray>
+    abstract fun cmdLevel(n: Int): List<ByteArray>
+    abstract fun cmdTemp(c: Double): List<ByteArray>
+    open fun cmdSetting(key: String, value: Int): List<ByteArray> =
+        throw IllegalArgumentException("Setting '$key' is not supported by $family")
+    abstract fun capabilities(): Capabilities
+
+    /** Full frame length from the first bytes, or null if [head] is too short to tell. */
+    abstract fun frameLength(head: ByteArray): Int?
+
+    protected fun tempRange(): Pair<Int, Int> = capabilities().tempRange
+    protected fun levelRange(): Pair<Int, Int> = capabilities().levelRange
+}

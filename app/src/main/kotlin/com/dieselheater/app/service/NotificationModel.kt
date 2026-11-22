@@ -1,0 +1,159 @@
+package com.dieselheater.app.service
+
+import com.dieselheater.core.controller.Snapshot
+import com.dieselheater.core.model.HeaterState
+import com.dieselheater.core.programs.ProgramStatus
+import java.util.Locale
+
+/** What the ongoing notification's buttons can do. There is deliberately no start: a pocket touch must never light the heater. */
+enum class NotifAction { STOP, EMERGENCY_STOP, DISCONNECT, ABANDON }
+
+/**
+ * The ongoing notification as pure data: [progress] is (elapsed, total) seconds of the running programme, in coarse
+ * steps; [endsAtMs] is when the programme ends (epoch ms), shown by the system's own countdown chronometer, so
+ * the text stays the same from one second to the next and the notification is not re-posted every second.
+ */
+data class NotificationModel(
+    val title: String,
+    val text: String,
+    val progress: Pair<Int, Int>?,
+    val actions: List<NotifAction>,
+    val endsAtMs: Long? = null,
+)
+
+/** A new end time within this of the shown one is the same end (rounding of the snapshot's clocks). */
+const val END_TOLERANCE_MS = 5_000L
+
+/** [next] with the end time of [shown] kept when it only differs by rounding, so equal models compare equal. */
+fun stabilised(next: NotificationModel, shown: NotificationModel?): NotificationModel {
+    val a = next.endsAtMs
+    val b = shown?.endsAtMs
+    return if (a != null && b != null && Math.abs(a - b) <= END_TOLERANCE_MS) next.copy(endsAtMs = b) else next
+}
+
+const val NOTIFICATION_APP_TITLE = "Sunster Heater"
+
+private val PHASE_LABELS = mapOf(
+    "off" to "Off", "standby" to "Standby", "self_test" to "Self-test", "ignition" to "Igniting",
+    "running" to "Heating", "cooldown" to "Cooling down", "ventilation" to "Fan only",
+    "shutting_down" to "Shutting down", "fault" to "Fault", "unknown" to "Connected",
+)
+
+/** The heater is known to be idle: off or on standby (a heater still cooling down is not). */
+internal fun confirmedOff(s: Snapshot): Boolean {
+    val st = s.state ?: return false
+    return st.powerOn != true && (st.phase == "off" || st.phase == "standby")
+}
+
+/** Something is running, owed or still to be sent: a programme, an emergency stop, an ending, or the heater itself. */
+internal fun heaterBusy(s: Snapshot): Boolean {
+    val p = s.program
+    val owed = p?.program != null ||
+        p?.emergency == "sending" ||
+        p?.finishing == "restore" || p?.finishing == "stop"
+    // A heater that was never identified (no protocol answered) has nothing to be "not off": only something owed
+    // (a resumed programme waiting for it) counts. Otherwise the wake lock and a Stop that can only fail would stay.
+    if (s.state == null) return owed
+    return !confirmedOff(s) || owed
+}
+
+private fun programmeLabel(kind: String): String = when (kind) {
+    "turbo" -> "turbo"
+    "burn_off" -> "burn-off"
+    "shutdown" -> "shutdown burn-off"
+    else -> "programme"
+}
+
+private fun degrees(v: Double): String = String.format(Locale.ROOT, "%.1f°", v)
+
+private fun setpoint(v: Double): String =
+    if (v == Math.rint(v)) String.format(Locale.ROOT, "%.0f°", v) else String.format(Locale.ROOT, "%.1f°", v)
+
+/** "21.4° → 22°" (target mode), "21.4° · level 8" (level mode); only while the heater is on. */
+private fun temperatures(st: HeaterState): String? {
+    val cabin = st.cabinTemp ?: return null
+    val now = degrees(cabin)
+    if (st.powerOn != true) return now
+    return when {
+        st.mode == "temperature" && st.setTemp != null -> "$now → ${setpoint(st.setTemp!!)}"
+        st.mode == "level" && st.setLevel != null -> "$now · level ${st.setLevel}"
+        else -> now
+    }
+}
+
+private fun finishLabel(p: ProgramStatus?): String = when {
+    p?.program != null -> programmeLabel(p.program!!).let { if (it == "programme") "the programme" else it }
+    p?.finishing == "stop" -> "the stop"
+    else -> "the programme"
+}
+
+private fun progressOf(p: ProgramStatus?): Pair<Int, Int>? {
+    if (p?.program == null) return null
+    val total = p.totalS ?: return null
+    val left = p.remainingS ?: return null
+    if (total <= 0.0) return null
+    // 1 % steps: a bar that moved every second would re-post the notification every second
+    val step = maxOf(1, total.toInt() / 100)
+    val done = (total - left).coerceIn(0.0, total).toInt() / step * step
+    return done to total.toInt()
+}
+
+private fun endsAt(p: ProgramStatus?, nowMs: Long): Long? {
+    if (p?.program == null) return null
+    val left = p.remainingS ?: return null
+    if (left <= 0.0) return null
+    return nowMs + (left * 1000).toLong()
+}
+
+private fun stateText(s: Snapshot): String {
+    val st = s.state ?: return if (s.error != null) "Heater not recognised" else "Waiting for the first reading…"
+    val p = s.program
+    if (p?.emergency == "sending") return "Emergency stop — sending…"
+    val code = st.errorCode ?: 0
+    if (code != 0) return "Fault: " + (st.errorText?.takeIf { it.isNotBlank() } ?: "code $code")
+    val parts = mutableListOf(PHASE_LABELS[st.phase] ?: "Connected")
+    temperatures(st)?.let { parts += it }
+    if (p?.program != null) {
+        val label = programmeLabel(p.program!!)
+        parts += label                                // the time left is the notification's own countdown
+    }
+    return parts.joinToString(" · ")
+}
+
+/** The ongoing notification for [s] at [nowMs] (the service re-posts it when this changes). */
+fun notificationModel(s: Snapshot, nowMs: Long = System.currentTimeMillis()): NotificationModel {
+    val title = s.device?.name?.takeIf { it.isNotBlank() } ?: NOTIFICATION_APP_TITLE
+    val progress = progressOf(s.program)
+    val endsAtMs = endsAt(s.program, nowMs)
+    // A deliberate exit is waiting for the heater. It can be waiting while still connected (for the heater to
+    // confirm), so "out of range" is only said when the link really is down.
+    if (s.exitPending) {
+        val what = finishLabel(s.program)
+        val text = if (s.link == "reconnecting") "Finishing $what when the heater is back in range" else "Finishing $what…"
+        return NotificationModel(title, text, progress, listOf(NotifAction.EMERGENCY_STOP, NotifAction.ABANDON), endsAtMs)
+    }
+    return when (s.link) {
+        "idle" -> NotificationModel(title, "Not connected", null, listOf(NotifAction.DISCONNECT))
+        "connecting" -> NotificationModel(title, "Connecting…", null, listOf(NotifAction.DISCONNECT))
+        "detecting" -> NotificationModel(title, "Detecting the heater…", null, listOf(NotifAction.DISCONNECT))
+        else -> {
+            val busy = heaterBusy(s)
+            val text = if (s.link == "reconnecting") reconnectingText(s.program) else stateText(s)
+            // Out of range nothing but the emergency stop can be done (it is queued and sent on return). A plain
+            // Stop would only be refused, and Disconnect would silently drop an ending that is still owed.
+            val actions = when {
+                busy && s.link == "reconnecting" -> listOf(NotifAction.EMERGENCY_STOP)
+                busy -> listOf(NotifAction.STOP, NotifAction.EMERGENCY_STOP)
+                else -> listOf(NotifAction.DISCONNECT)
+            }
+            NotificationModel(title, text, progress, actions, endsAtMs)
+        }
+    }
+}
+
+/** The link is down: say so, and what is waiting (a queued emergency stop in particular). */
+private fun reconnectingText(p: ProgramStatus?): String = when {
+    p?.emergency == "sending" -> "Emergency stop queued — sent when back in range"
+    p?.program != null -> "Out of range — reconnecting · ${programmeLabel(p.program!!)} ends when back"
+    else -> "Out of range — reconnecting"
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug builds only: the theme gallery, started explicitly with `adb shell am start`. -->
+    <application>
+        <activity
+            android:name=".debug.ThemeGalleryActivity"
+            android:exported="true"
+            android:label="Theme gallery" />
+    </application>
+
+</manifest>

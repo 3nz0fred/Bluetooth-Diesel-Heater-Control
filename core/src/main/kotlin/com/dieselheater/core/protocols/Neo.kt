@@ -1,0 +1,183 @@
+package com.dieselheater.core.protocols
+
+import com.dieselheater.core.model.*
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+
+/*
+ * Sunster Neo / DZ06 (HTB1, TB10 Pink with S-DZ06 switch + A322 board).
+ * FFF0 service, WRITE = FFF1, NOTIFY = FFF2. Frames: HEAD LEN ... CRC16/MODBUS (BE).
+ * Only partly documented: unmapped status bytes are left for the diagnostics log.
+ */
+
+const val OP_POLL = 0x00
+const val OP_SET = 0x51
+const val OP_ON = 0x5A
+const val OP_OFF = 0x5C
+private val RUN_TYPES = mapOf(1 to "level", 2 to "temperature")
+private val RUN_CODES = mapOf("level" to 1, "temperature" to 2)
+private val NEO_PHASES = mapOf(0 to "off", 1 to "self_test", 2 to "ignition", 4 to "ignition", 5 to "running",
+    7 to "cooldown", 8 to "cooldown", 160 to "standby", 171 to "ventilation")
+private val NEO_ON_STATES = setOf(1, 2, 4, 5, 171)
+private val NEO_OFF_STATES = setOf(0, 7, 8, 160)
+private val NEO_HEADS = setOf(0x5A, 0x5C, 0xA5, 0x5D)
+
+private fun ByteArray.u(i: Int): Int = this[i].toInt() and 0xFF
+
+fun crc16Modbus(data: ByteArray): Int {
+    var crc = 0xFFFF
+    for (b in data) {
+        crc = crc xor (b.toInt() and 0xFF)
+        repeat(8) {
+            crc = if (crc and 1 != 0) (crc shr 1) xor 0xA001 else crc shr 1
+        }
+    }
+    return crc
+}
+
+private fun withCrc(body: ByteArray): ByteArray {
+    val crc = crc16Modbus(body)
+    return body + byteArrayOf((crc shr 8).toByte(), (crc and 0xFF).toByte())
+}
+
+private fun be32(v: Long): ByteArray = byteArrayOf(
+    (v shr 24).toByte(), (v shr 16).toByte(), (v shr 8).toByte(), v.toByte())
+
+fun control(opcode: Int, runType: Int, target: Int, altitude: Int): ByteArray {
+    val body = byteArrayOf(
+        0xA5.toByte(), 0x09, 0x01, opcode.toByte(), (runType and 0xFF).toByte(), (target and 0xFF).toByte(),
+        ((altitude and 0xFFFF) shr 8).toByte(), (altitude and 0xFF).toByte(), 0x01)
+    return withCrc(body)
+}
+
+/** Seconds of local wall-clock time as if it were UTC (Python calendar.timegm(time.localtime())). */
+private fun localEpoch(): Long = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
+
+class NeoProtocol(
+    password: Long = 100000000,
+    private val now: () -> Long = ::localEpoch,
+) : Protocol() {
+    override val serviceUuid: String = uuid16(0xFFF0)
+    val password: Long = password
+    private var range: Pair<Int, Int> = 8 to 36
+
+    init {
+        family = "NEO"
+        writeUuid = uuid16(0xFFF1)
+        notifyUuid = uuid16(0xFFF2)
+    }
+
+    // -- framing ------------------------------------------------------------
+    private fun startup(op: Int, withPassword: Boolean): ByteArray {
+        val pw = if (withPassword) be32(password and 0xFFFFFFFFL) else ByteArray(4)
+        val body = byteArrayOf(0x29, 0x0D, op.toByte(), 0x00) + be32(now() and 0xFFFFFFFFL) + pw + byteArrayOf(0x01)
+        return withCrc(body)
+    }
+
+    override fun handshake(): List<ByteArray> =
+        listOf(startup(0x5C, true), startup(0xFF, false), startup(0x5D, true))
+
+    private fun runType(): Int = RUN_CODES[state.mode ?: ""] ?: 1
+
+    private fun target(runType: Int): Int {
+        val s = state
+        if (runType == 2) return s.setTemp?.let { pyRound(it) } ?: range.first
+        return s.setLevel?.takeIf { it != 0 } ?: 1
+    }
+
+    private fun alt(): Int = state.altitude ?: 0
+
+    private fun ctl(opcode: Int, runType: Int? = null, target: Int? = null): ByteArray {
+        if (opcode != OP_POLL && opcode != OP_OFF && state.altitude == null) {
+            // every control frame restates altitude; never guess it, except to stop,
+            // which must always be possible (emergency stop)
+            throw IllegalArgumentException("Waiting for the heater to report its altitude setting first.")
+        }
+        val rt = runType ?: runType()
+        val tg = target ?: target(rt)
+        return control(opcode, rt, tg, alt())
+    }
+
+    override fun statusRequest(): ByteArray = ctl(OP_POLL)
+
+    /**
+     * Full frame length from the first two bytes: every Neo frame carries LEN = total - 2 in
+     * byte 1 (the parser requires it). Null for unknown heads or an implausible length.
+     */
+    override fun frameLength(head: ByteArray): Int? {
+        if (head.size < 2 || head.u(0) !in NEO_HEADS) return null
+        val n = head.u(1) + 2
+        return if (n >= 4) n else null
+    }
+
+    // -- control ------------------------------------------------------------
+    override fun cmdPower(on: Boolean): List<ByteArray> = listOf(ctl(if (on) OP_ON else OP_OFF))
+
+    override fun cmdMode(mode: String): List<ByteArray> {
+        val rt = RUN_CODES[mode] ?: throw IllegalArgumentException("Unsupported mode $mode")
+        return listOf(ctl(OP_SET, rt, target(rt)))
+    }
+
+    override fun cmdLevel(n: Int): List<ByteArray> {
+        val (lo, hi) = levelRange()
+        return listOf(ctl(OP_SET, 1, clamp(n, lo, hi)))
+    }
+
+    override fun cmdTemp(c: Double): List<ByteArray> {
+        val (lo, hi) = range
+        return listOf(ctl(OP_SET, 2, pyRound(clamp(c, lo, hi))))
+    }
+
+    override fun capabilities(): Capabilities =
+        Capabilities(modes = listOf("level", "temperature"), tempRange = range, settings = emptyList())
+
+    // -- parsing ------------------------------------------------------------
+    override fun parse(frame: ByteArray): Boolean {
+        if (frame.size < 4 || frame.u(1) != frame.size - 2) return false
+        try {
+            val head = frame.u(0)
+            if (head == 0x5A && frame.size == 39) {
+                parseStatus(frame)
+                return true
+            }
+            if (head == 0x5C && frame.size >= 6) {
+                val lo = frame.u(4)
+                val hi = frame.u(5)
+                if (lo in 1 until hi && hi <= 99) range = lo to hi
+            } else if (head == 0xA5 && frame.size >= 8) {
+                if (frame.u(4) in RUN_TYPES) {
+                    state.mode = RUN_TYPES[frame.u(4)]
+                    if (frame.u(4) == 2) state.setTemp = frame.u(5).toDouble() else state.setLevel = frame.u(5)
+                }
+                state.altitude = (frame.u(6) shl 8) or frame.u(7)
+            } else if (head == 0x5D) {
+                state.info["Board info"] = frame.copyOfRange(2, frame.size - 2).joinToString(" ") {
+                    String.format(java.util.Locale.ROOT, "%02x", it.toInt() and 0xFF)
+                }
+            }
+        } catch (e: IndexOutOfBoundsException) {
+            return false
+        }
+        return false
+    }
+
+    private fun parseStatus(f: ByteArray) {
+        val s = state
+        val raw = f.u(3)
+        s.phaseRaw = raw
+        s.phase = NEO_PHASES[raw] ?: "unknown"
+        if (raw in NEO_ON_STATES) s.powerOn = true else if (raw in NEO_OFF_STATES) s.powerOn = false
+        s.voltage = pyRound1(f.u(6) / 10.0)
+        val runType = f.u(34)
+        if (runType in RUN_TYPES) s.mode = RUN_TYPES[runType]
+        if (s.mode == "temperature") {
+            s.setTemp = f.u(15).toDouble()
+        } else {
+            s.setLevel = f.u(15).takeIf { it != 0 } ?: s.setLevel
+        }
+        s.altitude = (f.u(32) shl 8) or f.u(33)
+        s.cabinTemp = f[35].toInt().toDouble()
+        // fault bytes aren't mapped for this board yet: leave error_code/text unknown (null)
+        s.info["Run state (raw)"] = raw.toString()
+    }
+}

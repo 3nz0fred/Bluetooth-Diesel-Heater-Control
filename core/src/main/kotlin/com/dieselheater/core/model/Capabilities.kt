@@ -1,0 +1,72 @@
+package com.dieselheater.core.model
+
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.SerialName
+
+/** (Int, Int) as a two-element JSON array, like Python tuples. */
+object IntPairSerializer : KSerializer<Pair<Int, Int>> {
+    override val descriptor: SerialDescriptor = JsonArray.serializer().descriptor
+    override fun serialize(encoder: Encoder, value: Pair<Int, Int>) {
+        (encoder as JsonEncoder).encodeJsonElement(
+            JsonArray(listOf(JsonPrimitive(value.first), JsonPrimitive(value.second))))
+    }
+    override fun deserialize(decoder: Decoder): Pair<Int, Int> {
+        val a = (decoder as JsonDecoder).decodeJsonElement().jsonArray
+        return a[0].jsonPrimitive.int to a[1].jsonPrimitive.int
+    }
+}
+
+/** (Int, String) option as a two-element JSON array. */
+object OptionPairSerializer : KSerializer<Pair<Int, String>> {
+    override val descriptor: SerialDescriptor = JsonArray.serializer().descriptor
+    override fun serialize(encoder: Encoder, value: Pair<Int, String>) {
+        (encoder as JsonEncoder).encodeJsonElement(
+            JsonArray(listOf(JsonPrimitive(value.first), JsonPrimitive(value.second))))
+    }
+    override fun deserialize(decoder: Decoder): Pair<Int, String> {
+        val a = (decoder as JsonDecoder).decodeJsonElement().jsonArray
+        return a[0].jsonPrimitive.int to a[1].jsonPrimitive.content
+    }
+}
+
+@Serializable
+data class SettingSpec(
+    val key: String,
+    val label: String,
+    val kind: String,   // choice | int | bool | time | action
+    val options: List<@Serializable(with = OptionPairSerializer::class) Pair<Int, String>>? = null,
+    val min: Int? = null,
+    val max: Int? = null,
+    val experimental: Boolean = false,
+    val help: String = "",
+    val step: Int = 1,
+)
+
+@Serializable
+data class Capabilities(
+    val modes: List<String>,
+    @SerialName("level_range")
+    @Serializable(with = IntPairSerializer::class) val levelRange: Pair<Int, Int> = 1 to 10,
+    @SerialName("temp_range")
+    @Serializable(with = IntPairSerializer::class) val tempRange: Pair<Int, Int> = 8 to 36,
+    @SerialName("absolute_level") val absoluteLevel: Boolean = true,
+    val settings: List<SettingSpec> = emptyList(),
+)
+
+val LANGUAGES = listOf(0 to "English", 1 to "Chinese", 2 to "German", 3 to "Silent", 4 to "Russian")
+val TEMP_UNITS = listOf(0 to "°C", 1 to "°F")
+val ALT_UNITS = listOf(0 to "Metres", 1 to "Feet")
+val TANKS = listOf(0 to "Off") + (1..10).map { it to "${it * 5} L" }
+val PUMPS = listOf(0 to "16 µl", 1 to "22 µl", 2 to "28 µl", 3 to "32 µl")

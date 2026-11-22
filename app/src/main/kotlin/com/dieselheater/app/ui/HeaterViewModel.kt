@@ -1,0 +1,553 @@
+package com.dieselheater.app.ui
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.viewModelScope
+import com.dieselheater.app.HeaterApp
+import com.dieselheater.app.ui.components.ColourMath
+import com.dieselheater.app.service.BatteryExemption
+import com.dieselheater.app.service.HeaterService
+import com.dieselheater.core.controller.CmdResult
+import com.dieselheater.core.controller.ConfigResult
+import com.dieselheater.core.controller.HeaterController
+import com.dieselheater.core.controller.HistoryPoint
+import com.dieselheater.core.controller.LogEntry
+import com.dieselheater.core.controller.Snapshot
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+
+/** A line for the snackbar: [error] ones stay longer and read as problems. */
+data class UiMessage(val text: String, val error: Boolean = false)
+
+/** What the screens show before the service has been bound: no heater, nothing happening. */
+val EmptySnapshot = Snapshot(
+    seq = 0, link = "idle", demo = false, device = null, family = null, familyLabel = null, state = null, caps = null,
+    statusAge = null, fresh = false, program = null, usage = null, devices = emptyList(), scanning = false, error = null,
+)
+
+/** A reading is live: connected, a status has arrived, and it is recent (app.js `live()`). */
+val Snapshot.live: Boolean get() = link == "connected" && state != null && statusAge != null && fresh
+
+/** No reply from the heater for more than 6 s while connected (app.js `stale`). */
+val Snapshot.stale: Boolean get() = link == "connected" && statusAge != null && statusAge!! > STALE_AFTER_S
+
+const val STALE_AFTER_S = 6.0
+
+fun Map<String, JsonElement>.string(key: String, default: String = ""): String =
+    (this[key] as? JsonPrimitive)?.contentOrNull ?: default
+
+fun Map<String, JsonElement>.bool(key: String, default: Boolean = false): Boolean =
+    (this[key] as? JsonPrimitive)?.booleanOrNull ?: default
+
+fun Map<String, JsonElement>.int(key: String, default: Int = 0): Int =
+    (this[key] as? JsonPrimitive)?.intOrNull ?: default
+
+/**
+ * The screens' one source of truth. It binds [HeaterService] (which owns the controller, so nothing is lost
+ * when the activity is recreated or the phone is folded) and turns it into flows and actions.
+ *
+ * - Flows: [snapshot], [history], [log], [config]. Config is the settings as the controller stores them; it is only
+ *   ever read through the service's suspend call or a [ConfigResult], never from the controller directly.
+ * - Actions: one function per controller action. Each launches in [viewModelScope] (connect, reconnect, setConfig and
+ *   exit can take seconds): nothing here blocks the main thread. A refused action (`ok = false`) becomes a snackbar
+ *   message ([messages]). A change the heater has to confirm is [pendingFor] until it reports the value (as Windows
+ *   `S.pending`), is never shown as done before, and is dropped with a message after nine seconds.
+ * - The `...Now` suspend variants exist for tests and callers that need the result.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
+    private val service = MutableStateFlow<HeaterService?>(null)
+    private var bound = false
+    private var released = false
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+            service.value = (binder as HeaterService.LocalBinder).service
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            service.value = null
+        }
+    }
+
+    val snapshot: StateFlow<Snapshot> = service
+        .flatMapLatest { it?.snapshot ?: flowOf(EmptySnapshot) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, EmptySnapshot)
+
+    val history: StateFlow<List<HistoryPoint>> = service
+        .flatMapLatest { it?.controller?.history ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val log: StateFlow<List<LogEntry>> = service
+        .flatMapLatest { it?.controller?.log ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _config = MutableStateFlow<Map<String, JsonElement>>(emptyMap())
+
+    /** The settings as stored (every key of `AppConfig.DEFAULTS`). */
+    val config: StateFlow<Map<String, JsonElement>> = _config
+
+    /** Why the service could not be started in the background (null when it could); show it and offer the permission. */
+    val startNotice: StateFlow<String?> = HeaterService.startNotice
+
+    private val messageChannel = Channel<UiMessage>(capacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Snackbar lines: refused actions, confirmations, and (while the app is open) the controller's alerts. */
+    val messages: Flow<UiMessage> = messageChannel.receiveAsFlow()
+
+    /** True while the activity is visible: alerts are shown in the app then, and only then (the service notifies otherwise). */
+    @Volatile var visible = false
+
+    // ---------------------------------------------------------------- pending changes
+    private val pending = mutableStateMapOf<String, PendingChange>()
+
+    /**
+     * The change the user asked for on [control] ("power", "mode", "temp", "level" or "set:<key>") that the heater
+     * has not reported yet, or null. Reading it in a composable recomposes when it settles.
+     */
+    fun pendingFor(control: String): PendingChange? = pending[control]
+
+    /** The target (degrees C) being dragged or nudged and not sent yet; the dial and the stepper show it. */
+    var targetDraft by mutableStateOf<Double?>(null)
+        private set
+    private var draftJob: Job? = null
+
+    /** First heater connect: explain the battery exemption (once, `battery_prompt_shown`). */
+    var batteryPrompt by mutableStateOf(false)
+        private set
+
+    private var lastDevice: String? = null
+
+    init {
+        bound = HeaterService.bind(app, connection)
+        // The saved settings, read off the main thread, so the first frames already have the theme; the service's own
+        // copy (below) replaces them as soon as it is bound.
+        viewModelScope.launch {
+            val saved = try {
+                withContext(Dispatchers.IO) { (app as HeaterApp).stores.config.load().toMap() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyMap()
+            }
+            if (_config.value.isEmpty()) _config.value = saved
+        }
+        viewModelScope.launch {
+            service.filterNotNull().collect { svc ->
+                try {
+                    _config.value = svc.config()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // keep the file's values
+                }
+            }
+        }
+        viewModelScope.launch {
+            service.filterNotNull().flatMapLatest { it.alerts }.collect { a ->
+                if (visible) message("${a.title}. ${a.text}", error = true)
+            }
+        }
+        viewModelScope.launch {
+            snapshot.collect { s ->
+                val key = s.device?.address
+                if (key != null && key != lastDevice) pending.clear()      // a different heater: nothing pending carries over
+                if (key != null) lastDevice = key
+                settlePending(s)
+                considerBatteryPrompt(s)
+            }
+        }
+    }
+
+    private fun now(): Long = SystemClock.elapsedRealtime()
+
+    private fun settlePending(s: Snapshot) {
+        if (pending.isEmpty()) return
+        val r = settle(pending, s.state, now())
+        r.confirmed.forEach { pending.remove(it) }
+        for ((key, p) in r.expired) {
+            pending.remove(key)
+            message("The heater didn't confirm the change to ${p.label}. It may not support it.", error = true)
+        }
+    }
+
+    private var promptHandled = false
+    private var lastStopAt = -DOUBLE_TAP_MS
+
+    private fun considerBatteryPrompt(s: Snapshot) {
+        val cfg = _config.value
+        if (promptHandled || cfg.isEmpty() || s.link != "connected" || s.demo) return
+        if (cfg.bool("battery_prompt_shown")) {
+            promptHandled = true
+            return
+        }
+        promptHandled = true
+        // already exempt (or not a phone that needs asking): just remember; otherwise explain, once, whatever the answer
+        if (!BatteryExemption.isExempt(app)) batteryPrompt = true
+        viewModelScope.launch { saveConfigNow(mapOf("battery_prompt_shown" to JsonPrimitive(true))) }
+    }
+
+    fun dismissBatteryPrompt() {
+        batteryPrompt = false
+    }
+
+    fun message(text: String, error: Boolean = false) {
+        messageChannel.trySend(UiMessage(text, error))
+    }
+
+    // ---------------------------------------------------------------- plumbing
+    private suspend fun controller(): HeaterController = service.filterNotNull().first().controller
+
+    /** Run [block] on the controller; an exception becomes a refusal (a cancelled coroutine still cancels). */
+    suspend fun <T> withController(block: suspend (HeaterController) -> T): T = block(controller())
+
+    private suspend fun call(block: suspend (HeaterController) -> CmdResult): CmdResult = try {
+        block(controller())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        CmdResult(false, e.message ?: e.javaClass.simpleName)
+    }
+
+    /**
+     * Send a command. With [pendKey] the change is pending (not shown as done) until the heater reports [pendValue];
+     * a refusal removes it again and says so: "Couldn't [what]: [error]".
+     */
+    private fun command(
+        what: String,
+        pendKey: String? = null,
+        pendValue: Any? = null,
+        pendLabel: String = what,
+        onOk: ((CmdResult) -> Unit)? = null,
+        block: suspend (HeaterController) -> CmdResult,
+    ): Job = viewModelScope.launch {
+        if (pendKey != null && pendValue != null) pending[pendKey] = PendingChange(pendValue, now(), pendLabel)
+        val res = call(block)
+        if (!res.ok) {
+            if (pendKey != null) pending.remove(pendKey)
+            message("Couldn't $what: ${res.error ?: "no response"}", error = true)
+        } else {
+            onOk?.invoke(res)
+        }
+    }
+
+    /** Any other controller action with the standard refusal message (the settings screens use this). */
+    fun run(what: String, success: String? = null, block: suspend (HeaterController) -> CmdResult): Job =
+        command(what, onOk = { if (success != null) message(success) }, block = block)
+
+    // ---------------------------------------------------------------- connection
+    /** Start the service (it checks BLUETOOTH_CONNECT; false means [startNotice] says why) before any connect. */
+    private fun startService(): Boolean = HeaterService.start(app)
+
+    fun scan() {
+        viewModelScope.launch {
+            controller().clearError()
+            call { it.scan() }.also { if (!it.ok) message("Couldn't search: ${it.error}", error = true) }
+        }
+    }
+
+    fun connect(address: String, name: String?) {
+        viewModelScope.launch { connectNow(address, name) }
+    }
+
+    suspend fun connectNow(address: String, name: String?) {
+        if (!startService()) return
+        controller().clearError()
+        val r = call { it.connect(address, name) }
+        if (!r.ok) message("Couldn't connect: ${r.error ?: "no response"}", error = true)
+    }
+
+    private var autoConnectTried = false
+
+    /**
+     * "Reconnect on launch": once per view model (a rotation keeps it, so it does not repeat), after the service has
+     * picked up any saved programme, connect to the last heater if [shouldAutoConnect] allows. [bluetoothOn] is
+     * replaceable for tests.
+     */
+    fun autoConnectOnLaunch(bluetoothOn: () -> Boolean = ::bluetoothIsOn) {
+        if (autoConnectTried) return
+        autoConnectTried = true
+        viewModelScope.launch {
+            val svc = service.filterNotNull().first()
+            svc.awaitStartup()                       // a resumed programme leaves the link reconnecting, not idle
+            val cfg = try {
+                svc.config()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return@launch
+            }
+            if (!shouldAutoConnect(cfg, svc.snapshot.value, hasBluetoothPermissions(), bluetoothOn())) return@launch
+            val address = cfg.string("last_device")
+            connectNow(address, cfg.string("last_device_name").ifEmpty { address })
+        }
+    }
+
+    private fun hasBluetoothPermissions(): Boolean =
+        listOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
+            .all { app.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+
+    private fun bluetoothIsOn(): Boolean =
+        app.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled == true
+
+    fun startDemo() {
+        viewModelScope.launch { startDemoNow() }
+    }
+
+    suspend fun startDemoNow() {
+        if (!startService()) return
+        controller().clearError()
+        val r = call { it.startDemo() }
+        if (!r.ok) message("Couldn't start the demo heater: ${r.error ?: "no response"}", error = true)
+    }
+
+    fun disconnect() {
+        viewModelScope.launch { disconnectNow() }
+    }
+
+    suspend fun disconnectNow() {
+        val r = call { it.disconnect() }
+        if (!r.ok) message("Couldn't disconnect: ${r.error ?: "no response"}", error = true)
+    }
+
+    fun clearError() {
+        viewModelScope.launch { controller().clearError() }
+    }
+
+    fun clearNotice() {
+        viewModelScope.launch { controller().clearNotice() }
+    }
+
+    fun clearStartNotice() = HeaterService.clearStartNotice()
+
+    // ---------------------------------------------------------------- heater controls
+    fun startHeater() {
+        command("start the heater", "power", true, pendLabel = "starting") { it.power(true) }
+    }
+
+    /**
+     * The Stop button. A second press during the shutdown burn-off means "stop now". With burn-off on stop the heater
+     * stays lit for a while, so the programme card (not a pending marker) shows progress.
+     */
+    fun stopHeater() {
+        val s = snapshot.value
+        val skip = s.program?.program == "shutdown"
+        val burnFirst = _config.value.bool("burn_off_on_stop") && s.state?.phase == "running"
+        if (burnFirst) {
+            // the burn-off keeps the heater lit, so there is no pending marker: a quick second tap must not mean "stop now"
+            if (now() - lastStopAt < DOUBLE_TAP_MS) return
+            lastStopAt = now()
+            command("stop the heater") { it.stopHeater(false) }
+        }
+        else command("stop the heater", if (skip) null else "power", false, pendLabel = "stopping") { it.stopHeater(skip) }
+    }
+
+    fun setMode(mode: String) {
+        draftJob?.cancel()                      // a queued target must not land after the mode changed
+        targetDraft = null
+        command("set the mode", "mode", mode, pendLabel = "the mode to ${modeName(mode).lowercase()}") { it.setMode(mode) }
+    }
+
+    fun setLevel(n: Int) {
+        command("set the heat output", "level", n, pendLabel = "the heat output to level $n") { it.setLevel(n) }
+    }
+
+    private fun tempRange(): IntRange = snapshot.value.caps?.tempRange?.let { it.first..it.second } ?: (8..36)
+
+    private fun tempUnit(): String = snapshot.value.state?.tempUnit ?: "C"
+
+    /** The target shown while it is dragged (nothing is sent until [sendTarget]). */
+    fun draftTarget(c: Double) {
+        draftJob?.cancel()
+        targetDraft = DialMath.clamp(c, tempRange())
+    }
+
+    /** A drag was cancelled (a parent took the gesture over): the draft is dropped and nothing is sent. */
+    fun discardDraft() {
+        draftJob?.cancel()
+        targetDraft = null
+    }
+
+    /** Send the target (degrees C): whole degrees in the heater's unit, as `sendTarget` in app.js. */
+    fun sendTarget(c: Double) {
+        draftJob?.cancel()
+        val v = DialMath.clamp(if (DialMath.isF(tempUnit())) c else Math.rint(c), tempRange())
+        targetDraft = null
+        command("set the target temperature", "temp", v, pendLabel = "the target temperature") { it.setTemp(v) }
+    }
+
+    /** The target's - / + buttons: one display step, sent 600 ms after the last press (app.js `nudgeTarget`). */
+    fun nudgeTarget(dir: Int) {
+        val s = snapshot.value.state ?: return
+        val base = targetDraft ?: (pending["temp"]?.value as? Double) ?: s.setTemp ?: 20.0
+        val next = DialMath.clamp(DialMath.nudge(base, dir, tempUnit()), tempRange())
+        targetDraft = next
+        draftJob?.cancel()
+        draftJob = viewModelScope.launch {
+            delay(600)
+            sendTarget(next)
+        }
+    }
+
+    /** Turbo for [minutes] (0 = until changed; null = the configured default). Starts the heater when it is off. */
+    fun turbo(minutes: Double?) {
+        command("start turbo") { it.turbo(minutes) }
+    }
+
+    fun burnOff() {
+        command("start the burn-off") { it.burnOffNow(null) }
+    }
+
+    fun cancelProgram(what: String = "end the programme") {
+        command(what) { it.cancelProgram() }
+    }
+
+    /** One tap, no confirmation: a stop must never be harder to do than a start. */
+    fun emergencyStop() {
+        command("send the emergency stop", onOk = {
+            message(
+                if (it.queued) "Emergency stop armed. It will be sent the moment the heater reconnects."
+                else "Emergency stop sent. Fuel is off; the fan keeps running to cool the heater.",
+                error = true,
+            )
+        }) { it.emergencyStop() }
+    }
+
+    fun refill(litres: Double?) {
+        command("record the refill", onOk = { r ->
+            message(
+                if (litres != null && r.factor != null) "Tank marked full. Fuel-use calibration is now ${Math.round(r.factor!! * 100)} % of the standard figures."
+                else "Tank marked full.",
+            )
+        }) { it.refill(litres) }
+    }
+
+    // ---------------------------------------------------------------- settings
+    fun saveConfig(patch: Map<String, JsonElement>) {
+        viewModelScope.launch { saveConfigNow(patch) }
+    }
+
+    /** Save settings; the result is the settings as stored (invalid values come back unchanged). */
+    suspend fun saveConfigNow(patch: Map<String, JsonElement>): ConfigResult? = try {
+        val r = controller().setConfig(JsonObject(patch))
+        _config.value = r.config
+        r.notice?.let { message(it) }
+        r
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        message("Couldn't save the settings: ${e.message ?: e.javaClass.simpleName}", error = true)
+        null
+    }
+
+    /** A setting of the heater itself (its own menu): pending until the heater's status carries the value. */
+    fun setHeaterSetting(key: String, value: Int, label: String) {
+        command("change ${label.lowercase()}", "set:$key", value, pendLabel = label.lowercase()) { it.setSetting(key, value) }
+    }
+
+    /** The Neon colours (glow, accent) being picked and not saved yet: the theme shows them live. */
+    var neonPreview by mutableStateOf<Pair<Color, Color>?>(null)
+        private set
+    private var neonSaves = 0
+
+    fun previewNeon(glow: Color, accent: Color) {
+        neonPreview = glow to accent
+    }
+
+    /** The picker went away mid-drag: drop the unsaved colours (a save in flight keeps its own). */
+    fun discardNeonPreview() {
+        if (neonSaves == 0) neonPreview = null
+    }
+
+    /** Save the Neon colours; the preview stays until the stored value has replaced it, and only if no newer pick replaced it. */
+    fun saveNeon(glow: Color, accent: Color) {
+        val saved = glow to accent
+        neonPreview = saved
+        neonSaves++
+        viewModelScope.launch {
+            try {
+                saveConfigNow(mapOf("neon_glow" to JsonPrimitive(ColourMath.toHex(glow)), "neon_accent" to JsonPrimitive(ColourMath.toHex(accent))))
+            } finally {
+                neonSaves--
+                neonPreview = neonPreviewAfterSave(neonPreview, saved)
+            }
+        }
+    }
+
+    /** Write the diagnostics text to [uri] on this view model's scope, so it completes even if the Log tab is left. */
+    fun exportLog(resolver: android.content.ContentResolver, uri: android.net.Uri) {
+        viewModelScope.launch {
+            try {
+                com.dieselheater.app.ui.screens.writeLogExport(this@HeaterViewModel, resolver, uri)
+                message("Log saved.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message("Couldn't save the log: ${e.message ?: e.javaClass.simpleName}", error = true)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+    /** Unbind from the service. Called when the view model is cleared; tests that make their own call it too. */
+    fun release() {
+        if (released) return
+        released = true
+        if (bound) {
+            try {
+                app.unbindService(connection)
+            } catch (e: IllegalArgumentException) {
+                // already unbound
+            }
+        }
+    }
+
+    override fun onCleared() = release()
+}
+
+private const val DOUBLE_TAP_MS = 1_500L
+
+/** The mode names the Windows UI uses (app.js `MODE_NAMES`). */
+fun modeName(mode: String): String = when (mode) {
+    "temperature" -> "Thermostat"
+    "level" -> "Fixed level"
+    "ventilation" -> "Fan only"
+    "boost" -> "Boost"
+    else -> mode
+}
+
+/** After a save finished: the preview is cleared unless a newer pick (a drag still running) replaced the one just saved. */
+fun neonPreviewAfterSave(current: Pair<Color, Color>?, saved: Pair<Color, Color>): Pair<Color, Color>? =
+    if (current == saved) null else current

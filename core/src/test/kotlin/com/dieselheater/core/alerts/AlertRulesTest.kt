@@ -1,0 +1,197 @@
+package com.dieselheater.core.alerts
+
+import com.dieselheater.core.controller.DeviceRef
+import com.dieselheater.core.controller.Snapshot
+import com.dieselheater.core.model.HeaterState
+import com.dieselheater.core.programs.ProgramStatus
+import com.dieselheater.core.usage.UsageSnapshot
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+/** Pocket alerts: one per occurrence, from consecutive snapshots. */
+class AlertRulesTest {
+    private val heater = DeviceRef("E0:4E:7A:89:61:A5", "BYD-E04E7A8961A5")
+
+    private fun running(level: Int = 8, voltage: Double? = 12.6, code: Int = 0, text: String = "", co: Double? = null) =
+        HeaterState(powerOn = true, phase = "running", mode = "level", setLevel = level, voltage = voltage,
+            errorCode = code, errorText = text, coPpm = co)
+
+    private fun prog(
+        program: String? = null, then: String? = null, remaining: Double? = null,
+        emergency: String? = null, finishing: String? = null,
+    ) = ProgramStatus(program, if (program != null) "manual" else null, then, remaining,
+        if (program != null) 900.0 else null, emergency, finishing, null)
+
+    private fun fuel(pct: Double) = UsageSnapshot(0.0, 0.0, 5.0, 5.0 * pct / 100, pct, 0.4, null, 0.16, 0.52, 1.0, pct <= 15)
+
+    private fun snap(
+        link: String = "connected",
+        fresh: Boolean = true,
+        state: HeaterState? = running(),
+        program: ProgramStatus? = prog(),
+        usage: UsageSnapshot? = fuel(80.0),
+        notice: String? = null,
+        demo: Boolean = false,
+        device: DeviceRef? = heater,
+    ) = Snapshot(
+        seq = 0, link = link, demo = demo, device = device, family = "AA55", familyLabel = "AirHeaterBLE (AA55)",
+        state = state, caps = null, statusAge = 0.4, fresh = fresh, program = program, usage = usage,
+        devices = emptyList(), scanning = false, error = null, notice = notice,
+    )
+
+    /** Feeds the snapshots in order, as the service does; returns every alert raised. */
+    private fun AlertRules.feed(vararg snaps: Snapshot, from: Snapshot? = null): List<Alert> {
+        var prev = from
+        val out = mutableListOf<Alert>()
+        for (s in snaps) {
+            out += next(prev, s)
+            prev = s
+        }
+        return out
+    }
+
+    /** [snaps] raise exactly one alert, of [kind]; the same snapshot again raises nothing. */
+    private fun once(kind: AlertKind, vararg snaps: Snapshot, rules: AlertRules = AlertRules()): Alert {
+        val alerts = rules.feed(*snaps)
+        assertEquals(listOf(kind), alerts.map { it.kind }, "$alerts")
+        assertEquals(emptyList<Alert>(), rules.next(snaps.last(), snaps.last()), "no repeat")
+        assertTrue(alerts[0].title.isNotBlank())
+        return alerts[0]
+    }
+
+    @Test
+    fun `link_lost_during_programme_fires_once`() {
+        val turbo = snap(program = prog("turbo", "restore", remaining = 600.0))
+        val lost = snap(link = "reconnecting", fresh = false, program = prog("turbo", "restore", remaining = 599.0))
+        val a = once(AlertKind.LINK_LOST_DURING_PROGRAMME, turbo, lost)
+        assertEquals("Lost the heater during turbo — it stays at level 10 until you're back in range.", a.text)
+        val rules = AlertRules()
+        rules.feed(turbo, lost)
+        assertTrue(rules.next(lost, lost.copy(program = prog("turbo", "restore", remaining = 590.0))).isEmpty())
+        // nothing running: losing the link is not an alert
+        assertTrue(AlertRules().feed(snap(), snap(link = "reconnecting", fresh = false)).isEmpty())
+    }
+
+    @Test
+    fun `ending_sent_after_return_fires_once`() {
+        val rules = AlertRules()
+        val before = rules.feed(
+            snap(program = prog("turbo", "restore", remaining = 10.0)),
+            snap(link = "reconnecting", fresh = false, program = prog("turbo", "restore", remaining = 5.0)),
+            snap(link = "reconnecting", fresh = false, program = prog("turbo", "restore", remaining = 0.0)),
+            snap(link = "connected", fresh = false, program = prog("turbo", "restore", remaining = 0.0)),
+        )
+        assertEquals(listOf(AlertKind.LINK_LOST_DURING_PROGRAMME), before.map { it.kind })
+        val sent = snap(program = prog(finishing = "restore"))               // the first status ended it: restore sent
+        val a = once(AlertKind.ENDING_SENT_AFTER_RETURN, sent, rules = rules)
+        assertTrue("turbo" in a.text, a.text)
+        assertTrue(rules.next(sent, snap()).isEmpty())                      // and no 'finished' on top
+    }
+
+    @Test
+    fun `fault_fires_once_per_occurrence`() {
+        val ok = snap()
+        val fault = snap(state = running(code = 9, text = "Overheating"))
+        val rules = AlertRules()
+        val a = once(AlertKind.FAULT, ok, fault, rules = rules)
+        assertEquals("Overheating (code 9)", a.text)
+        assertTrue(rules.feed(ok, from = fault).isEmpty())                  // cleared
+        assertEquals(listOf(AlertKind.FAULT), rules.feed(fault, from = ok).map { it.kind })   // a new occurrence
+    }
+
+    @Test
+    fun `low_fuel_fires_once`() {
+        val a = once(AlertKind.LOW_FUEL, snap(usage = fuel(20.0)), snap(usage = fuel(14.0)))
+        assertTrue("14%" in a.text, a.text)
+        val rules = AlertRules()
+        rules.feed(snap(usage = fuel(20.0)), snap(usage = fuel(14.0)))
+        assertTrue(rules.next(null, snap(usage = fuel(13.0))).isEmpty())
+    }
+
+    @Test
+    fun `low_voltage_fires_once`() {
+        val a = once(AlertKind.LOW_VOLTAGE, snap(state = running(voltage = 12.4)), snap(state = running(voltage = 11.7)))
+        assertTrue("11.7 V" in a.text, a.text)
+        // the heater's own low-voltage fault counts, and is not reported twice as a fault
+        once(AlertKind.LOW_VOLTAGE, snap(), snap(state = running(voltage = null, code = 2, text = "Low battery")))
+    }
+
+    @Test
+    fun `low_voltage_on_24_v_systems_and_re_arming`() {
+        val rules = AlertRules()
+        assertTrue(rules.feed(snap(state = running(voltage = 24.8)), snap(state = running(voltage = 23.9))).isEmpty())
+        assertEquals(listOf(AlertKind.LOW_VOLTAGE), rules.next(null, snap(state = running(voltage = 23.5))).map { it.kind })
+        assertTrue(rules.next(null, snap(state = running(voltage = 23.7))).isEmpty())   // hovering at the limit: no repeat
+        assertTrue(rules.next(null, snap(state = running(voltage = 23.5))).isEmpty())
+        assertTrue(rules.next(null, snap(state = running(voltage = 24.4))).isEmpty())  // recovered: re-armed
+        assertEquals(listOf(AlertKind.LOW_VOLTAGE), rules.next(null, snap(state = running(voltage = 23.4))).map { it.kind })
+        // a 24 V battery run right down still counts as a 24 V system
+        assertEquals(listOf(AlertKind.LOW_VOLTAGE),
+            AlertRules().feed(snap(state = running(voltage = 24.6)), snap(state = running(voltage = 15.0))).map { it.kind })
+        // 12 V: 11.8 V is the limit
+        assertTrue(AlertRules().feed(snap(state = running(voltage = 12.2)), snap(state = running(voltage = 11.8))).isEmpty())
+    }
+
+    @Test
+    fun `co_high_fires_once`() {
+        val a = once(AlertKind.CO_HIGH, snap(state = running(co = 10.0)), snap(state = running(co = 55.0)))
+        assertTrue("55 ppm" in a.text, a.text)
+        assertTrue(AlertRules().feed(snap(state = running(co = 49.0))).isEmpty())
+        once(AlertKind.CO_HIGH, snap(state = running(co = 50.0)))
+    }
+
+    @Test
+    fun `programme_finished_fires_once`() {
+        val a = once(AlertKind.PROGRAMME_FINISHED,
+            snap(program = prog("turbo", "restore", remaining = 3.0)),
+            snap(program = prog(finishing = "restore")))
+        assertTrue(a.text.startsWith("Turbo finished"), a.text)
+        // a programme the user cancelled long before its end is not 'finished'
+        assertTrue(AlertRules().feed(snap(program = prog("turbo", "restore", remaining = 600.0)),
+            snap(program = prog(finishing = "restore"))).isEmpty())
+    }
+
+    @Test
+    fun `programme_failed_fires_once`() {
+        val rules = AlertRules()
+        val ended = rules.feed(
+            snap(program = prog("turbo", "restore", remaining = 2.0)),
+            snap(state = running(level = 10), program = prog(finishing = "restore")),
+        )
+        assertEquals(listOf(AlertKind.PROGRAMME_FINISHED), ended.map { it.kind })
+        val a = once(AlertKind.PROGRAMME_FAILED,
+            snap(state = running(level = 10), program = prog(finishing = "failed")), rules = rules)
+        assertEquals("Couldn't set turbo back — heater still at level 10.", a.text)
+    }
+
+    @Test
+    fun `emergency_confirmed_fires_once`() {
+        once(AlertKind.EMERGENCY_CONFIRMED, snap(program = prog(emergency = "sending")),
+            snap(state = running().apply { phase = "cooldown" }, program = prog(emergency = "confirmed")))
+    }
+
+    @Test
+    fun `emergency_failed_fires_once`() {
+        once(AlertKind.EMERGENCY_FAILED, snap(program = prog(emergency = "sending")),
+            snap(program = prog(emergency = "failed")))
+    }
+
+    @Test
+    fun `resumed_after_kill_fires_once`() {
+        val n = "The phone stopped the app — resumed turbo"
+        val a = once(AlertKind.RESUMED_AFTER_KILL,
+            snap(link = "reconnecting", fresh = false, state = null, program = null, notice = n))
+        assertEquals(n, a.text)
+    }
+
+    @Test
+    fun `no_alerts_for_demo_disconnect_by_user`() {
+        val rules = AlertRules()
+        val alerts = rules.feed(
+            snap(demo = true, program = prog("turbo", "restore", remaining = 600.0)),
+            snap(demo = true, program = prog("turbo", "restore", remaining = 3.0)),
+            snap(link = "idle", fresh = false, demo = false, device = null, state = null, program = null, usage = null),
+        )
+        assertEquals(emptyList<Alert>(), alerts)
+    }
+}

@@ -1,0 +1,195 @@
+package com.dieselheater.core.config
+
+import kotlinx.serialization.json.*
+import java.math.BigInteger
+
+private val INT_RE = Regex("^[+-]?[0-9]+$")
+private val FLOAT_RE = Regex("^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?$")
+private val HEX_RE = Regex("^#[0-9a-fA-F]{6}$")
+
+private val THEMES = setOf("system", "light", "dark", "colourful", "neon")
+private val BOOLS = setOf(
+    "auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
+    "calm_visuals", "battery_prompt_shown",
+)
+private val INT_RANGES = mapOf(
+    "burn_off_minutes" to (1 to 30), "turbo_minutes" to (0 to 240), "low_fuel_pct" to (5 to 50),
+)
+private val TEXT_KEYS = setOf("mac_override", "last_device", "last_device_name")
+
+private fun String.pyStrip(): String = trim { it.isWhitespace() }
+
+private fun JsonElement.isBool(): Boolean =
+    this is JsonPrimitive && this !is JsonNull && !isString && (content == "true" || content == "false")
+
+/** A real, finite number (JSON number or numeric string), or null. Python's `_finite`. */
+private fun finite(value: JsonElement): Double? {
+    val p = value as? JsonPrimitive ?: return null
+    if (p is JsonNull || value.isBool()) return null
+    val text = p.content.let { if (p.isString) it.pyStrip() else it }
+    val v = if (p.isString) {
+        if (!FLOAT_RE.matches(text)) return null
+        text.toDoubleOrNull()
+    } else text.toDoubleOrNull()
+    return v?.takeIf { it.isFinite() }
+}
+
+/** `int(str(value).strip())` for whole-number text only (ASCII digits, optional sign). */
+private fun wholeNumber(value: JsonElement): BigInteger? {
+    val p = value as? JsonPrimitive ?: return null
+    if (p is JsonNull || value.isBool()) return null
+    val text = p.content.pyStrip()
+    return if (INT_RE.matches(text)) BigInteger(text) else null
+}
+
+/**
+ * User settings (Python `config.py`), held as JSON values. Implements [AppConfigView] for the
+ * programme engine; every read goes through [coerce], so a numeric string behaves as the number.
+ */
+class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHashMap()) : AppConfigView {
+    companion object {
+        /** Defaults in the order they are written to the settings file (Python order, `style` dropped). */
+        val DEFAULTS: Map<String, JsonElement> = linkedMapOf(
+            "theme" to JsonPrimitive("system"), // system | light | dark | colourful | neon
+            "pin" to JsonPrimitive(1234),
+            "neo_password" to JsonPrimitive(100000000),
+            "mac_override" to JsonPrimitive(""),
+            "auto_connect" to JsonPrimitive(true),
+            "last_device" to JsonPrimitive(""),
+            "last_device_name" to JsonPrimitive(""),
+            "poll_interval_s" to JsonPrimitive(1.0),
+            "fan_only_opt_in" to JsonPrimitive(false), // experimental fan-only on boards not known to support it
+            "burn_off_minutes" to JsonPrimitive(10),
+            "burn_off_on_start" to JsonPrimitive(false),
+            "burn_off_on_stop" to JsonPrimitive(false),
+            "turbo_minutes" to JsonPrimitive(30), // 0 = until changed
+            "low_fuel_pct" to JsonPrimitive(15),
+            "neon_glow" to JsonPrimitive("#ff2bd6"),
+            "neon_accent" to JsonPrimitive("#00f0ff"),
+            "calm_visuals" to JsonPrimitive(false),
+            "battery_prompt_shown" to JsonPrimitive(false),
+        )
+
+        private val pretty = Json { prettyPrint = true; prettyPrintIndent = "  " }
+        private val lenient = Json { isLenient = true } // reads Infinity/NaN like Python's json
+
+        /** Validate one setting; returns [current] when [value] isn't acceptable. */
+        fun coerce(key: String, value: JsonElement, current: JsonElement): JsonElement {
+            val p = value as? JsonPrimitive
+            when {
+                key == "theme" ->
+                    return if (p != null && p.isString && p.content in THEMES) value else current
+                key == "neon_glow" || key == "neon_accent" ->
+                    return if (p != null && p.isString && HEX_RE.matches(p.content)) value else current
+                key == "pin" || key == "neo_password" -> {
+                    val v = wholeNumber(value) ?: return current
+                    val max = if (key == "pin") BigInteger.valueOf(9999) else BigInteger.valueOf(0xFFFFFFFFL)
+                    return if (v.signum() >= 0 && v <= max) JsonPrimitive(v.toLong()) else current
+                }
+                key in BOOLS -> return if (value.isBool()) value else current
+                key in INT_RANGES -> {
+                    val (lo, hi) = INT_RANGES.getValue(key)
+                    val v = finite(value) ?: return current
+                    return JsonPrimitive(minOf(hi.toDouble(), maxOf(lo.toDouble(), Math.rint(v))).toInt())
+                }
+                key == "poll_interval_s" -> {
+                    val v = finite(value) ?: return current
+                    return JsonPrimitive(minOf(10.0, maxOf(0.25, v)))
+                }
+                key in TEXT_KEYS ->
+                    return if (p != null && p.isString) JsonPrimitive(p.content.pyStrip()) else current
+            }
+            return current
+        }
+
+        /** Parse settings-file text; anything unreadable falls back to the defaults per key. */
+        fun load(text: String?): AppConfig {
+            val cfg = AppConfig(LinkedHashMap(DEFAULTS))
+            if (text == null) return cfg
+            try {
+                val data = lenient.parseToJsonElement(text) as? JsonObject ?: return cfg
+                for ((k, v) in data) {
+                    val def = DEFAULTS[k] ?: continue
+                    cfg.values[k] = coerce(k, v, def)
+                }
+            } catch (e: Exception) {
+                // corrupt file: defaults
+            }
+            return cfg
+        }
+    }
+
+    init {
+        for ((k, d) in DEFAULTS) values.putIfAbsent(k, d)
+    }
+
+    private fun effective(key: String): JsonElement? {
+        val def = DEFAULTS[key] ?: return values[key]
+        return coerce(key, values[key] ?: def, def)
+    }
+
+    private fun str(key: String) = (effective(key) as JsonPrimitive).content
+    private fun num(key: String) = (effective(key) as JsonPrimitive).double
+    private fun flag(key: String) = (effective(key) as JsonPrimitive).boolean
+
+    val theme get() = str("theme")
+    val pin get() = (effective("pin") as JsonPrimitive).int
+    val neoPassword get() = (effective("neo_password") as JsonPrimitive).long
+    val macOverride get() = str("mac_override")
+    val autoConnect get() = flag("auto_connect")
+    val lastDevice get() = str("last_device")
+    val lastDeviceName get() = str("last_device_name")
+    val pollIntervalS get() = num("poll_interval_s")
+    val fanOnlyOptIn get() = flag("fan_only_opt_in")
+    val burnOffMinutes get() = (effective("burn_off_minutes") as JsonPrimitive).int
+    val burnOffOnStart get() = flag("burn_off_on_start")
+    val burnOffOnStop get() = flag("burn_off_on_stop")
+    val turboMinutes get() = (effective("turbo_minutes") as JsonPrimitive).int
+    val lowFuelPct get() = (effective("low_fuel_pct") as JsonPrimitive).int
+    val neonGlow get() = str("neon_glow")
+    val neonAccent get() = str("neon_accent")
+    val calmVisuals get() = flag("calm_visuals")
+    val batteryPromptShown get() = flag("battery_prompt_shown")
+
+    /** Coerced value of a known key (null for an unknown key). */
+    operator fun get(key: String): JsonElement? = if (key in DEFAULTS) effective(key) else null
+
+    /** Set one known key through [coerce] (bad values keep the current one; unknown keys are ignored). */
+    fun set(key: String, value: JsonElement) {
+        val def = DEFAULTS[key] ?: return
+        values[key] = coerce(key, value, effective(key) ?: def)
+    }
+
+    /** Python `Api.set_config`: apply a patch of known keys. */
+    fun setConfig(patch: Map<String, JsonElement>) {
+        for ((k, v) in patch) set(k, v)
+    }
+
+    /** The settings as stored (every default key, coerced). */
+    fun toMap(): Map<String, JsonElement> = DEFAULTS.keys.associateWithTo(LinkedHashMap()) { effective(it)!! }
+
+    fun toJson(): String = pretty.encodeToString(JsonObject.serializer(), JsonObject(toMap()))
+
+    // AppConfigView -------------------------------------------------------
+    override fun int(key: String): Int? = numeric(key)?.let { if (it.isFinite()) it.toInt() else null }
+
+    override fun double(key: String): Double? = numeric(key)
+
+    private fun numeric(key: String): Double? {
+        val v = effective(key) ?: return null
+        val p = v as? JsonPrimitive ?: return null
+        if (v is JsonNull || v.isBool()) return null
+        return finite(p)
+    }
+
+    override fun bool(key: String): Boolean {
+        val v = effective(key) ?: return false
+        if (v is JsonNull) return false
+        val p = v as? JsonPrimitive ?: return true
+        return when {
+            v.isBool() -> p.content == "true"
+            p.isString -> p.content.isNotEmpty()
+            else -> (p.content.toDoubleOrNull() ?: 1.0) != 0.0
+        }
+    }
+}

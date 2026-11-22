@@ -1,0 +1,10 @@
+Sunster Heater 2.0.0 (revision 36cab38) diagnostics log
+Device: None
+Protocol: None
+State: None
+
+08:00:00.122  INFO                                                                                                                                                           Connecting to BYD-1 (AA:BB:CC:DD:EE:FF)…
+08:00:00.500  TX     aa 55 0c 22 01 00 00 2f                                                                                                                                 status request
+08:00:01.045  RX     aa 55 00 01 03 03 e8 03 01 08 00 7e 00 c8 00 19 00 00                                                                                                   status
+08:00:02.999  ERROR                                                                                                                                                          Poll failed: write failed
+08:59:59.000  RX     5a 25

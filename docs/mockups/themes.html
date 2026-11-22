@@ -1,0 +1,208 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Approved themes (2026-11-19)</title>
+<style>body{margin:0;padding:24px;background:#1c1c1f;color:#eee;font:15px Inter,system-ui,sans-serif}.subtitle{opacity:.75}</style>
+<script>function toggleSelect(e){e.classList.toggle("selected")}</script></head><body>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&family=Inter:wght@400;600;700&display=swap');
+.phones{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:22px;align-items:start}
+.pick{cursor:pointer;border-radius:40px;padding:6px;border:3px solid transparent;transition:border-color .2s}
+.pick.selected{border-color:#4f8cff}
+.pick h3{margin:10px 8px 2px;font-size:16px}
+.pick p.d{margin:0 8px 6px;font-size:13px;opacity:.75;line-height:1.35}
+.ph{--bg:#121a24;--sur:#1a2533;--line:#2a3849;--tx:#e7eef6;--mu:#8d9fb3;--ac:#f0a840;--ac2:#ec6534;--cold:#6fa8d8;--ok:#49c296;--red:#e5484d;
+  position:relative;overflow:hidden;width:100%;max-width:300px;margin:0 auto;height:610px;border-radius:34px;background:var(--bg);color:var(--tx);
+  font:13px/1.35 Inter,system-ui,sans-serif;box-shadow:0 0 0 9px #0b0b0d,0 18px 40px rgba(0,0,0,.35)}
+.ph *{box-sizing:border-box}
+.ph .bar{display:flex;justify-content:space-between;align-items:center;padding:14px 18px 4px;font-size:11px;color:var(--mu)}
+.ph .top{display:flex;justify-content:space-between;align-items:center;padding:6px 16px 0}
+.ph .name{font-weight:700;font-size:15px}
+.ph .link{font-size:11px;color:var(--ok);display:flex;gap:5px;align-items:center}
+.ph .link i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.ph .estop{background:var(--red);color:#fff;border:0;border-radius:10px;font-weight:700;font-size:10px;padding:6px 8px;letter-spacing:.04em}
+.ph .dial{position:relative;width:236px;height:236px;margin:8px auto 0}
+.ph .dial>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.ph .trk{fill:none;stroke:var(--line);stroke-width:14;stroke-linecap:round}
+.ph .val{fill:none;stroke:url(#g-def);stroke-width:14;stroke-linecap:round}
+.ph .ctr{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ph .temp{font:700 54px/1 Inter,sans-serif;letter-spacing:-.02em}
+.ph .temp small{font-size:22px;vertical-align:top;margin-left:2px;opacity:.8}
+.ph .lbl{color:var(--mu);font-size:12px;margin-top:4px}
+.ph .tgt{margin-top:6px;font-weight:600;color:var(--ac)}
+.ph .flame{width:30px;height:36px;margin-bottom:4px;animation:flick 1.1s ease-in-out infinite alternate;transform-origin:50% 100%}
+@keyframes flick{0%{transform:scale(1,1) rotate(-2deg)}50%{transform:scale(.94,1.08) rotate(2deg)}100%{transform:scale(1.04,.95) rotate(-1deg)}}
+.ph .phase{display:flex;justify-content:space-between;margin:10px 18px 0;position:relative}
+.ph .phase:before{content:"";position:absolute;left:8px;right:8px;top:6px;height:2px;background:var(--line)}
+.ph .phase span{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:9.5px;color:var(--mu);width:52px}
+.ph .phase b{width:14px;height:14px;border-radius:50%;background:var(--sur);border:2px solid var(--line)}
+.ph .phase .done b{background:var(--ac);border-color:var(--ac)}
+.ph .phase .now b{background:var(--ac2);border-color:var(--ac2);box-shadow:0 0 0 4px color-mix(in srgb,var(--ac2) 30%,transparent);animation:pulse 1.6s infinite}
+.ph .phase .now{color:var(--tx);font-weight:600}
+@keyframes pulse{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--ac2) 0%,transparent)}}
+.ph .row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 14px 0}
+.ph .tile{background:var(--sur);border:1px solid var(--line);border-radius:14px;padding:8px 10px}
+.ph .tile .k{font-size:9.5px;color:var(--mu);text-transform:uppercase;letter-spacing:.06em}
+.ph .tile .v{font-weight:700;font-size:16px;margin-top:2px}
+.ph .acts{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;margin:12px 14px 0}
+.ph .btn{border:1px solid var(--line);background:var(--sur);color:var(--tx);border-radius:16px;padding:12px 6px;font-weight:700;font-size:12px;text-align:center}
+.ph .btn.main{background:var(--tx);color:var(--bg);border:0}
+.ph .nav{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-around;padding:10px 6px 18px;background:var(--sur);border-top:1px solid var(--line);font-size:10px;color:var(--mu)}
+.ph .nav span{display:flex;flex-direction:column;align-items:center;gap:3px}
+.ph .nav span.on{color:var(--tx);font-weight:700}
+.ph .nav svg{width:20px;height:20px}
+.ph .nav span.on svg{color:var(--ac)}
+
+/* LIGHT */
+.ph.light{--bg:#eef2f6;--sur:#fff;--line:#d6dee6;--tx:#15202c;--mu:#5b6b7c;--ac:#d98b16;--ac2:#d9531f;--ok:#1f9b6e;box-shadow:0 0 0 9px #0b0b0d,0 18px 40px rgba(0,0,0,.2)}
+/* COLOURFUL */
+.ph.colour{--bg:#1b1036;--sur:rgba(255,255,255,.10);--line:rgba(255,255,255,.18);--tx:#fff;--mu:rgba(255,255,255,.7);--ac:#ffb547;--ac2:#ff5e7e;--ok:#3ff2c1;
+  background:radial-gradient(120% 80% at 0% 0%,#7b3cff 0%,transparent 55%),radial-gradient(120% 80% at 100% 30%,#00c2c7 0%,transparent 50%),radial-gradient(100% 70% at 50% 110%,#ff6a3d 0%,transparent 60%),#1b1036}
+.ph.colour .tile,.ph.colour .btn,.ph.colour .nav{backdrop-filter:blur(14px)}
+.ph.colour .btn.turbo{background:linear-gradient(135deg,#ffb547,#ff6a3d);color:#2a1100;border:0}
+.ph.colour .btn.burn{background:linear-gradient(135deg,#ff5e7e,#b83cff);color:#fff;border:0}
+.ph.colour .btn.main{background:linear-gradient(135deg,#3ff2c1,#3a8bff);color:#04121f}
+.ph.colour .val{stroke:url(#g-col)}
+.ph.colour .glow{position:absolute;inset:18px;border-radius:50%;background:conic-gradient(from 0deg,#ffb547,#ff5e7e,#b83cff,#3a8bff,#3ff2c1,#ffb547);filter:blur(26px);opacity:.45;animation:spin 8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* NEON */
+.ph.neon{--n1:#ff2bd6;--n2:#00f0ff;--bg:#05020c;--sur:rgba(10,4,24,.72);--line:color-mix(in srgb,var(--n2) 35%,transparent);--tx:#f4f0ff;--mu:color-mix(in srgb,var(--n2) 70%,#fff);--ac:var(--n1);--ac2:var(--n1);--ok:var(--n2);
+  font-family:Rajdhani,Inter,sans-serif;font-size:14px;
+  background:linear-gradient(transparent 0 60%,color-mix(in srgb,var(--n1) 18%,transparent)),
+    repeating-linear-gradient(90deg,color-mix(in srgb,var(--n2) 14%,transparent) 0 1px,transparent 1px 34px),
+    repeating-linear-gradient(0deg,color-mix(in srgb,var(--n2) 10%,transparent) 0 1px,transparent 1px 34px),#05020c;
+  box-shadow:0 0 0 9px #0b0b0d,0 0 30px color-mix(in srgb,var(--n1) 45%,transparent),0 18px 40px rgba(0,0,0,.4)}
+.ph.neon:after{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 3px);mix-blend-mode:screen;animation:scan 7s linear infinite}
+@keyframes scan{to{background-position:0 300px}}
+.ph.neon .name{font-family:Orbitron,sans-serif;font-size:13px;letter-spacing:.12em;color:var(--n2);text-shadow:0 0 8px var(--n2)}
+.ph.neon .estop{background:transparent;color:#ff3355;border:1.5px solid #ff3355;box-shadow:0 0 10px #ff3355,inset 0 0 8px #ff3355;text-shadow:0 0 6px #ff3355;font-family:Orbitron,sans-serif}
+.ph.neon .trk{stroke:color-mix(in srgb,var(--n2) 18%,transparent);stroke-width:10}
+.ph.neon .val{stroke:var(--n1);stroke-width:10;filter:drop-shadow(0 0 6px var(--n1)) drop-shadow(0 0 14px var(--n1))}
+.ph.neon .ticks{stroke:var(--n2);stroke-width:2;opacity:.65;filter:drop-shadow(0 0 3px var(--n2))}
+.ph.neon .ring2{fill:none;stroke:var(--n2);stroke-width:1.5;stroke-dasharray:4 10;opacity:.8;transform-origin:120px 120px;animation:spin 14s linear infinite reverse;filter:drop-shadow(0 0 4px var(--n2))}
+.ph.neon .temp{font-family:Orbitron,sans-serif;font-weight:900;font-size:46px;color:#fff;text-shadow:0 0 6px var(--n1),0 0 18px var(--n1),0 0 36px var(--n1);position:relative}
+.ph.neon .temp:before,.ph.neon .temp:after{content:attr(data-t);position:absolute;inset:0;opacity:.7}
+.ph.neon .temp:before{color:var(--n2);clip-path:inset(0 0 60% 0);animation:gl1 3.2s infinite steps(1)}
+.ph.neon .temp:after{color:var(--n1);clip-path:inset(55% 0 0 0);animation:gl2 2.7s infinite steps(1)}
+@keyframes gl1{0%,92%,100%{transform:none}93%{transform:translate(-3px,-1px)}96%{transform:translate(3px,1px)}}
+@keyframes gl2{0%,88%,100%{transform:none}89%{transform:translate(3px,0)}94%{transform:translate(-2px,1px)}}
+.ph.neon .lbl{font-family:Orbitron,sans-serif;font-size:9px;letter-spacing:.25em;text-transform:uppercase}
+.ph.neon .tgt{color:var(--n2);text-shadow:0 0 8px var(--n2);font-family:Orbitron,sans-serif;font-size:12px;letter-spacing:.08em}
+.ph.neon .flame{filter:drop-shadow(0 0 6px var(--n1)) drop-shadow(0 0 14px var(--n1))}
+.ph.neon .tile{border-radius:4px;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px));box-shadow:inset 0 0 12px color-mix(in srgb,var(--n2) 25%,transparent)}
+.ph.neon .tile .v{font-family:Orbitron,sans-serif;font-size:13px;color:var(--n2);text-shadow:0 0 8px var(--n2)}
+.ph.neon .btn{border-radius:4px;background:transparent;font-family:Orbitron,sans-serif;font-size:10px;letter-spacing:.1em;text-transform:uppercase;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+.ph.neon .btn.main{background:var(--n1);color:#12001a;box-shadow:0 0 20px var(--n1);font-weight:900}
+.ph.neon .btn.turbo{color:var(--n2);border-color:var(--n2);box-shadow:inset 0 0 10px color-mix(in srgb,var(--n2) 50%,transparent);text-shadow:0 0 6px var(--n2)}
+.ph.neon .btn.burn{color:#ffd23f;border-color:#ffd23f;box-shadow:inset 0 0 10px rgba(255,210,63,.45);text-shadow:0 0 6px #ffd23f}
+.ph.neon .phase b{border-radius:2px;transform:rotate(45deg)}
+.ph.neon .phase .now b{box-shadow:0 0 12px var(--n1)}
+.ph.neon .phase .done b{box-shadow:0 0 8px var(--n1)}
+.ph.neon .nav{background:rgba(5,2,12,.9);font-family:Orbitron,sans-serif;font-size:8px;letter-spacing:.12em}
+.ph.neon .nav span.on{color:var(--n1);text-shadow:0 0 8px var(--n1)}
+.ph.neon .nav span.on svg{color:var(--n1);filter:drop-shadow(0 0 5px var(--n1))}
+.ph .spark{position:absolute;left:50%;bottom:50%;width:3px;height:3px;border-radius:50%;background:var(--ac);box-shadow:0 0 6px var(--ac);opacity:0;animation:rise 2.4s linear infinite}
+@keyframes rise{0%{opacity:0;transform:translate(0,30px)}15%{opacity:1}100%{opacity:0;transform:translate(var(--dx),-80px)}}
+.picker{margin:12px 8px 0;padding:12px;border-radius:14px;background:#0d0a18;color:#eee;font:13px Inter,sans-serif}
+.picker .sw{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.picker .sw button{border:0;border-radius:20px;padding:6px 10px;font:600 11px Inter,sans-serif;color:#fff;cursor:pointer}
+.picker label{display:inline-flex;align-items:center;gap:6px;margin-right:12px;font-size:12px}
+.picker input[type=color]{width:34px;height:26px;border:0;background:none;padding:0}
+@media (prefers-reduced-motion:reduce){.ph *{animation:none!important}}
+</style>
+
+<h2>Four looks for the phone app — same dashboard in each</h2>
+<p class="subtitle">Heater running at 21.4° with a 22° target. "System" just picks Light or Dark to match your phone. Click any you like (you can pick several), then tell me in chat what to push further or tone down. The Neon one has a live colour picker underneath.</p>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <linearGradient id="g-def" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#6fa8d8"/><stop offset=".55" stop-color="#f0a840"/><stop offset="1" stop-color="#ec6534"/></linearGradient>
+    <linearGradient id="g-col" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#3ff2c1"/><stop offset=".5" stop-color="#ffb547"/><stop offset="1" stop-color="#ff5e7e"/></linearGradient>
+    <linearGradient id="g-flame" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#d93d3d"/><stop offset=".55" stop-color="#ec6534"/><stop offset="1" stop-color="#f0c040"/></linearGradient>
+    <symbol id="flame" viewBox="0 0 40 48"><path d="M20 2c3 9 14 14 14 28a14 14 0 0 1-28 0c0-7 4-11 7-15 1 5 3 7 5 8-1-8 0-15 2-21z" fill="url(#g-flame)"/><path d="M20 26c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-3-1-5 0-7z" fill="#fff3c4" opacity=".85"/></symbol>
+    <symbol id="n-flame" viewBox="0 0 40 48"><path d="M20 2c3 9 14 14 14 28a14 14 0 0 1-28 0c0-7 4-11 7-15 1 5 3 7 5 8-1-8 0-15 2-21z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M20 26c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-3-1-5 0-7z" fill="currentColor" opacity=".9"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 20h18M5 16l4-5 4 3 6-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="18" r="2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<template id="phone">
+  <div class="bar"><span>9:41</span><span>▂▄▆ ◔ 82%</span></div>
+  <div class="top"><div><div class="name">BYD-E04E7A</div><div class="link"><i></i>Connected · AA66</div></div><button class="estop">E-STOP</button></div>
+  <div class="dial">
+    <div class="glow"></div>
+    <svg viewBox="0 0 240 240">
+      <g class="ticks"></g>
+      <circle class="ring2" cx="120" cy="120" r="112"/>
+      <circle class="trk" cx="120" cy="120" r="96" pathLength="100" stroke-dasharray="75 100" transform="rotate(135 120 120)"/>
+      <circle class="val" cx="120" cy="120" r="96" pathLength="100" stroke-dasharray="35.9 100" transform="rotate(135 120 120)"/>
+      <circle cx="120" cy="24" r="11" fill="var(--bg)" stroke="var(--ac)" stroke-width="4"/>
+    </svg>
+    <div class="ctr">
+      <svg class="flame"><use href="#flame"/></svg>
+      <div class="temp" data-t="21.4°">21.4<small>°</small></div>
+      <div class="lbl">Room temperature</div>
+      <div class="tgt">Target 22°  ·  Thermostat</div>
+    </div>
+    <i class="spark" style="--dx:-14px;animation-delay:0s"></i><i class="spark" style="--dx:10px;animation-delay:.8s"></i><i class="spark" style="--dx:-4px;animation-delay:1.6s"></i>
+  </div>
+  <div class="phase"><span class="done"><b></b>Standby</span><span class="done"><b></b>Self-test</span><span class="done"><b></b>Ignition</span><span class="now"><b></b>Heating</span><span><b></b>Cool-down</span></div>
+  <div class="row">
+    <div class="tile"><div class="k">Exchanger</div><div class="v">216°</div></div>
+    <div class="tile"><div class="k">Supply</div><div class="v">13.0 V</div></div>
+    <div class="tile"><div class="k">Fuel est.</div><div class="v">3.1 L</div></div>
+  </div>
+  <div class="acts"><div class="btn main">■  Stop</div><div class="btn turbo">⚡ Turbo</div><div class="btn burn">🔥 Burn off</div></div>
+  <div class="nav"><span class="on"><svg><use href="#i-home"/></svg>Heater</span><span><svg><use href="#i-chart"/></svg>History</span><span><svg><use href="#i-set"/></svg>Settings</span><span><svg><use href="#i-log"/></svg>Log</span></div>
+</template>
+
+<div class="phones">
+  <div class="pick" data-choice="light" onclick="toggleSelect(this)">
+    <div class="ph light" data-slot></div>
+    <h3>Light</h3><p class="d">Calm and clean. Everything is cool grey until the heater makes heat; then amber → ember.</p>
+  </div>
+  <div class="pick" data-choice="dark" onclick="toggleSelect(this)">
+    <div class="ph dark" data-slot></div>
+    <h3>Dark</h3><p class="d">The Windows app's look, made for a phone. Easy on the eyes at night.</p>
+  </div>
+  <div class="pick" data-choice="colourful" onclick="toggleSelect(this)">
+    <div class="ph colour" data-slot></div>
+    <h3>Colourful</h3><p class="d">Vivid gradient backdrop, frosted-glass cards, a slowly turning colour halo behind the dial, gradient buttons.</p>
+  </div>
+  <div class="pick" data-choice="neon" onclick="toggleSelect(this)">
+    <div class="ph neon" id="neon" data-slot></div>
+    <h3>Neon / cyberpunk</h3><p class="d">Black glass over a glowing grid, scanlines, HUD tick ring that turns, glitching numbers, angled cut-corner panels, neon everything.</p>
+  </div>
+</div>
+
+<div class="picker" onclick="event.stopPropagation()">
+  <b>Neon colours</b> — presets, or pick your own pair:
+  <div class="sw">
+    <button style="background:linear-gradient(90deg,#ff2bd6,#00f0ff)" onclick="neon('#ff2bd6','#00f0ff')">Synthwave</button>
+    <button style="background:linear-gradient(90deg,#b6ff00,#ff00a0)" onclick="neon('#b6ff00','#ff00a0')">Acid</button>
+    <button style="background:linear-gradient(90deg,#ff7a00,#00ffd0)" onclick="neon('#ff7a00','#00ffd0')">Blade</button>
+    <button style="background:linear-gradient(90deg,#00b3ff,#a855ff)" onclick="neon('#00b3ff','#a855ff')">Ice</button>
+    <button style="background:linear-gradient(90deg,#ff1f3d,#ffd400)" onclick="neon('#ff1f3d','#ffd400')">Inferno</button>
+  </div>
+  <label>Glow <input type="color" id="c1" value="#ff2bd6" oninput="neon(this.value,null)"></label>
+  <label>Accent <input type="color" id="c2" value="#00f0ff" oninput="neon(null,this.value)"></label>
+</div>
+
+<script>
+(function(){
+  const tpl=document.getElementById('phone');
+  document.querySelectorAll('[data-slot]').forEach(s=>{
+    s.appendChild(tpl.content.cloneNode(true));
+    if(s.classList.contains('neon')){ s.querySelectorAll('use[href="#flame"]').forEach(u=>u.setAttribute('href','#n-flame')); s.querySelector('.flame').style.color='var(--n1)'; }
+    const g=s.querySelector('.ticks'); let h='';
+    for(let i=0;i<=56;i++){const a=(135+i*270/56)*Math.PI/180,r1=i%7?108:104,r2=113;h+=`<line x1="${120+r1*Math.cos(a)}" y1="${120+r1*Math.sin(a)}" x2="${120+r2*Math.cos(a)}" y2="${120+r2*Math.sin(a)}"/>`;}
+    if(s.classList.contains('neon')) g.innerHTML=h;
+    if(!s.classList.contains('neon')) s.querySelector('.ring2').remove();
+    if(!s.classList.contains('colour')) s.querySelector('.glow').remove();
+  });
+  window.neon=(a,b)=>{const n=document.getElementById('neon');if(a){n.style.setProperty('--n1',a);document.getElementById('c1').value=a}if(b){n.style.setProperty('--n2',b);document.getElementById('c2').value=b}};
+})();
+</script>
+
+</body></html>

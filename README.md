@@ -1,0 +1,142 @@
+# Sunster Heater for Android
+
+A native Android app that controls and monitors a Sunster diesel heater
+(e.g. the 8 kW all-in-one) over Bluetooth LE. It does the same job as the
+[Windows app](../README.md). Requires Android 12 or newer.
+
+## Installing
+1. Copy `dist\SunsterHeater-1.0.0.apk` to your phone (USB, cloud storage or a message to yourself).
+2. Open the file on the phone. When Android asks, allow **Install unknown apps** for the app you opened it from (for example, your file manager).
+3. Updates install over the top only if they are signed with the same key. See [Back up your signing key](#back-up-your-signing-key).
+
+## First run
+1. Close the Sunster phone app and the Windows app. The heater accepts only one Bluetooth connection at a time.
+2. Open Sunster Heater and grant **Nearby devices** (Bluetooth) and **Notifications** when asked. Notifications carry fault alerts, programme results and emergency-stop confirmations, so say yes.
+3. Pick your heater from the list, or tap **Try the demo heater** (see below).
+4. When the battery prompt appears, accept it. It matters for pocket use; see the next section.
+
+### Stay connected in your pocket
+When a heater first connects, the app asks Android to exempt it from battery optimisation.
+Without this, Android can pause the app with the screen off, and a turbo or burn-off may
+never finish. Settings shows the exemption state and a link to fix it, along with steps for
+your phone's maker:
+
+- **OPPO / OnePlus / realme (ColorOS):** Settings > Apps > App management > Sunster Heater > Battery usage, and turn on "Allow background activity". Turn on "Allow auto-launch" (Settings > Apps > Auto-launch). In Recents, tap the menu on the app's card and choose Lock.
+- **Samsung (One UI):** Settings > Battery > Background usage limits. Turn off "Put unused apps to sleep", or make sure the app isn't in the sleeping lists. Add the app under "Never auto sleeping apps".
+- **vivo (Funtouch / OriginOS):** Settings > Battery > Background power consumption management. Choose "Allow high background power use" for the app.
+- **Xiaomi / Redmi / POCO (HyperOS / MIUI):** Settings > Apps > Manage apps > Sunster Heater > Battery saver, and choose "No restrictions". Turn on Autostart (Settings > Apps > Permissions > Autostart).
+- **Honor / Huawei (MagicOS / EMUI):** Settings > Battery > App launch. Turn off automatic management for the app, then switch on Auto-launch, Secondary launch and Run in background manually.
+- **Pixel and others:** the battery exemption is all you need.
+
+## Trying it safely
+- Start with **Try the demo heater**. It runs a simulated heater through the same code, so you can try every screen and programme without touching a real heater.
+- On the real heater, the first connect only reads. Nothing is sent until you press something.
+- The first real Start or Stop is your call. Check the readings and the Log first.
+
+## Using it
+1. **Hold Start** for about half a second. A quick tap does nothing, so an accidental pocket touch can't start the heater.
+2. Drag the notch on the dial to set the target (Thermostat mode), or pick a level (Fixed level mode).
+3. **Tap Stop** to shut down. The heater runs its burn-off (if enabled), cuts fuel, cools the fan, then goes to standby. Tap Stop again during the burn-off to stop now.
+4. If anything looks wrong, press **Emergency stop**. It is always on the Heater screen and in the notification.
+
+| Area | What you get |
+|---|---|
+| Heater | Room-temperature dial, hold-to-start, Stop, Thermostat / Fixed level mode, run phase (standby → self-test → ignition → heating → cool-down), heat exchanger temperature, supply voltage, fuel estimate, fault banner with plain-language fault text, pending and out-of-range states. "More readings" shows CO, altitude, run time left, heater clock and run-time totals |
+| History | Room and target, heat exchanger and supply voltage over 5, 15 or 60 minutes |
+| Settings | Every setting the heater reports (units, language, tank volume, pump type, sensor offset, auto start/stop, backlight, timers, clock sync), programmes, fuel, theme, PIN, Sunster Neo password, refresh rate, reconnect on launch, and an address override under Advanced |
+| Log | Live log of every Bluetooth frame sent and received, with decoded notes. Export as a text file or share it, and clear it |
+
+Changes you make show as *pending* until the heater confirms them. The app never shows a
+value the heater hasn't reported.
+
+### Themes
+Pick a theme in Settings: **System** (follows your phone's light or dark setting), **Light**,
+**Dark**, **Colourful** or **Neon**. Neon has five presets (Synthwave, Acid, Blade, Ice and
+Inferno) and a custom glow and accent colour. **Calm visuals** turns off most animation. The
+app also follows Android's "Remove animations" setting.
+
+### Programmes and safety
+| Control | What it does |
+|---|---|
+| **Emergency stop** (red, always on the Heater screen and in the notification) | Cuts the fuel at once: cancels every programme and queued command, and keeps sending stop until the heater confirms. The fan keeps running to cool it down. No heater offers a hard stop over Bluetooth, and cutting power while hot risks overheating. One tap, no confirmation. |
+| **Turbo** | Full power (level 10) for 15, 30 or 60 minutes, or until you change the setting, then back to your previous setting. Hold to start if the heater is off. |
+| **Burn off soot** | Full power for 1 to 30 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). Hold to start if the heater is off. |
+| **Stop / shutdown sequence** | Burn-off (if enabled), fuel off, fan cool-down with approximate progress, then standby. Your previous level or target is put back so the next start isn't at full power. |
+| **Fan only** | Experimental, opt-in in Settings ("Try fan-only on this heater"). |
+| **Heating time, fuel left, time left** | Estimates from heat output while the app is connected (0.16 to 0.52 L/h by level, adjustable). Tap **Refilled** (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
+
+Fuel priming isn't included, because no heater protocol has a Bluetooth command to run the
+fuel pump. Use the heater's own panel for that.
+
+## In your pocket
+While connected, a silent, ongoing notification shows the phase, room temperature against
+target, whether the heater is in range, and any programme countdown. It has **Stop** and
+**Emergency stop** buttons. It never has a Start button.
+
+- **Quiet reconnect:** if the heater goes out of range, the app reconnects by itself as soon as it is seen again.
+- **Endings out of range:** if a turbo or burn-off ends while the heater is out of range, the ending is sent the moment the link is back. The phone vibrates once when the link drops during a programme, so you know the heater is still at its programme level.
+- **Alerts (vibrate):** a fault code appears, fuel is low, supply voltage is low, CO is high, a programme finishes or fails, or an emergency stop is confirmed or fails. Each one alerts once per occurrence.
+- **Swiping the app away** from Recents finishes safely, like closing the Windows app: a running programme is ended and the heater is stopped (a shutdown burn-off is skipped). If an ending is still owed and the heater is out of range, the app stays running and the notification says "Finishing turbo when the heater is back in range". Tap **Abandon** on that notification to drop it.
+- **Android stopping the app:** if the phone kills the app, the saved programme resumes when it restarts, with a notice such as "The phone stopped the app — resumed turbo". Saved programmes older than 12 hours are discarded.
+
+## Supported heater protocols
+Sunster heaters use different Bluetooth protocols depending on their controller board.
+The app supports and auto-detects all of them:
+
+| Protocol | Phone app it replaces | Coverage |
+|---|---|---|
+| AirHeaterBLE AA55 / AA66 (plain + encrypted) | AirHeaterBLE | Full |
+| Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Full |
+| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level, room temp, voltage, altitude. Other readings aren't publicly documented yet; use Settings > Advanced > Export log to capture them |
+| HeaterCC "ABBA" | AirHeaterCC | Full |
+
+Protocol details and sources: [docs/protocol-research.md](../docs/protocol-research.md).
+Settings marked **Experimental** are documented by the community but not confirmed on every model.
+
+## Troubleshooting
+- **Can't reach the heater:** the app says "Can't reach the heater" after three failed attempts. Either it is out of range, or another app is connected to it. Close the Sunster phone app and the Windows app, check that the heater has power, and move the phone closer.
+- **Bluetooth is off:** turn it on. The app waits and reconnects once it is back.
+- **Disconnects when the screen is off, or the app stops in the background:** work through the battery steps above, and on ColorOS make sure the app is locked in Recents.
+- **"Heater not recognised":** check the PIN under Settings > Advanced (factory 1234), then export the log.
+- **Sunster V2.1 heaters** encrypt with their Bluetooth address. If the app shows a different address, enter the real one under Settings > Advanced.
+
+## Building from source
+Run these from the `android\` folder. The JDK and Android SDK must already be set up by
+`env.ps1`. `build.ps1` installs nothing.
+
+```powershell
+.\build.ps1        # runs the tests, then builds and signs dist\SunsterHeater-<version>.apk
+```
+
+The build fails if the APK is larger than 10 MB.
+
+Development:
+```powershell
+.\gradlew.bat :core:test                        # protocol, engine and vector tests (JVM)
+.\gradlew.bat :app:testDebugUnitTest            # app unit tests (JVM)
+.\gradlew.bat :app:connectedDebugAndroidTest    # end-to-end test (needs a running emulator)
+```
+
+Design notes are in [docs/2026-11-19-android-app-design.md](docs/2026-11-19-android-app-design.md);
+what changed in each version is in [CHANGELOG.md](CHANGELOG.md), and how the app was built is in
+[WORKLOG.md](WORKLOG.md).
+
+The protocol tests compare the Kotlin code with reference results recorded from the Windows app
+(`core/src/test/resources/vectors/`, checked in). To regenerate them, check this repository out as
+an `android` folder inside the Windows app's repository (Diesel-Heater-BL-App) and run
+`..\.venv\Scripts\python.exe tools\gen_vectors.py` from it.
+
+## Back up your signing key
+> **Back up your signing key.** The release key is `%USERPROFILE%\.android-keys\sunster-heater.jks`,
+> and its settings are in `android\keystore.properties`. Neither file is in the repository.
+> Copy both somewhere safe, such as an encrypted drive or a password manager.
+>
+> Without them, a future update can't install over this app. You would have to uninstall it,
+> which deletes its settings and fuel history.
+
+## Licence
+Copyright (C) 2026 3nz0fred.
+
+This program is free software under the GNU Affero General Public License v3.0 (AGPL-3.0),
+the same as the Windows app; see [LICENSE](LICENSE). If you give a copy of the app to
+someone else, you must also offer them its source code under the same licence.

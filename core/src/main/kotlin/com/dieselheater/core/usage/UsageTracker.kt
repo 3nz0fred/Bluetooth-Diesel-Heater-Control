@@ -1,0 +1,219 @@
+package com.dieselheater.core.usage
+
+import com.dieselheater.core.model.HeaterState
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+import java.io.IOException
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+private const val MAX_GAP_S = 15.0
+private const val SAVE_EVERY_S = 30.0
+private const val MIN_CALIBRATION_L = 1.0
+
+/** Python's `max(lo, min(hi, v))`, argument order included: a NaN `v` yields `hi` (comparisons are false). */
+private fun clamp(v: Double, lo: Double, hi: Double): Double {
+    val m = if (v < hi) v else hi
+    return if (m > lo) m else lo
+}
+
+/** Python's `round(x, n)` (exact decimal value of the double, ties to even). */
+private fun pyRound(x: Double, digits: Int): Double =
+    if (x.isNaN() || x.isInfinite()) x else BigDecimal(x).setScale(digits, RoundingMode.HALF_EVEN).toDouble()
+
+/** What the UI shows; field names match Python's `UsageTracker.snapshot()` dict. */
+@Serializable
+data class UsageSnapshot(
+    @SerialName("session_run_s") val sessionRunS: Double,
+    @SerialName("total_run_s") val totalRunS: Double,
+    @SerialName("tank_l") val tankL: Double,
+    @SerialName("fuel_left_l") val fuelLeftL: Double,
+    @SerialName("fuel_pct") val fuelPct: Double,
+    @SerialName("rate_lph") val rateLph: Double?,
+    @SerialName("hours_left") val hoursLeft: Double?,
+    @SerialName("lph_min") val lphMin: Double,
+    @SerialName("lph_max") val lphMax: Double,
+    val factor: Double,
+    val low: Boolean,
+)
+
+/** Run-time tracking and fuel estimation (the heater has no fuel sensor). Port of `usage.py`. */
+class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lowPct: Double = 15.0) {
+    companion object {
+        const val LPH_MIN_DEFAULT = 0.16 // L/h at level 1 (8 kW heater)
+        const val LPH_MAX_DEFAULT = 0.52 // L/h at level 10
+    }
+
+    var totalRunS = 0.0; private set
+    var sessionRunS = 0.0; private set
+    var tankL: Double? = null; private set
+    var fuelLeftL: Double? = null; private set
+    var lphMin = LPH_MIN_DEFAULT; private set
+    var lphMax = LPH_MAX_DEFAULT; private set
+    var factor = 1.0; private set
+    var usedSinceRefill = 0.0; private set
+    var rateLph: Double? = null; private set
+    private var lastNow: Double? = null
+    private var lastSave: Double? = null
+
+    init { load() }
+
+    // persistence ---------------------------------------------------------
+    private fun readAll(): JsonObject = try {
+        store?.read() ?: JsonObject(emptyMap())
+    } catch (e: IOException) {
+        JsonObject(emptyMap())
+    }
+
+    private fun load() {
+        val rec = readAll()[deviceKey] as? JsonObject ?: return
+
+        fun num(key: String): Double? {
+            val p = rec[key] as? JsonPrimitive ?: return null
+            if (p is JsonNull || p.isString || p.content == "true" || p.content == "false") return null
+            val v = p.content.toDoubleOrNull() ?: return null
+            return if (v.isFinite()) v else null
+        }
+
+        totalRunS = maxOf(0.0, num("total_run_s") ?: 0.0)
+        val tank = num("tank_l")
+        val fuel = num("fuel_left_l")
+        if (tank != null) {
+            val t = clamp(tank, 0.5, 200.0)
+            tankL = t
+            fuelLeftL = clamp(fuel ?: t, 0.0, t)
+        }
+        lphMin = clamp(num("lph_min") ?: LPH_MIN_DEFAULT, 0.05, 2.0)
+        lphMax = clamp(num("lph_max") ?: LPH_MAX_DEFAULT, 0.05, 2.0)
+        factor = clamp(num("factor") ?: 1.0, 0.5, 2.0)
+        usedSinceRefill = maxOf(0.0, num("used_since_refill") ?: 0.0)
+    }
+
+    fun save() {
+        val st = store ?: return
+        try {
+            val data = LinkedHashMap(readAll())
+            data[deviceKey] = JsonObject(linkedMapOf(
+                "total_run_s" to JsonPrimitive(totalRunS),
+                "tank_l" to (tankL?.let(::JsonPrimitive) ?: JsonNull),
+                "fuel_left_l" to (fuelLeftL?.let(::JsonPrimitive) ?: JsonNull),
+                "lph_min" to JsonPrimitive(lphMin),
+                "lph_max" to JsonPrimitive(lphMax),
+                "factor" to JsonPrimitive(factor),
+                "used_since_refill" to JsonPrimitive(usedSinceRefill),
+            ))
+            st.write(JsonObject(data))
+        } catch (e: IOException) {
+            // like Python's OSError: usage tracking must never break the app
+        }
+    }
+
+    // updates -------------------------------------------------------------
+    private fun rateFor(level: Int): Double = (lphMin + (lphMax - lphMin) * (level - 1) / 9) * factor
+
+    /** [now] is a monotonic or wall clock reading in seconds (only differences matter). */
+    fun update(s: HeaterState, now: Double) {
+        var dt = lastNow?.let { now - it } ?: 0.0
+        if (dt < 0 || dt > MAX_GAP_S) dt = 0.0
+        lastNow = now
+
+        if (tankL == null) {
+            val idx = s.settings["tank_volume"]
+            val t = if (idx != null && idx in 1..10) 5.0 * idx else 5.0
+            tankL = t
+            fuelLeftL = t
+        }
+
+        val raw = (s.gear?.takeIf { it != 0 } ?: s.setLevel?.takeIf { it != 0 } ?: 5)
+        val level = clamp(raw.toDouble(), 1.0, 10.0).toInt()
+        val rate = rateFor(level)
+        rateLph = rate
+
+        if (s.phase == "running" && dt > 0) {
+            totalRunS += dt
+            sessionRunS += dt
+            val burned = rate * dt / 3600.0
+            fuelLeftL = maxOf(0.0, fuelLeftL!! - burned)
+            usedSinceRefill += burned
+        }
+
+        if (lastSave == null || now - lastSave!! >= SAVE_EVERY_S) {
+            lastSave = now
+            save()
+        }
+    }
+
+    // user actions --------------------------------------------------------
+    private fun ensureTank() {
+        if (tankL == null) {
+            tankL = 5.0
+            fuelLeftL = 5.0
+        }
+    }
+
+    fun refill(litresAdded: Double? = null) {
+        ensureTank()
+        // Calibrate only from a real amount after a meaningful burn, and only move halfway
+        // towards the measured value: refill amounts are rough, and a typo ("0") must not
+        // double the estimate and make the tank run dry unannounced.
+        if (litresAdded != null && litresAdded > 0 && usedSinceRefill >= MIN_CALIBRATION_L) {
+            val added = minOf(litresAdded, tankL!!) // can't add more than the tank holds
+            val target = factor * added / usedSinceRefill
+            var blended = factor + 0.5 * (target - factor)
+            // one refill (maybe mistyped) can move the estimate by at most 25 %
+            blended = clamp(blended, factor * 0.8, factor * 1.25)
+            factor = clamp(blended, 0.5, 2.0)
+        }
+        fuelLeftL = tankL
+        usedSinceRefill = 0.0
+        save()
+    }
+
+    fun setTank(l: Double) {
+        ensureTank()
+        tankL = clamp(l, 0.5, 200.0)
+        fuelLeftL = minOf(fuelLeftL!!, tankL!!)
+        save()
+    }
+
+    fun setFuelLeft(l: Double) {
+        ensureTank()
+        fuelLeftL = clamp(l, 0.0, tankL!!)
+        save()
+    }
+
+    fun setRates(min: Double, max: Double) {
+        var lo = clamp(min, 0.05, 2.0)
+        var hi = clamp(max, 0.05, 2.0)
+        if (lo > hi) { val t = lo; lo = hi; hi = t }
+        lphMin = lo
+        lphMax = hi
+        save()
+    }
+
+    fun resetTotal() {
+        totalRunS = 0.0
+        save()
+    }
+
+    fun snapshot(): UsageSnapshot {
+        val tank = tankL ?: 5.0
+        val fuel = fuelLeftL ?: tank
+        val pct = if (tank > 0) pyRound(clamp(fuel / tank * 100.0, 0.0, 100.0), 1) else 0.0
+        val rate = rateLph
+        return UsageSnapshot(
+            sessionRunS = sessionRunS,
+            totalRunS = totalRunS,
+            tankL = tank,
+            fuelLeftL = fuel,
+            fuelPct = pct,
+            rateLph = rate?.let { pyRound(it, 3) },
+            hoursLeft = if (rate != null && rate != 0.0) pyRound(fuel / rate, 2) else null,
+            lphMin = lphMin,
+            lphMax = lphMax,
+            factor = factor,
+            low = pct <= lowPct,
+        )
+    }
+}

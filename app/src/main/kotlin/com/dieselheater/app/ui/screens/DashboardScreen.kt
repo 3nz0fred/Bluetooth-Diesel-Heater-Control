@@ -1,0 +1,226 @@
+package com.dieselheater.app.ui.screens
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dieselheater.app.ui.DialMath
+import com.dieselheater.app.ui.HeaterViewModel
+import com.dieselheater.app.ui.Haptics
+import com.dieselheater.app.ui.components.Dial
+import com.dieselheater.app.ui.components.EStopButton
+import com.dieselheater.app.ui.components.FaultBanner
+import com.dieselheater.app.ui.components.PhaseTracker
+import com.dieselheater.app.ui.components.ProgramCard
+import com.dieselheater.app.ui.disconnectWarning
+import com.dieselheater.app.ui.isOn
+import com.dieselheater.app.ui.live
+import com.dieselheater.app.ui.stale
+import com.dieselheater.app.ui.theme.LocalHeaterTokens
+import com.dieselheater.core.controller.Snapshot
+
+/**
+ * The Heater tab while a heater is showing. Phone: one column. Medium and expanded widths ([twoPane]): the dial,
+ * its status line and the phase tracker on the left; actions, the programme card, mode, readings and fuel on the right.
+ * What is not live (no recent reading, or the link is down) is dimmed and its controls are off; a pending change is
+ * shown as pending, never as done.
+ */
+@Composable
+fun DashboardScreen(vm: HeaterViewModel, twoPane: Boolean) {
+    val snap by vm.snapshot.collectAsState()
+    val state = snap.state ?: return
+    var confirmDisconnect by rememberSaveable { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+
+    val header: @Composable () -> Unit = {
+        DashboardHeader(
+            snap,
+            onDisconnect = {
+                val warn = disconnectWarning(snap)
+                if (warn != null) confirmDisconnect = warn else vm.disconnect()
+            },
+            onEStop = {
+                Haptics.strongBuzz(ctx)
+                vm.emergencyStop()
+            },
+        )
+    }
+    val banners: @Composable () -> Unit = {
+        Banners(snap, vm)
+        if (!state.errorText.isNullOrEmpty()) {
+            FaultBanner(state.errorCode, state.errorText!!, Modifier.padding(horizontal = 14.dp))
+        }
+    }
+
+    Column(Modifier.fillMaxSize().testTag(if (twoPane) "dashboard_two_pane" else "dashboard_one_pane")) {
+        header()
+        if (twoPane) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { banners() }
+            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                ) { DialSection(vm, snap) }
+                Column(
+                    Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) { ControlsSection(vm, snap) }
+            }
+        } else {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                banners()
+                DialSection(vm, snap)
+                ControlsSection(vm, snap)
+                Box(Modifier.padding(bottom = 8.dp))
+            }
+        }
+    }
+
+    confirmDisconnect?.let { question ->
+        AlertDialog(
+            onDismissRequest = { confirmDisconnect = null },
+            title = { Text("Disconnect?") },
+            text = { Text(question) },
+            confirmButton = { TextButton(onClick = { confirmDisconnect = null; vm.disconnect() }) { Text("Disconnect") } },
+            dismissButton = { TextButton(onClick = { confirmDisconnect = null }) { Text("Stay connected") } },
+        )
+    }
+}
+
+/** Name and link state on the left; Disconnect and E-STOP (always visible while connected) on the right. */
+@Composable
+private fun DashboardHeader(snap: Snapshot, onDisconnect: () -> Unit, onEStop: () -> Unit) {
+    val t = LocalHeaterTokens.current
+    val name = snap.device?.name ?: "Heater"
+    val link = when {
+        snap.link == "reconnecting" -> "Out of range · reconnecting"
+        snap.stale -> "No reply for ${Math.round(snap.statusAge ?: 0.0)} s"
+        else -> if (snap.demo) "Demo heater · connected" else "Connected · " + (snap.familyLabel ?: "Unknown protocol")
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                name,
+                style = if (t.isNeon) TextStyle(
+                    color = t.accentText, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.6.sp,
+                    shadow = androidx.compose.ui.graphics.Shadow(t.neonAccent, androidx.compose.ui.geometry.Offset.Zero, 16f),
+                ) else TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                maxLines = 1,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                val dot = if (snap.live) t.ok else t.dangerText
+                Canvas(Modifier.size(7.dp)) {
+                    drawCircle(dot.copy(alpha = 0.3f), radius = size.minDimension)
+                    drawCircle(dot)
+                }
+                Text(link, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp), maxLines = 1)
+            }
+        }
+        LinkText("Disconnect", onDisconnect)
+        EStopButton(onEStop)
+    }
+}
+
+/** Stale / out-of-range note, the controller's notice, and a connection hint. */
+@Composable
+private fun Banners(snap: Snapshot, vm: HeaterViewModel) {
+    val t = LocalHeaterTokens.current
+    val msgStyle = TextStyle(color = t.text, fontFamily = t.fonts.body, fontSize = 13.sp)
+    Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            snap.link == "reconnecting" -> StatusNote(
+                "Connection lost. Showing the last readings while reconnecting." + (snap.error?.let { "\n$it" } ?: ""), msgStyle, danger = true,
+            )
+            snap.stale -> StatusNote(
+                "No reply from the heater for ${Math.round(snap.statusAge ?: 0.0)} s. These readings may be out of date.", msgStyle, danger = true,
+            )
+        }
+        snap.notice?.let { n ->
+            StatusNote(n, msgStyle, danger = false, action = "Dismiss", onAction = vm::clearNotice)
+        }
+    }
+}
+
+/** Dial, the line saying what the heater is doing, and the phase tracker. */
+@Composable
+private fun DialSection(vm: HeaterViewModel, snap: Snapshot) {
+    val t = LocalHeaterTokens.current
+    val s = snap.state ?: return
+    val unit = s.tempUnit ?: "C"
+    val live = snap.live
+    val mode = (vm.pendingFor("mode")?.value as? String) ?: s.mode
+    val target = vm.targetDraft ?: (vm.pendingFor("temp")?.value as? Double) ?: s.setTemp
+    val level = (vm.pendingFor("level")?.value as? Int) ?: s.setLevel
+    val tr = snap.caps?.tempRange ?: (8 to 36)
+    val lr = snap.caps?.levelRange ?: (1 to 10)
+    Dial(
+        room = s.cabinTemp, target = target, range = tr.first..tr.second, mode = mode,
+        levelRange = lr.first..lr.second, level = level, phase = s.phase,
+        onTargetDrag = if (live) vm::draftTarget else null,
+        onTargetCommit = vm::sendTarget,
+        onTargetCancel = vm::discardDraft,
+        pending = vm.targetDraft != null || vm.pendingFor("temp") != null || vm.pendingFor("level") != null,
+        unit = unit,
+        modifier = Modifier.padding(horizontal = 24.dp).alpha(if (live) 1f else 0.55f),
+    )
+    val status = statusText(snap)
+    if (status.isNotEmpty()) Text(
+        status,
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+    )
+    PhaseTracker(s.phase, Modifier.alpha(if (live) 1f else 0.55f))
+}
+
+/** app.js `statusText`. */
+internal fun statusText(snap: Snapshot): String {
+    val s = snap.state ?: return ""
+    if (snap.link == "reconnecting") return "Connection lost. Showing the last readings while reconnecting."
+    val unit = s.tempUnit ?: "C"
+    return when (s.phase) {
+        "self_test" -> "Running its self-test"
+        "ignition" -> "Igniting. The glow plug is heating up."
+        "running" ->
+            if (s.mode == "temperature" && s.setTemp != null) "Heating to ${DialMath.formatTarget(s.setTemp!!, unit)}°"
+            else if (s.setLevel != null && s.setLevel != 0) "Heating at level ${s.setLevel}" else "Heating"
+        "cooldown" -> "Cooling down. The fan runs until the heat exchanger is cool."
+        "shutting_down" -> "Shutting down"
+        "ventilation" -> "Fan only, no fuel burning"
+        "off", "standby" -> ""          // the phase tracker already says "Standby"
+        else -> if (s.powerOn == true) "Running" else ""
+    }
+}
+
