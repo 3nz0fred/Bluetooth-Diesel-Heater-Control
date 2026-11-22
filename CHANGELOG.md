@@ -2,6 +2,14 @@
 
 All notable changes to Sunster Heater for Android. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.2] - 2026-11-22
+
+### Fixed
+- The room-temperature dial is centred on wider phones such as the Pixel 9 Pro XL (it used to sit to the left).
+
+### Known issues
+- On some heaters the supply voltage and heat-exchanger temperature read 0, which can set off a low-voltage alert. Being investigated for the next release.
+
 ## [1.0.1] - 2026-11-22
 
 ### Fixed

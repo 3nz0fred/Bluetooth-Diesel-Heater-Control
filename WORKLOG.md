@@ -46,3 +46,6 @@ is in [docs/plans/ledger.md](docs/plans/ledger.md); the design and plan are in [
 
 ## 2026-11-22 — v1.0.1 polish
 - Fixed the five leftovers from the final re-review (N1-N5): the PIN-refusing CBFF watchdog cycle (any frame counts as progress), the notification countdown before the programme timer starts ("Starting…"), the double alert on resume, the owed-programme wording, and the demo ignoring Bluetooth off. Test-first; version 1.0.1 (code 2).
+
+## 2026-11-22 — v1.0.2
+- First reports from a real phone: the dial sat left of centre on the Pixel 9 Pro XL (fixed: centred in both layouts, with a test that measured it 40 dp off before the fix); voltage and heat-exchanger temperature read 0 on a real heater (waiting for the app log to find the cause; planned for the next release).
