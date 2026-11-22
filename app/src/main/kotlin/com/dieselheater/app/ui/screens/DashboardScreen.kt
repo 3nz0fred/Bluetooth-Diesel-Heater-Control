@@ -186,16 +186,18 @@ private fun DialSection(vm: HeaterViewModel, snap: Snapshot) {
     val level = (vm.pendingFor("level")?.value as? Int) ?: s.setLevel
     val tr = snap.caps?.tempRange ?: (8 to 36)
     val lr = snap.caps?.levelRange ?: (1 to 10)
-    Dial(
-        room = s.cabinTemp, target = target, range = tr.first..tr.second, mode = mode,
-        levelRange = lr.first..lr.second, level = level, phase = s.phase,
-        onTargetDrag = if (live) vm::draftTarget else null,
-        onTargetCommit = vm::sendTarget,
-        onTargetCancel = vm::discardDraft,
-        pending = vm.targetDraft != null || vm.pendingFor("temp") != null || vm.pendingFor("level") != null,
-        unit = unit,
-        modifier = Modifier.padding(horizontal = 24.dp).alpha(if (live) 1f else 0.55f),
-    )
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Dial(
+            room = s.cabinTemp, target = target, range = tr.first..tr.second, mode = mode,
+            levelRange = lr.first..lr.second, level = level, phase = s.phase,
+            onTargetDrag = if (live) vm::draftTarget else null,
+            onTargetCommit = vm::sendTarget,
+            onTargetCancel = vm::discardDraft,
+            pending = vm.targetDraft != null || vm.pendingFor("temp") != null || vm.pendingFor("level") != null,
+            unit = unit,
+            modifier = Modifier.padding(horizontal = 24.dp).alpha(if (live) 1f else 0.55f),
+        )
+    }
     val status = statusText(snap)
     if (status.isNotEmpty()) Text(
         status,

@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -139,7 +140,8 @@ fun Dial(
             .widthIn(max = 320.dp)
             .fillMaxWidth()
             .aspectRatio(1f)
-            .semantics { contentDescription = desc },
+            .semantics { contentDescription = desc }
+            .testTag("dial"),
         contentAlignment = Alignment.Center,
     ) {
         val sc = maxWidth.value / 236f           // everything in the mockup is sized for a 236 px dial

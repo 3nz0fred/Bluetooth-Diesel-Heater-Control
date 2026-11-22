@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.up
@@ -148,6 +150,15 @@ class DashboardTest {
         runBlocking { vm.saveConfigNow(mapOf("theme" to JsonPrimitive("dark"))) }
         Thread.sleep(1_000)
         assertEquals(frames, commandFrames())
+    }
+
+    @Test
+    fun dial_is_centred_on_wide_screens() {
+        val dial = rule.onNodeWithTag("dial").getBoundsInRoot()
+        val root = rule.onRoot().getBoundsInRoot()
+        val dialCentre = (dial.left.value + dial.right.value) / 2f
+        val rootCentre = (root.left.value + root.right.value) / 2f
+        assertEquals(rootCentre, dialCentre, 1f)
     }
 
     @Test
