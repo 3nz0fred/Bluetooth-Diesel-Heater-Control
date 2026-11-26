@@ -49,3 +49,6 @@ is in [docs/plans/ledger.md](docs/plans/ledger.md); the design and plan are in [
 
 ## 2026-11-22 — v1.0.2
 - First reports from a real phone: the dial sat left of centre on the Pixel 9 Pro XL (fixed: centred in both layouts, with a test that measured it 40 dp off before the fix); voltage and heat-exchanger temperature read 0 on a real heater (waiting for the app log to find the cause; planned for the next release).
+
+## 2026-11-26 — v1.0.3
+- Added the "Stay connected in the background" switch with the user's two choices for a running programme (finish first / disconnect at once). One review and two fix rounds: an undelivered ending is kept and finished on return, app-opened system screens don't count as leaving, an emergency stop is never abandoned; checked on the release build. Zero voltage/exchanger readings still waiting for the phone log.

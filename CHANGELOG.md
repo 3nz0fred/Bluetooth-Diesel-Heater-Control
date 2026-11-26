@@ -2,6 +2,15 @@
 
 All notable changes to Sunster Heater for Android. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.3] - 2026-11-26
+
+### Added
+- Settings → **Stay connected in the background** (on by default). Turn it off to disconnect from the heater and drop the background notification when you leave the app (locking the phone counts as leaving). Coming back reconnects to your heater.
+- With it off, choose what happens to a running turbo, burn-off or shutdown when you leave: **Finish it first** (default — the app sends the ending, then disconnects) or **Disconnect at once** (the heater keeps its current level until you open the app again, then the app finishes the programme). An emergency stop that is still being sent always finishes first.
+
+### Known issues
+- On some heaters the supply voltage and heat-exchanger temperature read 0, which can set off a low-voltage alert. Still being investigated.
+
 ## [1.0.2] - 2026-11-22
 
 ### Fixed
