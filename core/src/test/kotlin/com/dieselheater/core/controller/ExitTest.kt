@@ -320,4 +320,71 @@ class ExitTest {
         assertFalse(c.snap().exitPending)
         assertNull(store.saved)
     }
+
+    @Test
+    fun `leave_now_sends_the_ending_once_and_keeps_it_saved_when_it_was_not_confirmed`() = ctest { r ->
+        val store = MemoryProgramStore()
+        val (c, t) = connectedWithStore(r, store)
+        assertTrue(c.turbo(15.0).ok)
+        t.sample = AA55_L10                                                 // the heater does not take the restore
+        delay(2_000)
+        val mark = t.writes.size
+        val before = testScheduler.currentTime
+        assertTrue(c.disconnectKeepingEnding().ok)
+        assertTrue(testScheduler.currentTime - before < 8_000, "does not wait for the confirmation")
+        assertEquals("idle", c.snap().link)
+        assertFalse(c.snap().exitPending)
+        assertEquals(1, t.count(build(4, 8), from = mark))                  // sent once, not retried
+        assertNotNull(store.saved, "the unconfirmed ending stays saved")
+        // back in the app: the saved programme resumes and the ending goes out on reconnect
+        val b = r.fake()
+        b.sample = AA55_L10
+        val cb = r.controller({ b }, cfg, programStore = store)
+        assertTrue(cb.resumeSaved())
+        assertTrue(waitFor(15.0) { b.wrote(build(4, 8)) }, "the ending is sent after returning")
+        b.sample = AA55_SAMPLE
+        assertTrue(waitFor(10.0) { store.saved == null })
+    }
+
+    @Test
+    fun `disconnect_keeping_ending_never_abandons_a_sending_emergency`() = ctest { r ->
+        val store = MemoryProgramStore()
+        val (c, _) = connectedWithStore(r, store)
+        assertTrue(c.emergencyStop().ok)
+        assertEquals("sending", c.snap().program?.emergency)
+        assertFalse(c.disconnectKeepingEnding().ok)
+        assertEquals("connected", c.snap().link)
+        assertEquals("sending", c.snap().program?.emergency)
+        assertTrue(waitFor(30.0) { c.snap().program?.emergency != "sending" })
+        assertTrue(c.disconnectKeepingEnding().ok)                          // once settled it may leave
+        assertEquals("idle", c.snap().link)
+    }
+
+    @Test
+    fun `leave_now_out_of_range_keeps_the_programme_saved`() = ctest { r ->
+        val store = MemoryProgramStore()
+        val (c, t) = connectedWithStore(r, store)
+        assertTrue(c.turbo(15.0).ok)
+        t.failConnect = outOfRange
+        t.onDisconnect!!()
+        assertTrue(waitFor { c.snap().link == "reconnecting" })
+        assertTrue(c.disconnectKeepingEnding().ok)
+        assertEquals("idle", c.snap().link)
+        assertEquals("turbo", store.saved?.engine?.active?.kind)
+        val connects = t.connects
+        t.failConnect = null
+        delay(60_000)
+        assertEquals(connects, t.connects, "nobody reconnects until the app is opened again")
+    }
+
+    @Test
+    fun `leave_now_with_the_ending_confirmed_clears_the_saved_programme`() = ctest { r ->
+        val store = MemoryProgramStore()
+        val (c, _) = connectedWithStore(r, store)
+        assertTrue(c.turbo(15.0).ok)
+        delay(2_000)
+        assertTrue(c.disconnectKeepingEnding().ok)
+        assertEquals("idle", c.snap().link)
+        assertNull(store.saved)
+    }
 }

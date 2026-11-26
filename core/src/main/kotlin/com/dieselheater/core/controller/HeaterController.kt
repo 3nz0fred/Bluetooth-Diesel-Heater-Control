@@ -610,6 +610,28 @@ class HeaterController(
         Unit
     }
 
+    /**
+     * Leave now without waiting for the heater (the app left the screen, "Disconnect at once"): the ending is sent once if
+     * the link is up (no wait for the heater to confirm, no retries), then the link is closed. An ending that was not
+     * confirmed delivered, or an unfinished programme (out of range), stays saved: [resumeSaved] carries on when the app is
+     * opened again. With nothing owed it is a plain disconnect that clears the saved programme.
+     */
+    suspend fun disconnectKeepingEnding(): CmdResult = onLoop {
+        if (programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)   // an emergency stop in flight is never abandoned
+        requests += 1                               // connects queued before this are void
+        wanted = null
+        val job = scope.async {
+            if (link == "connected") finishPrograms()
+            exitPending = false
+            if (owesEnding()) leaveKeepingSaved() else {
+                doDisconnect()
+                clearSaved()
+            }
+        }
+        val failure = awaitDetached(job, 10.0, "Disconnecting")
+        if (failure == null) CmdResult(true) else CmdResult(false, desc(failure))
+    }
+
     suspend fun clearNotice() = onLoop {
         notice = null
         publish()

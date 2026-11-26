@@ -10,8 +10,9 @@ private val HEX_RE = Regex("^#[0-9a-fA-F]{6}$")
 private val THEMES = setOf("system", "light", "dark", "colourful", "neon")
 private val BOOLS = setOf(
     "auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
-    "calm_visuals", "battery_prompt_shown",
+    "calm_visuals", "battery_prompt_shown", "background_connection",
 )
+private val LEAVE_MODES = setOf("finish", "disconnect")
 private val INT_RANGES = mapOf(
     "burn_off_minutes" to (1 to 30), "turbo_minutes" to (0 to 240), "low_fuel_pct" to (5 to 50),
 )
@@ -68,6 +69,8 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             "neon_accent" to JsonPrimitive("#00f0ff"),
             "calm_visuals" to JsonPrimitive(false),
             "battery_prompt_shown" to JsonPrimitive(false),
+            "background_connection" to JsonPrimitive(true),   // false: leaving the app ends the Bluetooth connection
+            "background_leave_mode" to JsonPrimitive("finish"), // with it off and a programme running: "finish" | "disconnect"
         )
 
         private val pretty = Json { prettyPrint = true; prettyPrintIndent = "  " }
@@ -79,6 +82,8 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             when {
                 key == "theme" ->
                     return if (p != null && p.isString && p.content in THEMES) value else current
+                key == "background_leave_mode" ->
+                    return if (p != null && p.isString && p.content in LEAVE_MODES) value else current
                 key == "neon_glow" || key == "neon_accent" ->
                     return if (p != null && p.isString && HEX_RE.matches(p.content)) value else current
                 key == "pin" || key == "neo_password" -> {
@@ -150,6 +155,8 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     val neonAccent get() = str("neon_accent")
     val calmVisuals get() = flag("calm_visuals")
     val batteryPromptShown get() = flag("battery_prompt_shown")
+    val backgroundConnection get() = flag("background_connection")
+    val backgroundLeaveMode get() = str("background_leave_mode")
 
     /** Coerced value of a known key (null for an unknown key). */
     operator fun get(key: String): JsonElement? = if (key in DEFAULTS) effective(key) else null

@@ -143,6 +143,7 @@ fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TapButton("Export", Modifier.weight(1f).testTag("log_export"), kind = ActionKind.Turbo) {
+                com.dieselheater.app.service.HeaterService.expectSystemFlow()
                 export.launch(logFileName(Instant.now(), ZoneId.systemDefault()))
             }
             TapButton("Share", Modifier.weight(1f).testTag("log_share"), kind = ActionKind.Turbo) {
@@ -187,11 +188,14 @@ private suspend fun share(vm: HeaterViewModel, ctx: android.content.Context) {
         .setType("text/plain")
         .putExtra(Intent.EXTRA_SUBJECT, "Heater log")
         .putExtra(Intent.EXTRA_TEXT, text)
+    com.dieselheater.app.service.HeaterService.expectSystemFlow()
     try {
         ctx.startActivity(Intent.createChooser(send, "Share the log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: ActivityNotFoundException) {
+        com.dieselheater.app.service.HeaterService.cancelSystemFlow()
         vm.message("No app is available to share the log with. Use Export instead.", error = true)
     } catch (e: SecurityException) {
+        com.dieselheater.app.service.HeaterService.cancelSystemFlow()
         vm.message("Couldn't share the log: ${e.message ?: "not allowed"}", error = true)
     }
 }

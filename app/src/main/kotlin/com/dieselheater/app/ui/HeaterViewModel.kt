@@ -16,6 +16,7 @@ import com.dieselheater.app.HeaterApp
 import com.dieselheater.app.ui.components.ColourMath
 import com.dieselheater.app.service.BatteryExemption
 import com.dieselheater.app.service.HeaterService
+import com.dieselheater.app.service.shouldReturnConnect
 import com.dieselheater.core.controller.CmdResult
 import com.dieselheater.core.controller.ConfigResult
 import com.dieselheater.core.controller.HeaterController
@@ -187,6 +188,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
                 if (key != null) lastDevice = key
                 settlePending(s)
                 considerBatteryPrompt(s)
+                if (visible) returnedToApp()
             }
         }
     }
@@ -283,6 +285,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun connectNow(address: String, name: String?) {
+        HeaterService.clearLeftInBackground()        // a deliberate connect replaces any return reconnect
         if (!startService()) return
         controller().clearError()
         val r = call { it.connect(address, name) }
@@ -315,6 +318,45 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var returning = false
+
+    /**
+     * The app is on screen again. When "Stay connected in the background" is off and leaving ended the connection, pick up a
+     * programme kept saved ([HeaterController.resumeSaved]) or connect to the last heater again, whatever "Reconnect on
+     * launch" says ([shouldAutoConnect] without the setting: a last heater, permissions, Bluetooth on). The demo heater is not reconnected. If the leave is still finishing (an ending is owed),
+     * this waits: it runs again when the controller has gone idle.
+     */
+    fun returnedToApp(bluetoothOn: () -> Boolean = ::bluetoothIsOn) {
+        if (returning || !HeaterService.leftInBackground.value) return
+        returning = true
+        viewModelScope.launch {
+            try {
+                val svc = service.filterNotNull().first()
+                if (!shouldReturnConnect(HeaterService.leftInBackground.value, svc.snapshot.value)) return@launch
+                val cfg = try {
+                    svc.config()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return@launch
+                }
+                // a programme kept saved by "Disconnect at once" carries on first: its ending goes out on reconnect
+                if (svc.snapshot.value.link != "idle") return@launch
+                if (svc.controller.resumeSaved()) {
+                    HeaterService.clearLeftInBackground()
+                    return@launch
+                }
+                if (!shouldAutoConnect(cfg, svc.snapshot.value, hasBluetoothPermissions(), bluetoothOn(), requireSetting = false)) return@launch
+                if (svc.snapshot.value.link != "idle") return@launch          // something connected meanwhile: no double connect
+                val address = cfg.string("last_device")
+                HeaterService.clearLeftInBackground()     // only now: a return that dropped out earlier retries on the next snapshot
+                connectNow(address, cfg.string("last_device_name").ifEmpty { address })
+            } finally {
+                returning = false
+            }
+        }
+    }
+
     private fun hasBluetoothPermissions(): Boolean =
         listOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_CONNECT)
             .all { app.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
@@ -327,6 +369,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun startDemoNow() {
+        HeaterService.clearLeftInBackground()
         if (!startService()) return
         controller().clearError()
         val r = call { it.startDemo() }
@@ -338,6 +381,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun disconnectNow() {
+        HeaterService.clearLeftInBackground()
         val r = call { it.disconnect() }
         if (!r.ok) message("Couldn't disconnect: ${r.error ?: "no response"}", error = true)
     }

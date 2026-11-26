@@ -143,6 +143,7 @@ fun ConnectScreen(vm: HeaterViewModel) {
             // then notifications (optional: the in-app alerts work without them)
             if (!notificationsAsked && !hasNotificationPermission(ctx)) {
                 notificationsAsked = true
+                com.dieselheater.app.service.HeaterService.expectSystemFlow()
                 notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -154,6 +155,7 @@ fun ConnectScreen(vm: HeaterViewModel) {
         if (hasBluetoothPermissions(ctx)) action()
         else {
             afterPermission = action
+            com.dieselheater.app.service.HeaterService.expectSystemFlow()
             btLauncher.launch(BtPermissions)
         }
     }
@@ -205,7 +207,7 @@ fun ConnectScreen(vm: HeaterViewModel) {
                 Notice(
                     "Bluetooth is turned off. Turn it on to find your heater (the demo heater works without it).",
                     action = "Turn on Bluetooth",
-                    onAction = { enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
+                    onAction = { com.dieselheater.app.service.HeaterService.expectSystemFlow(); enableBluetooth.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) },
                 )
             }
 

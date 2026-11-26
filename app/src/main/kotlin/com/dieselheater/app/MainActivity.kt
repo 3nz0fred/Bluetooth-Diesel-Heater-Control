@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
         } else {
             demoWaitingForPermission = true
             // Bluetooth first (the service needs it), notifications (optional) in the same prompt sequence
+            com.dieselheater.app.service.HeaterService.expectSystemFlow()
             permissions.launch(if (Build.VERSION.SDK_INT >= 33) bluetoothPermissions() + Manifest.permission.POST_NOTIFICATIONS else bluetoothPermissions())
         }
     }
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         vm.visible = true
+        vm.returnedToApp()
     }
 
     override fun onStop() {

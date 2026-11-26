@@ -12,6 +12,9 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Binder
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ProcessLifecycleOwner
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -46,6 +49,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -97,6 +103,24 @@ class HeaterService : Service() {
     @Volatile private var resumed = false
     @Volatile private var foreground = false
     @Volatile private var armed = false                      // the controller has been busy since this start
+    @Volatile private var appVisible = true                  // the app (any activity) is on screen
+    @Volatile private var leaveWaiting = false               // left the app while an emergency stop was still being sent
+    private var graceJob: Job? = null
+    private val leaveBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val processObserver = LifecycleEventObserver { _, event ->
+        when (event) {
+            Lifecycle.Event.ON_START -> {
+                appVisible = true
+                leaveWaiting = false
+                systemFlowAt = null
+            }
+            Lifecycle.Event.ON_STOP -> {
+                appVisible = false
+                work.launch { applyLeaveSetting() }
+            }
+            else -> Unit
+        }
+    }
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -142,6 +166,8 @@ class HeaterService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(bluetoothReceiver, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(bluetoothReceiver, filter)
 
+        main.post { if (!destroyed) ProcessLifecycleOwner.get().lifecycle.addObserver(processObserver) }
+
         // A programme saved by a dead process is picked up first. Started undispatched so its call is queued on
         // the controller before any command the activity sends after binding.
         resumeJob = work.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -173,10 +199,13 @@ class HeaterService : Service() {
                 }
                 reconcile()
                 if (intent == null) {
-                    // Android restarted us: if there was nothing to resume there is nothing to do
+                    // Android restarted us: if there was nothing to resume there is nothing to do. With no app on screen
+                    // (no activity has been started in this process), the leave rule applies at once.
+                    if (!ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) appVisible = false
                     work.launch {
                         resumeJob?.join()
                         if (!resumed) stopWhenIdle()
+                        applyLeaveSetting()
                     }
                 }
             }
@@ -186,7 +215,7 @@ class HeaterService : Service() {
             }
             ACTION_EMERGENCY_STOP -> perform("Emergency stop") { controller.emergencyStop() }
             ACTION_DISCONNECT -> perform("Disconnect") { controller.disconnect() }
-            ACTION_ABANDON -> perform("Abandon") { controller.abandonExit(); CmdResult(true) }
+            ACTION_ABANDON -> perform("Abandon") { _leftInBackground.value = false; controller.abandonExit(); CmdResult(true) }
         }
         if (!foreground) stopWhenIdle()                  // a stray button press on a service that isn't running
         return if (foreground) START_STICKY else START_NOT_STICKY
@@ -202,6 +231,56 @@ class HeaterService : Service() {
             }
             if (!r.ok) Notifications.postAlert(this@HeaterService, "$label didn't go through", r.error ?: "Try again from the app.")
         }
+    }
+
+    /**
+     * The app left the screen (or an emergency stop that held that up has settled): with "Stay connected in the
+     * background" off, end the connection as [backgroundAction] says. Never abandons an emergency stop in flight.
+     */
+    private suspend fun applyLeaveSetting(retry: Boolean = true) {
+        if (!leaveBusy.compareAndSet(false, true)) return
+        try {
+            if (appVisible) return
+            val flowAt = systemFlowAt
+            val now = SystemClock.elapsedRealtime()
+            if (leaveIgnored(flowAt, now)) {                // a system screen the app opened, not leaving: look again when the grace is over
+                val wait = SYSTEM_FLOW_GRACE_MS - (now - flowAt!!) + 500
+                graceJob?.cancel()
+                graceJob = work.launch { delay(wait); applyLeaveSetting() }   // ON_START in between makes this a no-op
+                return
+            }
+            val cfg = try { config() } catch (e: Exception) {
+                leaveWaiting = false
+                if (retry) work.launch { delay(2_000); applyLeaveSetting(retry = false) }
+                return
+            }
+            val stay = (cfg["background_connection"] as? JsonPrimitive)?.booleanOrNull ?: true
+            val mode = (cfg["background_leave_mode"] as? JsonPrimitive)?.contentOrNull ?: LEAVE_FINISH
+            val s = controller.snapshot.value
+            when (backgroundAction(stay, mode, s)) {
+                BackgroundAction.KEEP -> leaveWaiting = false
+                BackgroundAction.WAIT_EMERGENCY -> leaveWaiting = true
+                BackgroundAction.EXIT_FINISH -> {
+                    leaveWaiting = false
+                    markLeft(s)
+                    if (controller.exit() == ExitOutcome.DONE) stopWhenIdle()
+                }
+                BackgroundAction.DISCONNECT_NOW -> {
+                    leaveWaiting = false
+                    markLeft(s)
+                    // the ending is sent once if the link is up; an unconfirmed one stays saved for when the app is opened
+                    if (!controller.disconnectKeepingEnding().ok) leaveWaiting = true   // an emergency stop slipped in: decide again when it settles
+                    stopWhenIdle()
+                }
+            }
+        } finally {
+            leaveBusy.set(false)
+        }
+    }
+
+    /** Remember that leaving ended a real heater's connection, so coming back reconnects (the demo heater is not reconnected). */
+    private fun markLeft(s: Snapshot) {
+        if (!s.demo) _leftInBackground.value = true
     }
 
     /** Swiping the app away: finish programmes safely and leave. An ending still owed keeps the service alive. */
@@ -221,6 +300,7 @@ class HeaterService : Service() {
         }
         destroyed = true
         main.removeCallbacksAndMessages(null)
+        main.post { ProcessLifecycleOwner.get().lifecycle.removeObserver(processObserver) }
         work.cancel()
         wake.set(false)
         // let a last alert (e.g. a failed ending, raised just before the service stopped) reach the notification
@@ -302,6 +382,7 @@ class HeaterService : Service() {
     // ------------------------------------------------------------------ following the controller
     private fun onSnapshot(s: Snapshot) {
         if (s.link != "idle" || s.exitPending) armed = true
+        if (leaveWaiting && s.program?.emergency != "sending") work.launch { applyLeaveSetting() }   // the emergency stop has settled
         main.post { reconcile() }
     }
 
@@ -367,6 +448,24 @@ class HeaterService : Service() {
         private const val ALERT_DRAIN_MS = 3_000L
 
         private val _startNotice = MutableStateFlow<String?>(null)
+        private val _leftInBackground = MutableStateFlow(false)
+        @Volatile private var systemFlowAt: Long? = null
+
+        /** Call right before the app starts a system screen (file picker, share sheet, settings): the next stop within 60 s is not "leaving". */
+        fun cancelSystemFlow() {
+            systemFlowAt = null
+        }
+
+        fun expectSystemFlow() {
+            systemFlowAt = SystemClock.elapsedRealtime()
+        }
+
+        /** True after leaving the app ended a real heater's connection (switch off); the app reconnects when it is back. */
+        val leftInBackground: StateFlow<Boolean> = _leftInBackground.asStateFlow()
+
+        fun clearLeftInBackground() {
+            _leftInBackground.value = false
+        }
 
         /** Why the last [start] could not run in the background (null if it could); the UI shows it. */
         val startNotice: StateFlow<String?> = _startNotice.asStateFlow()

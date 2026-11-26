@@ -398,12 +398,36 @@ private fun ColourSwatch(name: String, colour: Color, on: Boolean, tag: String, 
 
 // ------------------------------------------------------------------------------------------------ connection and programmes
 
+const val LEAVE_DISCONNECT_WARNING = "The heater keeps running at its current level — for example full power during turbo — until you open the app again; then the app finishes the programme."
+
 @Composable
 private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>) {
     val poll = cfg.double("poll_interval_s", 1.0)
     SettingsPanel("This app") {
         SettingRow("Reconnect on launch", help = "Connects to the last heater when the app opens.") {
             SettingSwitch(cfg.bool("auto_connect"), { vm.saveConfig(mapOf("auto_connect" to JsonPrimitive(it))) }, "app_auto_connect", "Reconnect on launch")
+        }
+        val stay = cfg.bool("background_connection", true)
+        SettingRow(
+            "Stay connected in the background",
+            help = if (stay) "Keeps the heater connected, with a notification, when you leave the app."
+            else "When you leave the app, or the screen turns off, the heater is disconnected and the notification goes, so other apps can use it. Opening the app connects again.",
+        ) {
+            SettingSwitch(stay, { vm.saveConfig(mapOf("background_connection" to JsonPrimitive(it))) }, "app_background", "Stay connected in the background")
+        }
+        if (!stay) {
+            val mode = cfg.string("background_leave_mode", "finish")
+            SettingRow(
+                "If a programme is running when you leave", stacked = true,
+                help = if (mode == "disconnect") LEAVE_DISCONNECT_WARNING else "Turbo, burn-off and shutdown are finished first; the app stays connected until that is done.",
+                warn = mode == "disconnect",
+            ) {
+                ChoiceChips(
+                    listOf("finish" to "Finish it first", "disconnect" to "Disconnect at once"),
+                    if (mode == "disconnect") "disconnect" else "finish",
+                    "leave_",
+                ) { vm.saveConfig(mapOf("background_leave_mode" to JsonPrimitive(it))) }
+            }
         }
         SettingRow("Refresh every", help = "How often the app asks the heater for new readings.", stacked = true) {
             ChoiceChips(

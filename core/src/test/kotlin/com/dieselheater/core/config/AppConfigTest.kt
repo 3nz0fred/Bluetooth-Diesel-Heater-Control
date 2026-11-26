@@ -151,4 +151,37 @@ class AppConfigTest {
             }
         }
     }
+
+    @Test
+    fun `background_connection_defaults_on_and_only_takes_booleans`() {
+        val cfg = AppConfig.load(null)
+        assertTrue(cfg.backgroundConnection)
+        cfg.set("background_connection", b(false))
+        assertFalse(cfg.backgroundConnection)
+        cfg.set("background_connection", s("true"))   // not a boolean: keeps the current value
+        cfg.set("background_connection", n(1))
+        assertFalse(cfg.backgroundConnection)
+        cfg.set("background_connection", b(true))
+        assertTrue(cfg.backgroundConnection)
+        assertFalse(AppConfig.load("""{"background_connection": false}""").backgroundConnection)
+        assertTrue(AppConfig.load("""{"background_connection": "no"}""").backgroundConnection)
+    }
+
+    @Test
+    fun `background_leave_mode_is_finish_or_disconnect`() {
+        val cfg = AppConfig.load(null)
+        assertEquals("finish", cfg.backgroundLeaveMode)
+        cfg.set("background_leave_mode", s("disconnect"))
+        assertEquals("disconnect", cfg.backgroundLeaveMode)
+        for (bad in listOf(s("Disconnect"), s("stop"), s(""), n(1), b(true), JsonNull)) {
+            cfg.set("background_leave_mode", bad)         // unknown values keep the current one
+            assertEquals("disconnect", cfg.backgroundLeaveMode, "$bad")
+        }
+        cfg.set("background_leave_mode", s("finish"))
+        assertEquals("finish", cfg.backgroundLeaveMode)
+        assertEquals("disconnect", AppConfig.load("""{"background_leave_mode": "disconnect"}""").backgroundLeaveMode)
+        assertEquals("finish", AppConfig.load("""{"background_leave_mode": "later"}""").backgroundLeaveMode)
+        assertEquals(s("finish"), AppConfig.DEFAULTS["background_leave_mode"])
+        assertEquals(b(true), AppConfig.DEFAULTS["background_connection"])
+    }
 }

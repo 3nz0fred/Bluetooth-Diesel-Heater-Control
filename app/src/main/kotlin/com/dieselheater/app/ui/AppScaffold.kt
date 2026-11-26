@@ -207,6 +207,7 @@ internal fun makerIntent(hint: String): Intent {
 
 /** Start [intent]; if the screen is missing or refuses us, start [fallback] (this app's details page) instead. */
 internal fun launchSafely(ctx: Context, intent: Intent, fallback: Intent) {
+    com.dieselheater.app.service.HeaterService.expectSystemFlow()
     try {
         ctx.startActivity(intent)
     } catch (e: ActivityNotFoundException) {
@@ -220,7 +221,8 @@ private fun tryStart(ctx: Context, intent: Intent) {
     try {
         ctx.startActivity(intent)
     } catch (e: ActivityNotFoundException) {
-        // nothing more to try
+        com.dieselheater.app.service.HeaterService.cancelSystemFlow()      // nothing opened: not a system flow
     } catch (e: SecurityException) {
+        com.dieselheater.app.service.HeaterService.cancelSystemFlow()
     }
 }
