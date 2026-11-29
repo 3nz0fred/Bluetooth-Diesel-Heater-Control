@@ -38,7 +38,9 @@ import com.dieselheater.app.ui.components.EStopButton
 import com.dieselheater.app.ui.components.FaultBanner
 import com.dieselheater.app.ui.components.PhaseTracker
 import com.dieselheater.app.ui.components.ProgramCard
+import com.dieselheater.app.ui.LocalCornerInsets
 import com.dieselheater.app.ui.disconnectWarning
+import androidx.compose.foundation.layout.absolutePadding
 import com.dieselheater.app.ui.isOn
 import com.dieselheater.app.ui.live
 import com.dieselheater.app.ui.stale
@@ -120,6 +122,7 @@ fun DashboardScreen(vm: HeaterViewModel, twoPane: Boolean) {
 @Composable
 private fun DashboardHeader(snap: Snapshot, onDisconnect: () -> Unit, onEStop: () -> Unit) {
     val t = LocalHeaterTokens.current
+    val corners = LocalCornerInsets.current
     val name = snap.device?.name ?: "Heater"
     val link = when {
         snap.link == "reconnecting" -> "Out of range · reconnecting"
@@ -127,7 +130,7 @@ private fun DashboardHeader(snap: Snapshot, onDisconnect: () -> Unit, onEStop: (
         else -> if (snap.demo) "Demo heater · connected" else "Connected · " + (snap.familyLabel ?: "Unknown protocol")
     }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().absolutePadding(left = 16.dp + corners.topLeft, right = 16.dp + corners.topRight, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {

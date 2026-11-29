@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.testTag
+import com.dieselheater.app.ui.LocalCornerInsets
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -143,10 +145,12 @@ private fun NavEntry(icon: NavIcon, label: String, on: Boolean, onClick: () -> U
 @Composable
 fun HeaterNavBar(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val t = LocalHeaterTokens.current
+    val corners = LocalCornerInsets.current
     Row(
         modifier.fillMaxWidth()
             .background(if (t.isNeon) Color(0xE605020C) else t.surface)
             .border(1.dp, t.line)
+            .absolutePadding(left = corners.bottomLeft, right = corners.bottomRight)
             .padding(top = 6.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.SpaceAround,
     ) {
@@ -158,11 +162,12 @@ fun HeaterNavBar(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (I
 @Composable
 fun HeaterNavRail(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val t = LocalHeaterTokens.current
+    val corners = LocalCornerInsets.current
     Column(
         modifier.fillMaxHeight()
             .background(if (t.isNeon) Color(0xE605020C) else t.surface)
             .border(1.dp, t.line)
-            .padding(horizontal = 4.dp, vertical = 12.dp),
+            .padding(start = 4.dp, end = 4.dp, top = 12.dp + corners.railTop, bottom = 12.dp + corners.railBottom),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {

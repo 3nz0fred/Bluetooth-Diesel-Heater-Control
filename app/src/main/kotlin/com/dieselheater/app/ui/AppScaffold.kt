@@ -8,6 +8,9 @@ import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -122,7 +125,9 @@ fun AppScaffold(vm: HeaterViewModel, widthOverrideDp: Int? = null) {
     }
 
     // imePadding: under forced edge-to-edge (targetSdk 35+) the keyboard would otherwise cover the fields at the bottom of Settings
-    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+    val corners = rememberCornerInsets()
+    CompositionLocalProvider(LocalCornerInsets provides corners) {
+    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().displayCutoutPadding().imePadding()) {
         val width = WidthClass.of(widthOverrideDp ?: maxWidth.value.toInt())
         val content: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize()) {
@@ -132,7 +137,10 @@ fun AppScaffold(vm: HeaterViewModel, widthOverrideDp: Int? = null) {
                     2 -> SettingsScreen(vm, width.wide)
                     else -> LogScreen(vm, width.wide)
                 }
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(8.dp))
+                SnackbarHost(
+                    snackbar,
+                    Modifier.align(Alignment.BottomCenter).absolutePadding(left = 8.dp + corners.bottomLeft, right = 8.dp + corners.bottomRight, top = 8.dp, bottom = 8.dp),
+                )
             }
         }
         if (width.wide) {
@@ -146,6 +154,7 @@ fun AppScaffold(vm: HeaterViewModel, widthOverrideDp: Int? = null) {
                 HeaterNavBar(Tabs, tab, { tab = it }, Modifier.testTag("nav_bar"))
             }
         }
+    }
     }
 
     if (vm.batteryPrompt) BatteryPrompt(onDone = vm::dismissBatteryPrompt)
