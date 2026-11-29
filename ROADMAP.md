@@ -21,3 +21,30 @@ including the first after connecting, gives real values (13.1 V, 165–173°). W
 when the zeros appear (screen, notification or alert; a screenshot and time), which may tie in with
 the connection drops above. Once found: fix the cause test-first, and stop an impossible 0 V reading
 from ever raising the low-voltage alert.
+
+### Screen corners and cut-outs on every device
+Phones have square or rounded display corners with different radii (and camera cut-outs). The main
+window should adapt to the actual device rather than fixed padding:
+- read each corner's radius at run time (Android 12+ `WindowInsets.getRoundedCorner` /
+  `RoundedCorner`) together with display-cutout and system-bar insets;
+- keep content clear of the curve — especially the E-STOP button (top right), the heater name
+  (top left) and the bottom navigation — by padding each edge from the real radius;
+- verify on emulator profiles with different corner radii and cut-outs (square, small and large
+  radius, punch-hole, foldable) in portrait and landscape, with screenshots.
+
+### Licence change to MIT
+Relicense the Android app from AGPL-3.0 to MIT (the user owns the code and the Windows app it was
+ported from):
+- replace LICENSE, the README licence section and any AGPL notices;
+- audit third-party parts for compatibility and attribution: AndroidX / Kotlin / kotlinx libraries
+  (Apache-2.0 — add a third-party notices file), the bundled fonts (SIL OFL — keep their licence
+  texts), and the protocol knowledge in the Windows app's research notes (check that no code was
+  copied from GPL-licensed reference implementations; facts about the protocol are fine);
+- check the Windows repo's AGPL licence isn't affected for code that stays there.
+
+### Independent code reviews
+Run two outside reviews of the whole Android codebase and triage their findings:
+- an OpenAI Codex review;
+- a Google Gemini code review.
+Both need their command-line tools installed and signed in with the user's own accounts, and send
+the private source to those services.
