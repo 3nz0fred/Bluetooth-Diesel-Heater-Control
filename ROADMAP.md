@@ -1,6 +1,9 @@
 # Roadmap
 
-## Next version (1.0.4)
+## Next version (2.0.0)
+
+A major release: new tabs and settings, a licence change and a reworked connection. Any urgent
+fix before then ships as 1.0.x.
 
 ### Connection drops every few minutes
 A real-heater log (v1.0.3, 2026-11-29, BYD-E04E7A8961A5, AA66 encrypted) shows the link dropping
