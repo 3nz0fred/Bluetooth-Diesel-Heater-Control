@@ -42,6 +42,26 @@ ported from):
   copied from GPL-licensed reference implementations; facts about the protocol are fine);
 - check the Windows repo's AGPL licence isn't affected for code that stays there.
 
+### Self-updater and an Info tab
+A new **Info** tab with basic information (app version and build, connected heater and protocol,
+licence and third-party notices, links to the repository and changelog) and a built-in updater:
+- check the GitHub releases for a newer version and show its changelog;
+- download the signed APK and hand it to Android's installer (the user confirms the install;
+  needs the "install unknown apps" permission for this app);
+- refuse an APK not signed with the app's own key, and never update while a programme or
+  emergency stop is running;
+- the repository is private, so decide how the app reaches the releases (make releases public,
+  a public update channel, or a token the user supplies).
+
+### Turn logging off
+A Settings option to turn the diagnostics log off (no Bluetooth frames recorded or kept), with
+the Log tab saying it's off. Safety alerts and the programme record that resume relies on must not
+depend on it.
+
+### README and repository information
+Refresh the README for the current version (background switch, updater, Info tab, MIT licence)
+and the GitHub repository's description, topics and release notes.
+
 ### Independent code reviews
 Run two outside reviews of the whole Android codebase and triage their findings:
 - an OpenAI Codex review;
