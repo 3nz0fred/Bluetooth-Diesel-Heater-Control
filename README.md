@@ -137,8 +137,10 @@ an `android` folder inside the Windows app's repository (Diesel-Heater-BL-App) a
 > which deletes its settings and fuel history.
 
 ## Licence
-Copyright (C) 2026 3nz0fred.
+Copyright (c) 2026 3nz0fred.
 
-This program is free software under the GNU Affero General Public License v3.0 (AGPL-3.0),
-the same as the Windows app; see [LICENSE](LICENSE). If you give a copy of the app to
-someone else, you must also offer them its source code under the same licence.
+This app is released under the MIT Licence; see [LICENSE](LICENSE).
+
+- The bundled fonts (Inter, Rajdhani, Orbitron) are licensed under the SIL Open Font License 1.1.
+  Their licence texts are in `app/src/main/assets/licenses/`.
+- Third-party libraries and their licences are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

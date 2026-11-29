@@ -67,7 +67,7 @@ protocol, translations (English only, as on Windows).
 
 ## Constraints
 - **Work only inside `android/`** and run no git commands until the parent session integrates
-  it into the repository (private repo "Diesel-Heater-BL-App", AGPL-3.0). Nothing outside
+  it into the repository (private repo "Diesel-Heater-BL-App", AGPL-3.0 when written; now MIT). Nothing outside
   `android/` is edited; the Python app is read, never changed.
 - Safety rules that must survive the port (from the ledger
   `../.superpowers/sdd/2026-11-18-sunster-heater-app/progress.md`): never send a level/target
