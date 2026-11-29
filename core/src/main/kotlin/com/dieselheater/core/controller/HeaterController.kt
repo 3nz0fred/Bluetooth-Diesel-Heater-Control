@@ -2,6 +2,7 @@ package com.dieselheater.core.controller
 
 import com.dieselheater.core.alerts.Alert
 import com.dieselheater.core.alerts.AlertRules
+import com.dieselheater.core.alerts.plausibleVoltage
 import com.dieselheater.core.config.AppConfig
 import com.dieselheater.core.model.HeaterState
 import com.dieselheater.core.model.Mono
@@ -260,6 +261,7 @@ class HeaterController(
     // a StateFlow conflates, and a failed ending's snapshot can be replaced within a few milliseconds).
     private val alertRules = AlertRules()
     private var alertPrev: Snapshot? = null
+    private var voltageIgnored = false
     private val _alerts = MutableSharedFlow<Alert>(replay = 0, extraBufferCapacity = 64)
     val alerts: SharedFlow<Alert> = _alerts.asSharedFlow()
     private val _history = MutableStateFlow<List<HistoryPoint>>(emptyList())
@@ -493,6 +495,10 @@ class HeaterController(
         } catch (e: Exception) {
             // like Python's OSError: an unsaved setting still applies for this session
         }
+        if (!config.diagnosticsLog && logBuf.isNotEmpty()) {
+            logBuf.clear()
+            _log.value = emptyList()
+        }
         applyOptionsNow()
         val changed = CREDENTIALS.any { config[it] != before[it] }
         val notice = if (changed && reconnectNow()) CREDENTIALS_NOTICE else null
@@ -699,6 +705,11 @@ class HeaterController(
         alertPrev = s
         try {
             for (a in alertRules.next(prev, s)) _alerts.tryEmit(a)
+            val v = s.state?.voltage
+            val bad = v != null && plausibleVoltage(v) == null && s.link == "connected"
+            val first = bad && !voltageIgnored
+            voltageIgnored = bad                    // before logging: the log line publishes again
+            if (first) info("Ignoring an implausible supply voltage reading ($v V)")
         } catch (e: Exception) {
             // an alert rule must never break publishing
         }
@@ -726,6 +737,10 @@ class HeaterController(
     }
 
     private fun addLog(dir: String, data: ByteArray = ByteArray(0), note: String = "") {
+        if (!config.diagnosticsLog) {
+            publish()                               // logging is off: nothing recorded, everything else carries on
+            return
+        }
         logBuf.addLast(LogEntry(nextSeq(), wall(), dir, spacedHex(data), note))
         while (logBuf.size > LOG_MAX) logBuf.removeFirst()
         _log.value = logBuf.toList()

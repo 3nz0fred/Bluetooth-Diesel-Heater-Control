@@ -50,4 +50,19 @@ class SettingsMathTest {
         assertTrue(cut.endsWith("line 5000\n"))
         assertTrue(cut.contains("shortened"))
     }
+
+    @Test
+    fun supply_voltage_shows_dashes_for_an_impossible_reading() {
+        assertEquals("--", com.dieselheater.app.ui.screens.formatSupply(0.0))
+        assertEquals("--", com.dieselheater.app.ui.screens.formatSupply(null))
+        assertEquals("--", com.dieselheater.app.ui.screens.formatSupply(4.9))
+        assertEquals("13.1 V", com.dieselheater.app.ui.screens.formatSupply(13.1))
+    }
+
+    @Test
+    fun log_screen_state_follows_the_switch() {
+        assertEquals(true, com.dieselheater.app.ui.screens.logOff(mapOf("diagnostics_log" to kotlinx.serialization.json.JsonPrimitive(false))))
+        assertEquals(false, com.dieselheater.app.ui.screens.logOff(emptyMap()))
+        assertEquals("Logging is off — turn it on in Settings", com.dieselheater.app.ui.screens.LOG_OFF_TEXT)
+    }
 }

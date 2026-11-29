@@ -109,4 +109,25 @@ class ControllerConfigTest {
         caps = null, statusAge = null, fresh = false, program = null, usage = null, devices = emptyList(),
         scanning = false, error = null,
     )
+
+    @Test
+    fun `logging_off_records_nothing_and_clears_the_log`() = ctest { r ->
+        val c = r.controller(
+            { SimTransport(30.0, SimHeater(random = Random(9)), backgroundScope) },
+            base = mapOf("poll_interval_s" to 0.05),
+            saveConfig = {},
+        )
+        c.startDemo()
+        assertTrue(waitFor { c.snap().fresh })
+        assertTrue(c.log.value.isNotEmpty())
+        c.setConfig(buildJsonObject { put("diagnostics_log", false) })
+        assertTrue(c.log.value.isEmpty(), "cleared on switching off")
+        c.disconnect()
+        c.startDemo()
+        assertTrue(waitFor { c.snap().fresh })               // still working, just not recording
+        assertTrue(c.log.value.isEmpty(), "${c.log.value}")
+        c.setConfig(buildJsonObject { put("diagnostics_log", true) })
+        c.disconnect()
+        assertTrue(waitFor { c.log.value.isNotEmpty() })
+    }
 }

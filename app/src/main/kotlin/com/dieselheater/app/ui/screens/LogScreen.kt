@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dieselheater.app.BuildConfig
 import com.dieselheater.app.ui.HeaterViewModel
+import com.dieselheater.app.ui.bool
 import com.dieselheater.app.ui.components.ActionKind
 import com.dieselheater.app.ui.components.TapButton
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
@@ -104,6 +105,11 @@ private fun isPoll(e: LogEntry) = e.note == "status request" || e.note == "statu
 
 private const val MAX_ROWS = 1500
 
+const val LOG_OFF_TEXT = "Logging is off — turn it on in Settings"
+
+/** True when the settings have the diagnostics log switched off. */
+fun logOff(cfg: Map<String, kotlinx.serialization.json.JsonElement>): Boolean = !cfg.bool("diagnostics_log", true)
+
 private fun androidx.compose.foundation.lazy.LazyListState.atBottom(): Boolean {
     val info = layoutInfo
     return info.totalItemsCount == 0 || (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 1
@@ -118,6 +124,7 @@ private fun androidx.compose.foundation.lazy.LazyListState.atBottom(): Boolean {
 fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
     val t = LocalHeaterTokens.current
     val log by vm.log.collectAsState()
+    val off = logOff(vm.config.collectAsState().value)
     var showPolls by rememberSaveable { mutableStateOf(true) }
     val shown = remember(log, showPolls) { (if (showPolls) log else log.filterNot(::isPoll)).takeLast(MAX_ROWS) }
     val ctx = LocalContext.current
@@ -142,14 +149,14 @@ fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
             style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = if (t.isNeon) 1.6.sp else 0.sp),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TapButton("Export", Modifier.weight(1f).testTag("log_export"), kind = ActionKind.Turbo) {
+            TapButton("Export", Modifier.weight(1f).testTag("log_export"), kind = ActionKind.Turbo, enabled = !off) {
                 com.dieselheater.app.service.HeaterService.expectSystemFlow()
                 export.launch(logFileName(Instant.now(), ZoneId.systemDefault()))
             }
-            TapButton("Share", Modifier.weight(1f).testTag("log_share"), kind = ActionKind.Turbo) {
+            TapButton("Share", Modifier.weight(1f).testTag("log_share"), kind = ActionKind.Turbo, enabled = !off) {
                 scope.launch { share(vm, ctx) }
             }
-            TapButton("Clear", Modifier.weight(1f).testTag("log_clear"), kind = ActionKind.Burn) {
+            TapButton("Clear", Modifier.weight(1f).testTag("log_clear"), kind = ActionKind.Burn, enabled = !off) {
                 vm.run("clear the log") { c -> c.clearLog(); com.dieselheater.core.controller.CmdResult(true) }
             }
         }
@@ -165,7 +172,7 @@ fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
         }
         if (shown.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text("Nothing logged yet. Frames appear here once a heater is connected.", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 14.sp))
+                Text(if (off) LOG_OFF_TEXT else "Nothing logged yet. Frames appear here once a heater is connected.", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 14.sp))
             }
         } else {
             LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("log_list"), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {

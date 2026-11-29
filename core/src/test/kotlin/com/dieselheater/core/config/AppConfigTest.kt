@@ -184,4 +184,18 @@ class AppConfigTest {
         assertEquals(s("finish"), AppConfig.DEFAULTS["background_leave_mode"])
         assertEquals(b(true), AppConfig.DEFAULTS["background_connection"])
     }
+
+    @Test
+    fun `diagnostics_log_defaults_on_and_only_takes_booleans`() {
+        val cfg = AppConfig()
+        assertTrue(cfg.diagnosticsLog)
+        cfg.set("diagnostics_log", b(false))
+        assertFalse(cfg.diagnosticsLog)
+        cfg.set("diagnostics_log", s("true"))
+        cfg.set("diagnostics_log", n(1))
+        assertFalse(cfg.diagnosticsLog)
+        assertFalse(AppConfig.load("""{"diagnostics_log": false}""").diagnosticsLog)
+        assertTrue(AppConfig.load("""{"diagnostics_log": "no"}""").diagnosticsLog)
+        assertEquals(b(true), AppConfig.DEFAULTS["diagnostics_log"])
+    }
 }

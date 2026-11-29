@@ -415,6 +415,14 @@ private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement
         ) {
             SettingSwitch(stay, { vm.saveConfig(mapOf("background_connection" to JsonPrimitive(it))) }, "app_background", "Stay connected in the background")
         }
+        val keepLog = cfg.bool("diagnostics_log", true)
+        SettingRow(
+            "Keep a diagnostics log",
+            help = if (keepLog) "Records Bluetooth frames and events for the Log tab, to help find problems. Alerts, history and programmes don't depend on it."
+            else "Nothing is recorded or kept, and the log is cleared. Alerts, history and programmes still work.",
+        ) {
+            SettingSwitch(keepLog, { vm.saveConfig(mapOf("diagnostics_log" to JsonPrimitive(it))) }, "app_diagnostics_log", "Keep a diagnostics log")
+        }
         if (!stay) {
             val mode = cfg.string("background_leave_mode", "finish")
             SettingRow(

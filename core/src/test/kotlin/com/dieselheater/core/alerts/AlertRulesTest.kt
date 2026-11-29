@@ -240,4 +240,18 @@ class AlertRulesTest {
         val later = resumed.copy(program = prog("turbo", "restore", remaining = 539.0))
         assertEquals(listOf(AlertKind.LINK_LOST_DURING_PROGRAMME), rules.next(resumed, later).map { it.kind })
     }
+
+    @Test
+    fun `zero_volts_never_raises_low_voltage`() {
+        val rules = AlertRules()
+        assertEquals(emptyList<Alert>(), rules.feed(snap(state = running(voltage = 12.6)), snap(state = running(voltage = 0.0)),
+            snap(state = running(voltage = 4.9)), snap(state = running(voltage = 12.6))))
+        assertEquals(listOf(AlertKind.LOW_VOLTAGE), rules.next(null, snap(state = running(voltage = 11.7))).map { it.kind })
+    }
+
+    @Test
+    fun `heater_low_voltage_fault_still_alerts_at_zero_volts`() {
+        val a = once(AlertKind.LOW_VOLTAGE, snap(), snap(state = running(voltage = 0.0, code = 2, text = "Low battery")))
+        assertTrue("Low battery" in a.text, a.text)
+    }
 }

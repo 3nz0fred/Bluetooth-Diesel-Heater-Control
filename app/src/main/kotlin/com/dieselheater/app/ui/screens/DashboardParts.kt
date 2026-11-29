@@ -1,5 +1,6 @@
 package com.dieselheater.app.ui.screens
 
+import com.dieselheater.core.alerts.plausibleVoltage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -108,6 +109,9 @@ private fun fmtHours(h: Double?): String {
     return if (m >= 60) "%d h %02d m".format(m / 60, m % 60) else "$m min"
 }
 
+/** The supply tile text: "--" for a missing or impossible (e.g. 0 V) reading. */
+fun formatSupply(v: Double?): String = plausibleVoltage(v)?.let { "%.1f V".format(it) } ?: "--"
+
 @Composable
 private fun ReadingTiles(snap: Snapshot) {
     val s = snap.state ?: return
@@ -117,8 +121,7 @@ private fun ReadingTiles(snap: Snapshot) {
         ReadingTile(
             "Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f),
         )
-        val v = s.voltage
-        ReadingTile("Supply", v?.let { "%.1f V".format(it) } ?: "--", stale, Modifier.weight(1f))
+        ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f))
         ReadingTile("Fuel est.", snap.usage?.let { "%.1f L".format(it.fuelLeftL) } ?: "--", stale, Modifier.weight(1f))
     }
 }

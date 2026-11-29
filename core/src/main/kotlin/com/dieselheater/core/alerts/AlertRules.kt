@@ -22,6 +22,7 @@ data class Alert(val kind: AlertKind, val title: String, val text: String)
 
 const val LOW_VOLTAGE_12V = 11.8
 const val LOW_VOLTAGE_24V = 23.6
+const val MIN_PLAUSIBLE_V = 5.0             // below this a supply voltage is not a reading (0.0 is a missing value)
 const val SYSTEM_24V_ABOVE = 16.0           // a reading above this means a 24 V system
 const val VOLTAGE_REARM_V = 0.3             // per 12 V: hovering at the limit is one occurrence, not many
 const val CO_HIGH_PPM = 50.0
@@ -30,6 +31,9 @@ const val END_SLACK_S = 5.0                 // a programme that vanishes this cl
 
 /** The heater's own low-voltage faults (fault tables, errors.py): reported as LOW_VOLTAGE, not FAULT. */
 val LOW_VOLTAGE_FAULTS = setOf("Low battery", "Voltage too low")
+
+/** [v] if it can be a real supply voltage, else null (0 V and the like are not readings). */
+fun plausibleVoltage(v: Double?): Double? = v?.takeIf { it >= MIN_PLAUSIBLE_V }
 
 private fun fmt(x: Double, digits: Int): String = BigDecimal(x).setScale(digits, RoundingMode.HALF_EVEN).toPlainString()
 
@@ -243,7 +247,7 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
             fault = null
         }
 
-        val v = s.voltage
+        val v = plausibleVoltage(s.voltage)
         if (v != null && v > SYSTEM_24V_ABOVE) system24 = true
         val limit = if (system24) LOW_VOLTAGE_24V else LOW_VOLTAGE_12V
         val rearm = limit + VOLTAGE_REARM_V * (if (system24) 2 else 1)
