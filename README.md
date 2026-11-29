@@ -1,3 +1,5 @@
+<p align="center"><img src="branding/icon-512.png" alt="Sunster Heater" width="96"></p>
+
 # Sunster Heater for Android
 
 A native Android app that controls and monitors a Sunster diesel heater

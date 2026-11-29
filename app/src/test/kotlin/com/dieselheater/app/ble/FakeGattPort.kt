@@ -18,6 +18,7 @@ class FakeGattPort(
     var autoMtu: Boolean = true,
     var autoWrite: Boolean = true,
     var mtuStarts: Boolean = true,
+    var refuseWrites: Int = 0,
 ) : GattPort {
     val channel = Channel<GattEvent>(Channel.UNLIMITED)
     override val events: Flow<GattEvent> = channel.receiveAsFlow()
@@ -54,6 +55,11 @@ class FakeGattPort(
     }
 
     override fun write(uuid: String, data: ByteArray, withResponse: Boolean): Boolean {
+        if (refuseWrites > 0) {
+            refuseWrites--
+            calls += "write-refused"
+            return false
+        }
         calls += "write($uuid,$withResponse)"
         if (autoWrite) emit(GattEvent.WriteDone(0))
         return true

@@ -67,6 +67,8 @@ open class FakeTransport(
     var failWrites = false
     var failStatus = false
     override val mac: String? = ADDR
+    override var lastDisconnectReason: String? = null
+    var failNextStatusWrites = 0      // the next N status requests are refused, the link stays up
 
     // Android additions: background (auto-connect) attempts, split notifications.
     val backgroundFlags = mutableListOf<Boolean>()
@@ -141,6 +143,10 @@ open class FakeTransport(
         if (writeDelayMs > 0) delay(writeDelayMs)
         if (disconnects != closes) writesAcrossClose += 1
         if (dropped) throw IOException("not connected")
+        if (failNextStatusWrites > 0 && data.contentEquals(STATUS_REQ)) {
+            failNextStatusWrites--
+            throw IOException("Characteristic write could not be started")
+        }
         if (failWrites || (failStatus && data.contentEquals(STATUS_REQ))) throw IOException("write failed")
         writes += data.copyOf()
         if (data.contentEquals(STATUS_REQ) && !silent) reply(sample)

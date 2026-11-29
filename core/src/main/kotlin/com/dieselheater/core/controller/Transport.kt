@@ -29,6 +29,9 @@ class TransportException(val kind: Kind, message: String) : Exception(message) {
  */
 interface Transport {
     val mac: String?
+
+    /** Why the platform last reported the link down (e.g. "status 8"), for the diagnostics log; null if unknown. */
+    val lastDisconnectReason: String? get() = null
     suspend fun scan(timeoutS: Double): List<DeviceInfo>
 
     /**

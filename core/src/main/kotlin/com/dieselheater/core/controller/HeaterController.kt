@@ -1251,7 +1251,7 @@ class HeaterController(
         link = "reconnecting"
         linkUp = false
         fresh = false                               // whatever we knew may be stale once it comes back
-        info("Connection lost — reconnecting…")
+        info("Connection lost${t.lastDisconnectReason?.let { " ($it)" } ?: ""} — reconnecting…")
         pollJob?.cancel()
         // isActive on purpose (not !isCompleted): a loop that is being cancelled will never reconnect,
         // so a new one is needed; startReconnectLoop makes it wait until the old one has completed.

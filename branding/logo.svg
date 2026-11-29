@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 200" width="720" height="200" role="img" aria-label="Sunster Heater">
+  <defs>
+    <clipPath id="c"><rect x="15" y="15" width="78" height="78" rx="17"/></clipPath>
+    <radialGradient id="bg" gradientUnits="userSpaceOnUse" cx="54" cy="104" r="82">
+      <stop offset="0" stop-color="#B8321A"/><stop offset="0.5" stop-color="#6A1F24" stop-opacity="0.6"/><stop offset="1" stop-color="#0B1226" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fl" gradientUnits="userSpaceOnUse" x1="54" y1="22" x2="54" y2="86">
+      <stop offset="0" stop-color="#FFD257"/><stop offset="0.45" stop-color="#FF7A1F"/><stop offset="1" stop-color="#E02F2F"/>
+    </linearGradient>
+    <linearGradient id="core" gradientUnits="userSpaceOnUse" x1="54" y1="56" x2="54" y2="84">
+      <stop offset="0" stop-color="#FFF6D0"/><stop offset="1" stop-color="#FFC247"/>
+    </linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFC247"/><stop offset="1" stop-color="#FF6A2A"/>
+    </linearGradient>
+    <filter id="blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.5"/></filter>
+  </defs>
+  <g transform="translate(10 10) scale(2.0513) translate(-15 -15)">
+    <g clip-path="url(#c)">
+      <rect width="108" height="108" fill="#0B1226"/>
+      <rect width="108" height="108" fill="url(#bg)"/>
+      <path d="M56,22 C58,36 78,44 78,62 C78,75 67,86 54,86 C41,86 30,75 30,62 C30,52 36,45 41,39 C42,47 45,51 49,53 C47,42 50,31 56,22 Z" fill="#FF9A2E" opacity="0.4" filter="url(#blur)"/>
+      <g fill="none" stroke="#FFB347" stroke-width="3.4" stroke-linecap="round"><path d="M29.4,75.2 A30,30 0 0 1 26.8,45.3"/><path d="M81.2,45.3 A30,30 0 0 1 78.6,75.2"/></g>
+      <path d="M56,22 C58,36 78,44 78,62 C78,75 67,86 54,86 C41,86 30,75 30,62 C30,52 36,45 41,39 C42,47 45,51 49,53 C47,42 50,31 56,22 Z" fill="url(#fl)"/>
+      <path d="M55,56 C57,63 65,66 65,74 C65,80 60,84 54,84 C48,84 43,80 43,74 C43,69 46,66 48,63 C49,67 51,68 53,69 C52,64 53,60 55,56 Z" fill="url(#core)"/>
+    </g>
+  </g>
+  <text x="200" y="104" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="64" font-weight="800" fill="url(#word)" letter-spacing="1">Sunster</text>
+  <text x="203" y="152" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="38" font-weight="500" fill="#8A94A8" letter-spacing="9">HEATER</text>
+</svg>

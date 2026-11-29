@@ -64,6 +64,10 @@ class AndroidBleTransport internal constructor(
     override var mac: String? = null
         private set
 
+    @Volatile
+    override var lastDisconnectReason: String? = null
+        private set
+
     override suspend fun scan(timeoutS: Double): List<DeviceInfo> {
         val hits = scanner.scan((timeoutS * 1000).toLong())
         val byAddress = LinkedHashMap<String, ScanHit>()
@@ -232,7 +236,10 @@ class AndroidBleTransport internal constructor(
                     when (e) {
                         GattEvent.Connected -> connected.complete(Unit)
                         is GattEvent.Disconnected -> {
-                            if (this@Link === link) remoteGone = true
+                            if (this@Link === link) {
+                                remoteGone = true
+                                lastDisconnectReason = "status ${e.status}"
+                            }
                             connected.completeExceptionally(LinkFailed(e.status))
                             queue.abort(failed("Disconnected (status ${e.status})"))
                             release()

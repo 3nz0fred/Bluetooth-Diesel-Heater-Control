@@ -118,6 +118,20 @@ class AndroidBleTransportTest {
     }
 
     @Test
+    fun the_platform_disconnect_status_is_kept_for_the_diagnostics_log() = runTest {
+        val port = FakeGattPort()
+        val t = transport(port)
+        var lost = 0
+        t.connect(addr, {}, { lost++ })
+        assertNull(t.lastDisconnectReason)
+        port.emit(GattEvent.Disconnected(8))
+        runCurrent()
+        assertEquals(1, lost)
+        assertEquals("status 8", t.lastDisconnectReason)
+        t.disconnect()
+    }
+
+    @Test
     fun direct_connect_times_out_after_20_s() = runTest {
         val port = FakeGattPort(connectReply = null)
         val t = transport(port)

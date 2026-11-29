@@ -136,4 +136,46 @@ class GattQueueTest {
         runCurrent()
         assertTrue(next.await().isSuccess)
     }
+
+    @Test
+    fun busy_write_is_retried_after_a_short_delay() = runTest {
+        val port = FakeGattPort(refuseWrites = 2)
+        val queue = GattQueue(port)
+        val op = async { runCatching { queue.write(CHAR_A, byteArrayOf(1), true) } }
+        runCurrent()
+        assertEquals(listOf("write-refused"), port.calls, "no busy loop: the retry waits")
+        advanceTimeBy(WRITE_RETRY_DELAY_MS + 1)
+        runCurrent()
+        advanceTimeBy(WRITE_RETRY_DELAY_MS + 1)
+        runCurrent()
+        assertEquals(3, port.calls.size, "third start is accepted")
+        queue.onEvent(GattEvent.WriteDone(0))
+        runCurrent()
+        assertTrue(op.await().isSuccess)
+    }
+
+    @Test
+    fun a_write_the_stack_keeps_refusing_still_fails() = runTest {
+        val port = FakeGattPort(refuseWrites = 100)
+        val queue = GattQueue(port)
+        val op = async { runCatching { queue.write(CHAR_A, byteArrayOf(1), true) } }
+        advanceTimeBy(10 * WRITE_RETRY_DELAY_MS)
+        runCurrent()
+        val e = op.await().exceptionOrNull()
+        assertTrue(e is TransportException && e.message == "Characteristic write could not be started")
+        assertEquals(1 + WRITE_START_RETRIES, port.calls.size)
+    }
+
+    @Test
+    fun a_retry_stops_when_the_link_is_lost() = runTest {
+        val port = FakeGattPort(refuseWrites = 100)
+        val queue = GattQueue(port)
+        val op = async { runCatching { queue.write(CHAR_A, byteArrayOf(1), true) } }
+        runCurrent()
+        queue.abort(TransportException(TransportException.Kind.FAILED, "Disconnected (status 8)"))
+        advanceTimeBy(10 * WRITE_RETRY_DELAY_MS)
+        runCurrent()
+        assertEquals("Disconnected (status 8)", op.await().exceptionOrNull()?.message)
+        assertEquals(1, port.calls.size)
+    }
 }

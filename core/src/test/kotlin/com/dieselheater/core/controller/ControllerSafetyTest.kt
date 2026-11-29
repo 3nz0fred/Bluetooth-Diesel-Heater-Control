@@ -281,6 +281,27 @@ class ControllerSafetyTest {
     }
 
     @Test
+    fun `a_single_refused_poll_write_does_not_drop_the_link`() = ctest { r ->
+        val (c, t) = connected(r)
+        val connects = t.connects
+        t.failNextStatusWrites = 1
+        assertTrue(waitFor(4.0) { c.log.value.any { it.note == "Poll failed: Characteristic write could not be started" } })
+        val rxBefore = c.log.value.count { it.dir == "rx" }
+        assertTrue(waitFor(4.0) { c.log.value.count { it.dir == "rx" } > rxBefore })   // polling carried on
+        assertEquals("connected", c.snap().link)
+        assertEquals(connects, t.connects)
+        assertTrue(c.log.value.none { it.note.startsWith("Connection lost") })
+    }
+
+    @Test
+    fun `the_platform_disconnect_reason_is_logged_with_the_loss`() = ctest { r ->
+        val (c, t) = connected(r)
+        t.lastDisconnectReason = "status 8"
+        t.onDisconnect?.invoke()
+        assertTrue(waitFor { c.log.value.any { it.note == "Connection lost (status 8) — reconnecting…" } })
+    }
+
+    @Test
     fun `a_stalled_write_times_out_after_5_s`() = ctest { r ->
         val (c, t) = connected(r)
         t.block = CompletableDeferred()                       // the link stalls and never recovers
