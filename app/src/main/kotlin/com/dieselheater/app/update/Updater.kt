@@ -260,7 +260,11 @@ class Updater(
                 null
             } ?: return "The downloaded file is not a valid app, so it was not installed."
             fun certs(i: android.content.pm.PackageInfo) = i.signingInfo?.apkContentsSigners.orEmpty().map(::sha256).toSet()
-            return when (checkSignature(ctx.packageName, certs(ours), theirs.packageName, certs(theirs))) {
+            // the APK's key rotation lineage (empty when it was never rotated)
+            val history = theirs.signingInfo
+                ?.takeIf { it.hasPastSigningCertificates() }
+                ?.signingCertificateHistory.orEmpty().map(::sha256)
+            return when (checkSignature(ctx.packageName, certs(ours), theirs.packageName, certs(theirs), history)) {
                 SignatureCheck.OK -> null
                 SignatureCheck.WRONG_PACKAGE -> "The downloaded file is a different app, so it was not installed."
                 SignatureCheck.NO_SIGNATURE -> "The downloaded file is not signed, so it was not installed."

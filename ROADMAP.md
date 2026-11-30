@@ -29,6 +29,67 @@ Gemini command-line tool signed in with the user's own account, and sends the pr
 Blocked for now: the free-tier quota is used up (gemini-3.x-pro has no free quota; 3.8-flash allows
 20 a day). Retry once the quota resets.
 
+## Smart home plan (Google Home and the Tapo plug)
+Details in `docs/research/home-automation.md`. The one fixed rule: power is never cut while the heater
+is cooling down, because that can damage it.
+1. **Safe plug-off:** when you stop the heater, the app waits for the cool-down to finish, then turns
+   the Tapo plug off (and can turn it on before a start).
+2. **Plug control through Google Home:** use Google's Home APIs for Android so the app can see and
+   switch the Tapo Matter plug you already have in Google Home, including its power readings. Likely
+   needs a Google hub; local control of the plug is the fallback.
+3. **Voice and routines:** "Hey Google, warm the extension" needs a small always-on bridge (an ESP32
+   or Home Assistant) next to the heater, because a phone in your pocket cannot be reached by Google
+   Home and the heater takes only one Bluetooth connection.
+
+## Future ideas (proposals, not yet planned)
+
+Ideas for where the app could go next, roughly from quick wins to big projects. None of these are
+scheduled; pick the ones that are worth it.
+
+### Everyday use
+- **Home-screen widget and quick-settings tile:** room temperature, phase and a Stop button on the
+  home screen; a tile in the pull-down shade. (No Start from a widget, same pocket-safety rule.)
+- **Schedules on the phone:** "warm the extension to 18° at 7:00 on weekdays", run by the app,
+  with the heater's own timer left alone. Includes a safe "stop by" time.
+- **Geofence warm-up:** start heating when you're heading home (with a confirm notification), stop
+  when you leave. Needs the background connection on.
+- **Comfort mode:** hold a target temperature using level steps when the heater's own thermostat
+  is too coarse, with limits.
+- **Wear OS companion:** see the temperature and press Stop / Emergency stop from a watch.
+
+### Safety and care
+- **Maintenance reminders:** run-hour based reminders for burn-off, glow-plug check and fuel-filter
+  change; a "carbon build-up" hint after many short low-level runs.
+- **CO and fault history:** a timeline of faults and CO readings with plain-English causes and
+  what to check.
+- **Fuel log:** refills with litres and price; cost per hour and per month; low-fuel prediction
+  ("about 9 hours left at level 3").
+- **Altitude and voltage advice:** spot sagging battery voltage during ignition and warn before it
+  causes a failed start.
+
+### Smart home and power
+- **Google Home / Matter:** see the home-automation write-up — a small always-on bridge (ESP32)
+  is the reliable route; voice "Hey Google, warm the extension".
+- **Smart-plug coordination:** the app (or bridge) switches the Tapo plug on before a start and
+  off only after the heater has finished cooling down — never cutting power mid-cool-down.
+- **Energy view:** combine the plug's power readings with the heater's state for a real
+  electricity + diesel running cost.
+
+### Data and sharing
+- **Export and backup:** settings, fuel log and history to a file; restore on a new phone.
+- **Longer history:** keep days or weeks of temperature history (on the phone, opt-in) with
+  daily summaries.
+- **Shared access:** let a second phone see status (read-only) through the bridge, since the
+  heater takes only one Bluetooth connection.
+
+### Platform
+- **More heater families:** keep adding protocols as the community documents them; an in-app
+  "capture unknown heater" mode that records frames to help add support.
+- **Translations:** start with the languages the heaters' own panels offer.
+- **Accessibility pass:** TalkBack labels for every control, large-text layouts.
+- **Desktop parity:** bring the Windows app's look up to the Android themes, or move it to the
+  same Kotlin core (Compose for Desktop) so both apps share one tested heater engine.
+
 ## Done in 2.0.0
 - New flame app icon and logo (`branding/`).
 - Info tab with version, connected heater, licence, third-party notices and links.

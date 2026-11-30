@@ -86,13 +86,29 @@ fun updateBlock(s: Snapshot): String? {
 
 enum class SignatureCheck { OK, WRONG_PACKAGE, NO_SIGNATURE, WRONG_SIGNER }
 
-/** The downloaded APK is ours: the same package name, signed by exactly the certificates (SHA-256, hex) the installed app has. */
-fun checkSignature(ourPackage: String, ourCerts: Set<String>, apkPackage: String?, apkCerts: Set<String>): SignatureCheck = when {
+/**
+ * The downloaded APK is ours: the same package name, and signed by exactly the certificates (SHA-256, hex) the installed
+ * app has, or by a single newer key whose rotation lineage [apkHistory] (Android's proven signing history, which
+ * includes the signing key itself) also includes the installed app's single key. Android verifies the lineage
+ * itself and refuses a downgrade to an older key when it installs.
+ */
+fun checkSignature(
+    ourPackage: String,
+    ourCerts: Set<String>,
+    apkPackage: String?,
+    apkCerts: Set<String>,
+    apkHistory: List<String> = emptyList(),
+): SignatureCheck = when {
     apkPackage != ourPackage -> SignatureCheck.WRONG_PACKAGE
     apkCerts.isEmpty() || ourCerts.isEmpty() -> SignatureCheck.NO_SIGNATURE
-    apkCerts != ourCerts -> SignatureCheck.WRONG_SIGNER
-    else -> SignatureCheck.OK
+    apkCerts == ourCerts -> SignatureCheck.OK
+    rotatedFrom(ourCerts, apkCerts, apkHistory) -> SignatureCheck.OK
+    else -> SignatureCheck.WRONG_SIGNER
 }
+
+private fun rotatedFrom(ourCerts: Set<String>, apkCerts: Set<String>, apkHistory: List<String>): Boolean =
+    ourCerts.size == 1 && apkCerts.size == 1 && apkHistory.size >= 2 &&
+        apkCerts.single() in apkHistory && ourCerts.single() in apkHistory
 
 const val DAY_MS = 24 * 3600_000L
 

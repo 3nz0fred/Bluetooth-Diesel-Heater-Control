@@ -122,6 +122,21 @@ class UpdateLogicTest {
     }
 
     @Test
+    fun a_key_rotated_forward_from_ours_is_accepted() {
+        val old = setOf("aa11")
+        // signed by the new key, whose lineage starts at our key
+        assertEquals(SignatureCheck.OK, checkSignature("p", old, "p", setOf("bb22"), listOf("aa11", "bb22")))
+        // a lineage that does not include our key
+        assertEquals(SignatureCheck.WRONG_SIGNER, checkSignature("p", old, "p", setOf("bb22"), listOf("cc33", "bb22")))
+        // the lineage must include the key that actually signed it
+        assertEquals(SignatureCheck.WRONG_SIGNER, checkSignature("p", old, "p", setOf("bb22"), listOf("aa11", "cc33")))
+        // an installed app already on the new key keeps updating normally
+        assertEquals(SignatureCheck.OK, checkSignature("p", setOf("bb22"), "p", setOf("bb22"), listOf("aa11", "bb22")))
+        // never accept an update signed by an older key in our own lineage
+        assertEquals(SignatureCheck.WRONG_SIGNER, checkSignature("p", setOf("bb22"), "p", setOf("aa11"), emptyList()))
+    }
+
+    @Test
     fun the_automatic_check_runs_at_most_once_a_day_and_only_when_on() {
         val day = 24 * 3600_000L
         assertFalse(autoCheckDue(false, 0, 10 * day))
