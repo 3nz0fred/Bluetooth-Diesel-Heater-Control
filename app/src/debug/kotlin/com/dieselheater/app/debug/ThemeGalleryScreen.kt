@@ -95,7 +95,7 @@ private fun DashboardParts() {
         StatusHeader("BYD-E04E7A", "Connected · AA66", onEStop = {})
         Dial(
             room = 21.4, target = 22.0, range = 8..36, mode = "temperature",
-            levelRange = 1..10, level = null, phase = "running",
+            levelRange = 1..10, level = 7, phase = "running",
             modifier = Modifier.padding(horizontal = 24.dp),
         )
         PhaseTracker("running")

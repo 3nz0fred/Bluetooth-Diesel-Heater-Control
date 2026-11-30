@@ -72,14 +72,14 @@ fun PhaseTracker(phase: String?, modifier: Modifier = Modifier) {
                         val c = Offset(size.width / 2f, size.height / 2f)
                         val fill = if (isNow) t.accent2 else if (done) t.accent else t.surface
                         val edge = if (isNow) t.accent2 else if (done) t.accent else t.line
-                        if (isNow) {
+                        if (isNow && !calm) {
                             val p = pulse.value
                             val ringR = r + (4f + 4f * p).dp.toPx()
                             val a = 0.30f * (1f - p)
                             drawCircle(t.accent2.copy(alpha = a.coerceAtLeast(0f)), radius = ringR, center = c)
                         }
                         if (t.isNeon) {
-                            if (done || isNow) drawCircle(t.accent.copy(alpha = if (isNow) 0.35f else 0.22f), radius = r + 5.dp.toPx(), center = c)
+                            if (done || isNow) drawCircle(t.accent.copy(alpha = if (calm) 0.12f else if (isNow) 0.25f else 0.14f), radius = r + 5.dp.toPx(), center = c)
                             rotate(45f, pivot = c) {
                                 val sd = r * 1.5f
                                 val tl = Offset(c.x - sd / 2f, c.y - sd / 2f)

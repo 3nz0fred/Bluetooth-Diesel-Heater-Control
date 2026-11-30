@@ -70,7 +70,7 @@ private val HaloColours = listOf(
 private val TickLines: FloatArray = FloatArray(57 * 4).also { a ->
     for (i in 0..56) {
         val ang = (START_DEG + i * SWEEP_DEG / 56f) * PI.toFloat() / 180f
-        val r1 = if (i % 7 != 0) 108f else 104f
+        val r1 = if (i % 7 != 0) 109f else 105f
         val r2 = 113f
         a[i * 4] = 120f + r1 * cos(ang); a[i * 4 + 1] = 120f + r1 * sin(ang)
         a[i * 4 + 2] = 120f + r2 * cos(ang); a[i * 4 + 3] = 120f + r2 * sin(ang)
@@ -122,6 +122,11 @@ fun Dial(
         if (calm) rememberUpdatedState(valueFrac) else animateFloatAsState(valueFrac, tween(500), label = "arc")
     val spinRing = loopProgress(14000, calm)
     val halo = loopProgress(8000, calm)
+    val burning = phase == "running" && mode != "ventilation"
+    val intensity = if (level != null) fraction(level.toDouble(), levelRange.first, levelRange.last).coerceIn(0.1f, 1f) else 0.6f
+    val animating = phase == "running" || phase == "ignition" || phase == "cooldown" || phase == "ventilation" || phase == "shutting_down"
+    val clock = rememberAnimClock(calm || !animating, speed = if (burning) 0.8f + 0.9f * intensity else 1f)
+    val hair = with(LocalDensity.current) { 1.dp.toPx() }
 
     val desc = buildString {
         append(if (room != null) "Room temperature ${DialMath.formatTemp(room, unit)} degrees" else "No temperature reading")
@@ -147,10 +152,10 @@ fun Dial(
         val sc = maxWidth.value / 236f           // everything in the mockup is sized for a 236 px dial
         val k = with(LocalDensity.current) { maxWidth.toPx() } / 240f     // viewBox unit -> px
         val dash = remember(k) { PathEffect.dashPathEffect(floatArrayOf(4f * k, 10f * k)) }
-        val neonGlowStyle = remember(k) { GlowStyle(10f * k, 9f * k) }
+        val neonGlowStyle = remember(k) { GlowStyle(10f * k, 5f * k) }
         val trackStroke = remember(k, t.isNeon) { Stroke((if (t.isNeon) 10f else 14f) * k, cap = StrokeCap.Round) }
         val ringStroke = remember(k) { Stroke(6f * k, cap = StrokeCap.Round) }
-        val dashStroke = remember(k) { Stroke(1.5f * k, pathEffect = dash) }
+        val dashStroke = remember(k, hair) { Stroke(hair, pathEffect = dash) }
         val notchStroke = remember(k, pending) {
             if (pending) Stroke(4f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * k, 4f * k))) else Stroke(4f * k)
         }
@@ -168,10 +173,12 @@ fun Dial(
             Canvas(
                 Modifier
                     .requiredSize(maxWidth * 1.5f)       // roomy canvas: the blur must not be clipped to a box
-                    .graphicsLayer { alpha = 0.45f }
+                    .graphicsLayer { alpha = if (calm) 0.25f else 0.45f }
                     .blur(26.dp * sc, BlurredEdgeTreatment.Unbounded),
             ) { rotate(halo.value * 360f) { drawCircle(sweep, radius = size.width / 1.5f * 100f / 236f) } }
         }
+
+        if (burning) HeatShimmer(Modifier.fillMaxSize(), intensity, clock)
 
         Canvas(
             Modifier
@@ -213,16 +220,16 @@ fun Dial(
             val c = Offset(120f * k, 120f * k)
             // ---- neon HUD: dashed ring (turns against the clock) and tick scale ----
             if (t.isNeon) {
-                rotate(-spinRing.value * 360f, pivot = c) {
-                    drawCircle(
-                        t.neonAccent.copy(alpha = 0.8f), radius = 112f * k, center = c,
-                        style = dashStroke,
-                    )
+                if (!calm) {
+                    // thin dashed ring outside the scale, turning slowly against the clock
+                    rotate(-spinRing.value * 360f, pivot = c) {
+                        drawCircle(t.neonAccent.copy(alpha = 0.35f), radius = 118f * k, center = c, style = dashStroke)
+                    }
                 }
-                val tickCol = t.neonAccent.copy(alpha = 0.65f)
+                val tickCol = t.neonAccent.copy(alpha = 0.5f)
                 for (i in 0..56) {
                     drawLine(tickCol, Offset(TickLines[i * 4] * k, TickLines[i * 4 + 1] * k),
-                        Offset(TickLines[i * 4 + 2] * k, TickLines[i * 4 + 3] * k), strokeWidth = 2f * k)
+                        Offset(TickLines[i * 4 + 2] * k, TickLines[i * 4 + 3] * k), strokeWidth = hair)
                 }
             }
             val arcTopLeft = Offset(24f * k, 24f * k)
@@ -234,7 +241,7 @@ fun Dial(
             if (sweepNow > 0.01f || room != null) {
                 val s = maxOf(sweepNow, 0.01f)
                 if (t.isNeon) {
-                    glowLayers(neonGlowStyle, enabled = true) { st, a -> drawArc(t.neonGlow.copy(alpha = a), START_DEG, s, false, arcTopLeft, arcSize, style = st) }
+                    glowLayers(neonGlowStyle, enabled = !calm) { st, a -> drawArc(t.neonGlow.copy(alpha = a), START_DEG, s, false, arcTopLeft, arcSize, style = st) }
                 } else {
                     drawArc(arcBrush, START_DEG, s, false, arcTopLeft, arcSize, style = trackStroke)
                 }
@@ -251,7 +258,7 @@ fun Dial(
                 val ang = (START_DEG + SWEEP_DEG * targetFrac) * PI.toFloat() / 180f
                 val p = Offset(c.x + 96f * k * cos(ang), c.y + 96f * k * sin(ang))
                 if (t.isNeon) {
-                    drawCircle(t.accent.copy(alpha = 0.18f), radius = 17f * k, center = p)
+                    if (!calm) drawCircle(t.accent.copy(alpha = 0.14f), radius = 16f * k, center = p)
                 }
                 drawCircle(t.bg, radius = 11f * k, center = p)
                 drawCircle(if (pending) t.accent.copy(alpha = 0.6f) else t.accent, radius = 11f * k, center = p, style = notchStroke)
@@ -264,7 +271,7 @@ fun Dial(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            PhaseGlyph(phase, mode, size = (36f * sc).dp, modifier = Modifier.padding(bottom = (4f * sc).dp))
+            PhaseGlyph(phase, mode, size = (46f * sc).dp, modifier = Modifier.padding(bottom = (2f * sc).dp), intensity = intensity, clock = clock)
             CentreTemperature(room, unit, t, sc, calm)
             Text(
                 text = when {
@@ -291,14 +298,14 @@ fun Dial(
                         fontSize = (if (t.isNeon) 11f else 12f).times(sc).sp,
                         letterSpacing = if (t.isNeon) 0.04f.times(11f * sc).sp else 0.sp,
                         lineHeight = (15f * sc).sp,
-                        shadow = if (t.isNeon) androidx.compose.ui.graphics.Shadow(t.neonAccent, Offset.Zero, 8f * sc) else null,
+                        shadow = if (t.isNeon) androidx.compose.ui.graphics.Shadow(t.neonAccent, Offset.Zero, (if (calm) 3f else 5f) * sc) else null,
                     ),
                     textAlign = TextAlign.Center,
                 )
             }
         }
 
-        if (phase == "running" && mode != "ventilation") Sparks(Modifier.fillMaxSize(), originY = 0.36f)     // from the flame, above the digits
+        if (burning) Sparks(Modifier.fillMaxSize(), originY = 0.36f, intensity = intensity, clock = clock)     // from the flame, above the digits
     }
 }
 

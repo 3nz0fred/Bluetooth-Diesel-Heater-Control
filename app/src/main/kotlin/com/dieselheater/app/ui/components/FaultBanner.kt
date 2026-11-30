@@ -41,7 +41,7 @@ import com.dieselheater.app.ui.theme.LocalHeaterTokens
 @Composable
 fun FaultBanner(code: Int?, text: String, modifier: Modifier = Modifier) {
     val t = LocalHeaterTokens.current
-    val shape = if (t.isNeon) CutCornerShape(topStart = 8.dp, topEnd = 0.dp, bottomEnd = 8.dp, bottomStart = 0.dp) else RoundedCornerShape(14.dp)
+    val shape = if (t.isNeon) CutCornerShape(topStart = NeonCut, topEnd = 0.dp, bottomEnd = NeonCut, bottomStart = 0.dp) else RoundedCornerShape(14.dp)
     val title = if (code != null) "Fault E-%02d".format(code) else "Fault"
     Row(
         modifier

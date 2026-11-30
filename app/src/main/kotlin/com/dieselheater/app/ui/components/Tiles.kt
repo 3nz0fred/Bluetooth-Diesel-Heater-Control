@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
@@ -25,9 +27,12 @@ import androidx.compose.ui.unit.sp
 import com.dieselheater.app.ui.theme.HeaterTokens
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
 
-/** Card shape: 14 dp rounded; in Neon 4 dp with the top-right and bottom-left corners cut 10 dp. */
+/** The one cut-corner size used by every Neon panel, button and banner. */
+internal val NeonCut: Dp = 8.dp
+
+/** Card shape: 14 dp rounded; in Neon the top-right and bottom-left corners cut by [NeonCut]. */
 internal fun HeaterTokens.panelShape(): Shape =
-    if (isNeon) CutCornerShape(topStart = 0.dp, topEnd = 10.dp, bottomEnd = 0.dp, bottomStart = 10.dp) else RoundedCornerShape(14.dp)
+    if (isNeon) CutCornerShape(topStart = 0.dp, topEnd = NeonCut, bottomEnd = 0.dp, bottomStart = NeonCut) else RoundedCornerShape(14.dp)
 
 /** `.tile`: surface fill, 1 px line border, the panel shape. */
 @Composable
@@ -39,6 +44,15 @@ internal fun Panel(modifier: Modifier = Modifier, border: androidx.compose.ui.gr
             .clip(shape)
             .background(t.surface)
             .border(1.dp, border ?: t.line, shape)
+            .then(
+                if (t.isNeon) Modifier.drawBehind {
+                    // corner brackets on the two square corners: precise 1 dp accent L-shapes
+                    val s = 1.dp.toPx(); val l = 9.dp.toPx(); val c = border ?: t.neonAccent; val h = s / 2f
+                    drawLine(c, Offset(0f, h), Offset(l, h), s); drawLine(c, Offset(h, 0f), Offset(h, l), s)
+                    drawLine(c, Offset(size.width - l, size.height - h), Offset(size.width, size.height - h), s)
+                    drawLine(c, Offset(size.width - h, size.height - l), Offset(size.width - h, size.height), s)
+                } else Modifier,
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
     ) { content() }
 }
@@ -61,7 +75,7 @@ fun ReadingTile(key: String, value: String, stale: Boolean = false, modifier: Mo
             Text(
                 key.uppercase(),
                 style = TextStyle(
-                    color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp, letterSpacing = 0.6.sp,
+                    color = t.muted, fontFamily = t.fonts.body, fontSize = if (t.isNeon) 9.sp else 10.sp, letterSpacing = if (t.isNeon) 1.2.sp else 0.6.sp,
                     fontWeight = if (t.isNeon) FontWeight.SemiBold else FontWeight.Normal,
                 ),
                 maxLines = 1,
@@ -81,7 +95,7 @@ fun ReadingTile(key: String, value: String, stale: Boolean = false, modifier: Mo
                 fontFamily = t.fonts.display,
                 fontWeight = FontWeight.Bold,
                 fontSize = if (t.isNeon) 13.sp else 16.sp,
-                shadow = if (t.isNeon) Shadow(t.neonAccent, Offset.Zero, 8f) else null,
+                shadow = if (t.isNeon) Shadow(t.neonAccent, Offset.Zero, 4f) else null,
             ),
             maxLines = 1,
         )

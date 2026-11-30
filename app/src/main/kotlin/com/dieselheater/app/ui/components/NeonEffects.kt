@@ -110,9 +110,10 @@ internal fun Modifier.neonGlow(color: Color, spread: Dp, shape: Shape, enabled: 
     }
 
 /**
- * The centre temperature of the Neon theme with the mockup's glitch: a cyan layer (top 40%) and a
- * magenta layer (bottom 45%) that jump sideways for a moment every ~3 s. The plain white text is drawn
- * first, the tinted layers are slices of the same digits, so the number stays readable at every instant.
+ * The centre temperature of the Neon theme. Restrained: a steady glow, and only rarely (about every 9 s,
+ * for ~0.15 s) a thin cyan / magenta split jumps 2 dp sideways. The plain white digits are always drawn,
+ * the tinted layers are slices of the same digits, so the number stays readable at every instant.
+ * Calm: just the digits with a small glow, nothing moves.
  */
 @Composable
 internal fun GlitchText(
@@ -124,44 +125,36 @@ internal fun GlitchText(
     modifier: Modifier = Modifier,
 ) {
     val d = LocalDensity.current
-    val g1 = loopProgress(3200, calm)
-    val g2 = loopProgress(2700, calm)
-    val three = with(d) { 3.dp.toPx() }
-    val one = with(d) { 1.dp.toPx() }
     val two = with(d) { 2.dp.toPx() }
-    val glowPx = with(d) { 18.dp.toPx() }
-    val wideGlowPx = with(d) { 36.dp.toPx() }
+    val glowPx = with(d) { (if (calm) 6.dp else 12.dp).toPx() }
+    if (calm) {
+        Text(text, modifier, style = style.copy(shadow = androidx.compose.ui.graphics.Shadow(n1, Offset.Zero, glowPx)), textAlign = TextAlign.Center)
+        return
+    }
+    val g1 = loopProgress(9000, calm)
+    val g2 = loopProgress(11000, calm)
     Box(modifier) {
-        // wide soft glow (text-shadow 36px)
-        Text(text, style = style.copy(color = Color.Transparent, shadow = androidx.compose.ui.graphics.Shadow(n1, Offset.Zero, wideGlowPx)), textAlign = TextAlign.Center)
         Text(text, style = style.copy(shadow = androidx.compose.ui.graphics.Shadow(n1, Offset.Zero, glowPx)), textAlign = TextAlign.Center)
-        // gl1: cyan layer, top 40%
         Text(
             text, style = style.copy(color = n2), textAlign = TextAlign.Center,
             modifier = Modifier
                 .graphicsLayer {
-                    val p = g1.value
-                    translationX = if (p in 0.93f..0.96f) -three else if (p >= 0.96f) three else 0f
-                    translationY = if (p in 0.93f..0.96f) -one else if (p >= 0.96f) one else 0f
-                    alpha = 0.7f
+                    translationX = if (g1.value >= 0.985f) -two else 0f
+                    alpha = if (g1.value >= 0.985f) 0.65f else 0f
                 }
                 .drawWithContent { clipRect(top = 0f, bottom = size.height * 0.40f) { this@drawWithContent.drawContent() } },
         )
-        // gl2: magenta layer, bottom 45%
         Text(
             text, style = style.copy(color = n1), textAlign = TextAlign.Center,
             modifier = Modifier
                 .graphicsLayer {
-                    val p = g2.value
-                    translationX = if (p in 0.89f..0.94f) three else if (p >= 0.94f) -two else 0f
-                    translationY = if (p >= 0.94f) one else 0f
-                    alpha = 0.7f
+                    translationX = if (g2.value >= 0.987f) two else 0f
+                    alpha = if (g2.value >= 0.987f) 0.65f else 0f
                 }
                 .drawWithContent { clipRect(top = size.height * 0.55f, bottom = size.height) { this@drawWithContent.drawContent() } },
         )
     }
 }
-
 /** Repeating 1-px line tile for the scanline overlay; rebuilt only when the density changes. */
 private fun scanlineBitmap(periodPx: Int, thicknessPx: Int, colour: Color): ImageBitmap {
     val bmp = ImageBitmap(1, periodPx)
@@ -184,23 +177,24 @@ fun HeaterBackdrop(modifier: Modifier = Modifier, content: @Composable () -> Uni
     val t = LocalHeaterTokens.current
     val calm = LocalCalm.current
     Box(modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().then(if (t.isColourful) Modifier.testTag("backdrop_colourful") else Modifier).heaterBackground(t))
-        if (t.isNeon) ScanlineLayer(calm)
+        Box(Modifier.fillMaxSize().then(if (t.isColourful) Modifier.testTag("backdrop_colourful") else Modifier).heaterBackground(t, calm))
+        if (t.isNeon && !calm) ScanlineLayer(t.neonAccent)
         content()
     }
 }
 
-private fun Modifier.heaterBackground(t: HeaterTokens): Modifier = this
+private fun Modifier.heaterBackground(t: HeaterTokens, calm: Boolean): Modifier = this
     .graphicsLayer {}      // static: rasterised once into its own layer, never re-drawn by animations above it
     .drawWithCache {
         val w = size.width
         val h = size.height
         val step = 34.dp.toPx()
+        val hair = 1.dp.toPx()
         val n1 = t.neonGlow
         val n2 = t.neonAccent
-        val wash = if (t.isNeon) Brush.verticalGradient(0.6f to Color.Transparent, 1f to n1.copy(alpha = 0.18f)) else null
-        val v = n2.copy(alpha = 0.14f)
-        val hz = n2.copy(alpha = 0.10f)
+        val wash = if (t.isNeon) Brush.verticalGradient(0.6f to Color.Transparent, 1f to n1.copy(alpha = if (calm) 0.07f else 0.12f)) else null
+        val v = n2.copy(alpha = 0.07f)
+        val hz = n2.copy(alpha = 0.05f)
         // colourful: radial-gradient(120% 80% at 0% 0%, violet, transparent 55%) etc. (elliptical)
         class Glow(val cx: Float, val cy: Float, val rx: Float, val ry: Float, val brush: Brush)
         val glows = if (t.isColourful) {
@@ -223,28 +217,32 @@ private fun Modifier.heaterBackground(t: HeaterTokens): Modifier = this
             if (wash != null) {
                 drawRect(wash)
                 var x = 0f
-                while (x < w) { drawLine(v, Offset(x, 0f), Offset(x, h), 1f); x += step }
+                while (x < w) { drawLine(v, Offset(x, 0f), Offset(x, h), hair); x += step }
                 var y = 0f
-                while (y < h) { drawLine(hz, Offset(0f, y), Offset(w, y), 1f); y += step }
+                while (y < h) { drawLine(hz, Offset(0f, y), Offset(w, y), hair); y += step }
             }
         }
     }
 
+/**
+ * Neon only, never when calm: a very faint fine-line tile plus one soft bright band that sweeps down the
+ * screen every 9 s. Both sit BEHIND the content, so text stays crisp.
+ */
 @Composable
-private fun ScanlineLayer(calm: Boolean) {
+private fun ScanlineLayer(colour: Color) {
     val d = LocalDensity.current
-    val period = with(d) { 3.dp.toPx() }.roundToInt().coerceAtLeast(3)
-    val thick = with(d) { 1.dp.toPx() }.roundToInt().coerceAtLeast(1)
-    val shader = remember(period, thick) {
-        ImageShader(scanlineBitmap(period, thick, Color.White.copy(alpha = 0.035f)), TileMode.Repeated, TileMode.Repeated)
+    val period = with(d) { 4.dp.toPx() }.roundToInt().coerceAtLeast(3)
+    val shader = remember(period) {
+        ImageShader(scanlineBitmap(period, 1, Color.White.copy(alpha = 0.022f)), TileMode.Repeated, TileMode.Repeated)
     }
     val brush = remember(shader) { ShaderBrush(shader) }
-    val scroll = loopProgress(7000, calm)
+    val band = with(d) { 48.dp.toPx() }
+    val bandBrush = remember(band, colour) {
+        Brush.verticalGradient(0f to Color.Transparent, 0.9f to colour.copy(alpha = 0.06f), 1f to colour.copy(alpha = 0.12f), startY = 0f, endY = band)
+    }
+    val sweep = loopProgress(9000, calm = false)
     Canvas(Modifier.fillMaxSize().graphicsLayer {}) {
-        // 300 px per 7 s as in the mockup; the pattern repeats every [period], so wrap the offset.
-        val offset = (scroll.value * 300.dp.toPx()) % period
-        translate(0f, offset - period) {
-            drawRect(brush, topLeft = Offset.Zero, size = Size(size.width, size.height + period * 2))
-        }
+        drawRect(brush)
+        translate(0f, -band + sweep.value * (size.height + band)) { drawRect(bandBrush, size = Size(size.width, band)) }
     }
 }

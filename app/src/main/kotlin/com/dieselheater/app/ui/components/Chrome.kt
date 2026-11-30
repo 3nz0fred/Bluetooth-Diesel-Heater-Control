@@ -51,10 +51,10 @@ import com.dieselheater.app.ui.theme.LocalHeaterTokens
 @Composable
 fun EStopButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val t = LocalHeaterTokens.current
-    val shape = if (t.isNeon) CutCornerShape(topStart = 6.dp, topEnd = 0.dp, bottomEnd = 6.dp, bottomStart = 0.dp) else RoundedCornerShape(10.dp)
+    val shape = if (t.isNeon) CutCornerShape(topStart = NeonCut, topEnd = 0.dp, bottomEnd = NeonCut, bottomStart = 0.dp) else RoundedCornerShape(10.dp)
     Box(
         modifier
-            .neonGlow(t.dangerText, 10.dp, shape, enabled = t.isNeon)
+            .neonGlow(t.dangerText, 6.dp, shape, enabled = t.isNeon)
             .clip(shape)
             .background(t.dangerFill)
             .border(if (t.isNeon) 1.5.dp else 0.dp, if (t.isNeon) t.dangerText else Color.Transparent, shape)
@@ -86,7 +86,7 @@ fun StatusHeader(name: String, link: String, onEStop: () -> Unit, modifier: Modi
                 name,
                 style = if (t.isNeon) TextStyle(
                     color = t.accentText, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.6.sp,
-                    shadow = Shadow(t.neonAccent, Offset.Zero, 16f),
+                    shadow = Shadow(t.neonAccent, Offset.Zero, 8f),
                 ) else TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp),
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

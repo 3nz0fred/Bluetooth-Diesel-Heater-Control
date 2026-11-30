@@ -134,13 +134,16 @@ what changed in each version is in [CHANGELOG.md](CHANGELOG.md), and how the app
 
 The protocol tests compare the Kotlin code with reference results recorded from the Windows app
 (`core/src/test/resources/vectors/`, checked in). To regenerate them, check this repository out as
-an `android` folder inside the Windows app's repository (Diesel-Heater-BL-App) and run
+an `android` folder inside the Windows app's repository (Bluetooth-Diesel-Heater-Control-Windows) and run
 `..\.venv\Scripts\python.exe tools\gen_vectors.py` from it.
 
 ## Back up your signing key
-> **Back up your signing key.** The release key is `%USERPROFILE%\.android-keys\sunster-heater.jks`,
-> and its settings are in `android\keystore.properties`. Neither file is in the repository.
-> Copy both somewhere safe, such as an encrypted drive or a password manager.
+> **Back up your signing key.** Since 2.1.0 the release key is
+> `%USERPROFILE%\.android-keysluetooth-diesel-heater-control.jks`. Keep the older key
+> (`sunster-heater.jks`) and `bluetooth-diesel-heater-control.lineage` in the same folder, because
+> the build signs with both so that older installs accept the update. The passwords are in
+> `android\keystore.properties`. None of these files are in the repository.
+> Copy them all somewhere safe, such as an encrypted drive or a password manager.
 >
 > Without them, a future update can't install over this app. You would have to uninstall it,
 > which deletes its settings and fuel history.

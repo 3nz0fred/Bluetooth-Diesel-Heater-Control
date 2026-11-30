@@ -60,7 +60,7 @@ internal fun HeaterTokens.look(kind: ActionKind): ButtonLook = when (kind) {
 
 /** Rounded (16 dp) normally; cut top-left / bottom-right corners (8 dp) in Neon. */
 internal fun HeaterTokens.buttonShape(): Shape =
-    if (isNeon) CutCornerShape(topStart = 8.dp, topEnd = 0.dp, bottomEnd = 8.dp, bottomStart = 0.dp) else RoundedCornerShape(16.dp)
+    if (isNeon) CutCornerShape(topStart = NeonCut, topEnd = 0.dp, bottomEnd = NeonCut, bottomStart = 0.dp) else RoundedCornerShape(16.dp)
 
 /**
  * A button that fires only after being held for [holdMs] (default 600 ms), so a touch in a pocket can
