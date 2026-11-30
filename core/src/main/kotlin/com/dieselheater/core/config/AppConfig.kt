@@ -10,7 +10,7 @@ private val HEX_RE = Regex("^#[0-9a-fA-F]{6}$")
 private val THEMES = setOf("system", "light", "dark", "colourful", "neon")
 private val BOOLS = setOf(
     "auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
-    "calm_visuals", "battery_prompt_shown", "background_connection", "diagnostics_log",
+    "calm_visuals", "battery_prompt_shown", "background_connection", "diagnostics_log", "update_check",
 )
 private val LEAVE_MODES = setOf("finish", "disconnect")
 private val INT_RANGES = mapOf(
@@ -72,6 +72,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             "background_connection" to JsonPrimitive(true),   // false: leaving the app ends the Bluetooth connection
             "diagnostics_log" to JsonPrimitive(true),         // false: no frames or notes are recorded or kept
             "background_leave_mode" to JsonPrimitive("finish"), // with it off and a programme running: "finish" | "disconnect"
+            "update_check" to JsonPrimitive(false),          // true: look for a newer release at most once a day
         )
 
         private val pretty = Json { prettyPrint = true; prettyPrintIndent = "  " }
@@ -158,6 +159,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     val batteryPromptShown get() = flag("battery_prompt_shown")
     val backgroundConnection get() = flag("background_connection")
     val diagnosticsLog get() = flag("diagnostics_log")
+    val updateCheck get() = flag("update_check")
     val backgroundLeaveMode get() = str("background_leave_mode")
 
     /** Coerced value of a known key (null for an unknown key). */

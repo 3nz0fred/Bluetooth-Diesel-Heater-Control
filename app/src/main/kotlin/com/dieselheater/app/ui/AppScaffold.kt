@@ -49,6 +49,7 @@ import com.dieselheater.app.ui.components.NavIcon
 import com.dieselheater.app.ui.screens.ConnectScreen
 import com.dieselheater.app.ui.screens.DashboardScreen
 import com.dieselheater.app.ui.screens.HistoryScreen
+import com.dieselheater.app.ui.screens.InfoScreen
 import com.dieselheater.app.ui.screens.LogScreen
 import com.dieselheater.app.ui.screens.SettingsScreen
 import com.dieselheater.app.ui.theme.HeaterTheme
@@ -69,7 +70,7 @@ enum class WidthClass {
     }
 }
 
-private val Tabs = listOf(NavIcon.Heater to "Heater", NavIcon.History to "History", NavIcon.Settings to "Settings", NavIcon.Log to "Log")
+private val Tabs = listOf(NavIcon.Heater to "Heater", NavIcon.History to "History", NavIcon.Settings to "Settings", NavIcon.Log to "Log", NavIcon.Info to "Info")
 
 /**
  * The whole app UI: the theme from the settings (`theme`, `neon_glow`, `neon_accent`, `calm_visuals`), the backdrop and
@@ -135,7 +136,8 @@ fun AppScaffold(vm: HeaterViewModel, widthOverrideDp: Int? = null) {
                     0 -> HeaterTab(vm, width)
                     1 -> HistoryScreen(vm, width.wide)
                     2 -> SettingsScreen(vm, width.wide)
-                    else -> LogScreen(vm, width.wide)
+                    3 -> LogScreen(vm, width.wide)
+                    else -> InfoScreen(vm, width.wide)
                 }
                 SnackbarHost(
                     snackbar,

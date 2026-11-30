@@ -423,6 +423,14 @@ private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement
         ) {
             SettingSwitch(keepLog, { vm.saveConfig(mapOf("diagnostics_log" to JsonPrimitive(it))) }, "app_diagnostics_log", "Keep a diagnostics log")
         }
+        val autoUpdate = cfg.bool("update_check")
+        SettingRow(
+            "Check for updates automatically",
+            help = if (autoUpdate) "Looks on GitHub for a newer version, at most once a day, when the app opens. It never installs by itself."
+            else "Off: the app only looks for updates when you tap Check for updates on the Info tab.",
+        ) {
+            SettingSwitch(autoUpdate, { vm.saveConfig(mapOf("update_check" to JsonPrimitive(it))) }, "app_update_check", "Check for updates automatically")
+        }
         if (!stay) {
             val mode = cfg.string("background_leave_mode", "finish")
             SettingRow(

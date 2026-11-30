@@ -198,4 +198,14 @@ class AppConfigTest {
         assertTrue(AppConfig.load("""{"diagnostics_log": "no"}""").diagnosticsLog)
         assertEquals(b(true), AppConfig.DEFAULTS["diagnostics_log"])
     }
+
+    @Test
+    fun `update_check_defaults_off_and_only_takes_booleans`() {
+        val cfg = AppConfig.load(null)
+        assertFalse(cfg.updateCheck)
+        cfg.set("update_check", b(true))
+        assertTrue(cfg.updateCheck)
+        cfg.set("update_check", s("false"))
+        assertTrue(cfg.updateCheck)
+    }
 }

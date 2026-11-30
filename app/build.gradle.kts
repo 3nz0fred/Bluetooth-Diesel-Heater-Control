@@ -86,3 +86,15 @@ dependencies {
     androidTestImplementation(libs.androidx.test.uiautomator)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
+
+// THIRD_PARTY_NOTICES.md at the repository root is shown on the Info tab: copy it into the app's assets at build time.
+val copyNotices = tasks.register<Copy>("copyNotices") {
+    from(rootProject.file("THIRD_PARTY_NOTICES.md"))
+    into(layout.buildDirectory.dir("generated/notices"))
+}
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addStaticSourceDirectory(layout.buildDirectory.dir("generated/notices").get().asFile.absolutePath)
+    }
+}
+tasks.named("preBuild") { dependsOn(copyNotices) }

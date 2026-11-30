@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleDemo(intent)
         // "Reconnect on launch": not when the demo heater was asked for
         if (intent?.getBooleanExtra(EXTRA_DEMO, false) != true) vm.autoConnectOnLaunch()
+        if (savedInstanceState == null) vm.autoUpdateCheck()
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -12,7 +12,15 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.viewModelScope
+import com.dieselheater.app.BuildConfig
 import com.dieselheater.app.HeaterApp
+import com.dieselheater.app.update.GitHubReleaseSource
+import com.dieselheater.app.update.ReleaseInfo
+import com.dieselheater.app.update.ReleaseSource
+import com.dieselheater.app.update.UpdateState
+import com.dieselheater.app.update.Updater
+import com.dieselheater.app.update.autoCheckDue
+import com.dieselheater.app.update.updateBlock
 import com.dieselheater.app.ui.components.ColourMath
 import com.dieselheater.app.service.BatteryExemption
 import com.dieselheater.app.service.HeaterService
@@ -299,6 +307,61 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
      * picked up any saved programme, connect to the last heater if [shouldAutoConnect] allows. [bluetoothOn] is
      * replaceable for tests.
      */
+    // ---------------------------------------------------------------- updates
+    /** Where the newest release comes from (GitHub); a test swaps in a fake. */
+    @Volatile var releaseSource: ReleaseSource = GitHubReleaseSource()
+
+    val updater = Updater(app, viewModelScope, { releaseSource }, BuildConfig.VERSION_NAME)
+
+    fun checkForUpdates() = updater.checkAsync()
+
+    /** "Check for updates automatically": at most once a day, silently; only a newer release says anything. */
+    fun autoUpdateCheck() {
+        viewModelScope.launch {
+            val svc = service.filterNotNull().first()
+            val cfg = try { svc.config() } catch (e: CancellationException) { throw e } catch (e: Exception) { return@launch }
+            val prefs = app.getSharedPreferences("updates", android.content.Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            if (!autoCheckDue(cfg.bool("update_check"), prefs.getLong("last_check", 0L), now)) return@launch
+            prefs.edit().putLong("last_check", now).apply()
+            updater.check(silent = true)
+            (updater.state.value as? UpdateState.Available)?.let { message("Version ${it.info.version} of Sunster Heater is available. See the Info tab.") }
+        }
+    }
+
+    /** "Download and install": refused during a programme; first sends the user to allow installs from this app. */
+    fun downloadUpdate(ctx: android.content.Context, info: ReleaseInfo) {
+        updateBlock(snapshot.value)?.let { message(it, error = true); return }
+        if (!Updater.mayInstall(ctx)) {
+            message("Allow Sunster Heater to install apps, then come back and tap Download and install again.")
+            launchSafely(ctx, Updater.allowInstallIntent(ctx), BatteryExemption.appDetailsIntent(ctx))
+            return
+        }
+        updater.installWhenReady = true
+        updater.download(info)
+    }
+
+    /** Start Android's installer for the verified download (checked again here: nothing may have changed it since). */
+    fun installUpdate(ctx: android.content.Context) {
+        val ready = updater.state.value as? UpdateState.Ready ?: return
+        updateBlock(snapshot.value)?.let { message(it, error = true); return }
+        viewModelScope.launch {
+            val problem = withContext(Dispatchers.IO) { Updater.verify(ctx, ready.file) }
+            if (problem != null) {
+                ready.file.delete()
+                message(problem, error = true)
+                updater.reset()
+                return@launch
+            }
+            if (!Updater.mayInstall(ctx)) {
+                message("Allow Sunster Heater to install apps, then tap Install again.")
+                launchSafely(ctx, Updater.allowInstallIntent(ctx), BatteryExemption.appDetailsIntent(ctx))
+                return@launch
+            }
+            launchSafely(ctx, Updater.installIntent(ctx, ready.file), BatteryExemption.appDetailsIntent(ctx))
+        }
+    }
+
     fun autoConnectOnLaunch(bluetoothOn: () -> Boolean = ::bluetoothIsOn) {
         if (autoConnectTried) return
         autoConnectTried = true

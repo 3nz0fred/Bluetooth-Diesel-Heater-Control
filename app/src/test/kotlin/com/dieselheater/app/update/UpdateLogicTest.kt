@@ -1,0 +1,144 @@
+package com.dieselheater.app.update
+
+import com.dieselheater.app.ui.EmptySnapshot
+import com.dieselheater.core.controller.Snapshot
+import com.dieselheater.core.programs.ProgramStatus
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class UpdateLogicTest {
+    @Test
+    fun versions_compare_numerically_not_as_text() {
+        assertTrue(isNewerVersion("1.0.10", "1.0.9"))
+        assertTrue(isNewerVersion("2.0.0", "1.0.3"))
+        assertTrue(isNewerVersion("v2.0.0", "1.9.9"))
+        assertTrue(isNewerVersion("1.1", "1.0.9"))
+        assertFalse(isNewerVersion("1.0.3", "1.0.3"))
+        assertFalse(isNewerVersion("1.0", "1.0.0"))
+        assertFalse(isNewerVersion("1.0.2", "1.0.3"))
+    }
+
+    @Test
+    fun a_prerelease_is_older_than_its_release_and_junk_is_never_newer() {
+        assertTrue(isNewerVersion("2.0.0", "2.0.0-beta1"))
+        assertFalse(isNewerVersion("2.0.0-beta1", "2.0.0"))
+        assertTrue(isNewerVersion("2.0.1-beta1", "2.0.0"))
+        assertFalse(isNewerVersion("latest", "1.0.0"))
+        assertFalse(isNewerVersion("", "1.0.0"))
+        assertFalse(isNewerVersion("1.0.1", "garbage"))
+        assertNull(parseVersion("1..2"))
+        assertNull(parseVersion("1.2.x"))
+    }
+
+    private fun release(tag: String = "v2.0.0", vararg assets: Pair<String, String>, draft: Boolean = false, body: String? = "Notes") =
+        buildString {
+            append("""{"tag_name":"$tag","draft":$draft,"body":${if (body == null) "null" else "\"$body\""},"assets":[""")
+            append(assets.joinToString(",") { (n, u) -> """{"name":"$n","browser_download_url":"$u","size":1234}""" })
+            append("]}")
+        }
+
+    @Test
+    fun the_apk_asset_is_picked_by_name() {
+        val json = release(
+            "v2.0.0",
+            "SunsterHeater-2.0.0.apk.sha256" to "https://x/sum", "notes.txt" to "https://x/n",
+            "SunsterHeater-1.9.0.apk" to "https://x/old", "SunsterHeater-2.0.0.apk" to "https://x/new",
+        )
+        val r = parseRelease(json) as ReleaseParse.Found
+        assertEquals("2.0.0", r.info.version)
+        assertEquals("https://x/new", r.info.apkUrl)
+        assertEquals("SunsterHeater-2.0.0.apk", r.info.apkName)
+        assertEquals("Notes", r.info.notes)
+        assertEquals(1234L, r.info.sizeBytes)
+    }
+
+    @Test
+    fun any_sunster_apk_is_the_fallback_but_others_are_not_taken() {
+        val one = parseRelease(release("v2.0.0", "SunsterHeater-2.0.0-universal.apk" to "https://x/u")) as ReleaseParse.Found
+        assertEquals("https://x/u", one.info.apkUrl)
+        assertTrue(parseRelease(release("v2.0.0", "other.apk" to "https://x/o", "SunsterHeater-2.0.0.zip" to "https://x/z")) is ReleaseParse.NoApk)
+        assertTrue(parseRelease(release("v2.0.0")) is ReleaseParse.NoApk)
+    }
+
+    @Test
+    fun a_non_https_download_address_is_refused() {
+        assertTrue(parseRelease(release("v2.0.0", "SunsterHeater-2.0.0.apk" to "http://x/a")) is ReleaseParse.NoApk)
+    }
+
+    @Test
+    fun a_draft_bad_json_or_missing_tag_is_invalid() {
+        assertTrue(parseRelease(release("v2.0.0", "SunsterHeater-2.0.0.apk" to "https://x/a", draft = true)) is ReleaseParse.Invalid)
+        assertTrue(parseRelease("not json") is ReleaseParse.Invalid)
+        assertTrue(parseRelease("[]") is ReleaseParse.Invalid)
+        assertTrue(parseRelease("""{"assets":[]}""") is ReleaseParse.Invalid)
+        assertTrue(parseRelease(release("nonsense", "SunsterHeater-2.0.0.apk" to "https://x/a")) is ReleaseParse.Invalid)
+    }
+
+    @Test
+    fun missing_notes_become_empty() {
+        val r = parseRelease(release("v2.0.0", "SunsterHeater-2.0.0.apk" to "https://x/a", body = null)) as ReleaseParse.Found
+        assertEquals("", r.info.notes)
+    }
+
+    private fun snap(program: ProgramStatus? = null, exitPending: Boolean = false): Snapshot =
+        EmptySnapshot.copy(program = program, exitPending = exitPending)
+
+    private fun status(program: String? = null, emergency: String? = null, finishing: String? = null) =
+        ProgramStatus(program, null, null, null, null, emergency, finishing, null)
+
+    @Test
+    fun updating_is_allowed_when_nothing_is_happening() {
+        assertNull(updateBlock(snap()))
+        assertNull(updateBlock(snap(status())))
+    }
+
+    @Test
+    fun updating_is_refused_during_a_programme_an_emergency_stop_or_an_exit() {
+        assertNotNull(updateBlock(snap(status(program = "turbo"))))
+        assertNotNull(updateBlock(snap(status(emergency = "sending"))))
+        assertNotNull(updateBlock(snap(status(finishing = "stop"))))
+        assertNotNull(updateBlock(snap(exitPending = true)))
+    }
+
+    @Test
+    fun an_emergency_stop_that_has_settled_does_not_block() {
+        assertNull(updateBlock(snap(status(emergency = "confirmed"))))
+    }
+
+    @Test
+    fun the_signature_must_match_the_installed_app() {
+        val a = setOf("aa11")
+        assertEquals(SignatureCheck.OK, checkSignature("p", a, "p", setOf("aa11")))
+        assertEquals(SignatureCheck.WRONG_PACKAGE, checkSignature("p", a, "q", a))
+        assertEquals(SignatureCheck.WRONG_PACKAGE, checkSignature("p", a, null, a))
+        assertEquals(SignatureCheck.WRONG_SIGNER, checkSignature("p", a, "p", setOf("bb22")))
+        assertEquals(SignatureCheck.WRONG_SIGNER, checkSignature("p", a, "p", setOf("aa11", "bb22")))
+        assertEquals(SignatureCheck.NO_SIGNATURE, checkSignature("p", a, "p", emptySet()))
+        assertEquals(SignatureCheck.NO_SIGNATURE, checkSignature("p", emptySet(), "p", setOf("aa11")))
+    }
+
+    @Test
+    fun the_automatic_check_runs_at_most_once_a_day_and_only_when_on() {
+        val day = 24 * 3600_000L
+        assertFalse(autoCheckDue(false, 0, 10 * day))
+        assertTrue(autoCheckDue(true, 0, 10 * day))
+        assertFalse(autoCheckDue(true, 10 * day - 1000, 10 * day))
+        assertTrue(autoCheckDue(true, 9 * day, 10 * day))
+        assertTrue(autoCheckDue(true, 20 * day, 10 * day))        // the clock went back: check again
+    }
+
+    @Test
+    fun notices_markdown_is_made_readable() {
+        val md = "# Third-party notices\n\nSee [LICENSE](LICENSE) and <https://a.b/c>.\n\n| Component | Version |\n|---|---|\n| `kotlin` | 2.4 |\n"
+        val out = plainNotice(md)
+        assertTrue(out.startsWith("Third-party notices"))
+        assertTrue(out.contains("See LICENSE and https://a.b/c."))
+        assertTrue(out.contains("kotlin - 2.4"))
+        assertFalse(out.contains("|"))
+        assertFalse(out.contains("`"))
+    }
+}

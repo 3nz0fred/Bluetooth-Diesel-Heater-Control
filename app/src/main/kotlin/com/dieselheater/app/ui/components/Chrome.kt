@@ -106,6 +106,7 @@ enum class NavIcon(val d: String) {
     History("M3 20h18M5 16l4-5 4 3 6-8"),
     Settings("M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"),
     Log("M3 12h4l3-7 4 14 3-7h4"),
+    Info("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v6M12 7.5h0"),
 }
 
 private val NavGlowStroke = Stroke(5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
