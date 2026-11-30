@@ -468,6 +468,13 @@ private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement
             SettingSwitch(cfg.bool("fan_only_opt_in"), { vm.saveConfig(mapOf("fan_only_opt_in" to JsonPrimitive(it))) }, "app_fan_only", "Try fan-only")
         }
         SettingRow(
+            "Experimental controls for this heater", experimental = true,
+            help = "Hcalory heaters are read-only by default: the app shows their readings but won't start, stop or change them, " +
+                "because their start/stop commands aren't confirmed on every model. Turn this on to try them, with the heater in sight.",
+        ) {
+            SettingSwitch(cfg.bool("hcalory_controls_opt_in"), { vm.saveConfig(mapOf("hcalory_controls_opt_in" to JsonPrimitive(it))) }, "app_hcalory_controls", "Experimental controls")
+        }
+        SettingRow(
             "Reset hints", stacked = true,
             help = "Some explanations appear only once, with a \"Don't show this again\" button. This shows every one you dismissed again.",
         ) {

@@ -158,4 +158,66 @@ class NeoTest {
         assertNull(p.frameLength(H("5a")))
         assertNull(p.frameLength(H("0025")))
     }
+
+    @Test
+    fun `state 170 is cleaning, a running phase`() {
+        val p = NeoProtocol()
+        p.parse(status5a25(state = 170))
+        assertEquals("cleaning", p.state.phase)
+        assertEquals(170, p.state.phaseRaw)
+        assertEquals(true, p.state.powerOn)
+        p.parse(status5a25(state = 160))
+        assertEquals("standby", p.state.phase)
+        assertEquals(false, p.state.powerOn)
+    }
+
+    @Test
+    fun `level to target ladder`() {
+        assertEquals(listOf(8, 11, 14, 17, 20, 23, 26, 29, 32, 35), (1..10).map { neoLevelTarget(it) })
+        assertEquals(8, neoLevelTarget(0))
+        assertEquals(35, neoLevelTarget(11))
+        val p = NeoProtocol()
+        p.parse(status5a25(runType = 1, target = 4))
+        assertEquals("level", p.state.mode)
+        assertEquals(4, p.state.setLevel)
+        assertEquals("17 °C", p.state.info["Level target"])
+        p.parse(status5a25(runType = 2, target = 22))
+        assertNull(p.state.info["Level target"])
+    }
+
+    @Test
+    fun `config bytes 13 to 16 are shown but never written back`() {
+        val body = ByteArray(20)
+        body[2] = 5; body[3] = 35
+        val p = NeoProtocol()
+        val frame = framed(0x5C, body)
+        frame[13] = 2; frame[14] = 1; frame[15] = 10; frame[16] = 22     // the CRC is not checked on this reply
+        assertFalse(p.parse(frame))
+        assertEquals("Max heat", p.state.info["Work mode"])
+        assertEquals("On", p.state.info["Auto start/stop"])
+        assertEquals("10 L", p.state.info["Tank"])
+        assertEquals("22 ml", p.state.info["Pump flow"])
+        frame[13] = 1; frame[14] = 0; frame[15] = 7; frame[16] = 99
+        p.parse(frame)
+        assertEquals("Normal", p.state.info["Work mode"])
+        assertEquals("Off", p.state.info["Auto start/stop"])
+        assertEquals("7 L", p.state.info["Tank"])
+        assertEquals("Unknown (99)", p.state.info["Pump flow"])
+        frame[13] = 9; frame[15] = 3
+        p.parse(frame)
+        assertEquals("Unknown (9)", p.state.info["Work mode"])
+        assertEquals("Unknown (3)", p.state.info["Tank"])
+        // no new setting is offered: only the existing commands exist
+        assertTrue(p.capabilities().settings.isEmpty())
+    }
+
+    @Test
+    fun `a short config reply leaves the config readings alone`() {
+        val p = NeoProtocol()
+        p.parse(framed(0x5C, ByteArray(6).also { it[2] = 5; it[3] = 35 }))
+        assertNull(p.state.info["Tank"])
+        p.parse(framed(0x5C, ByteArray(20).also { it[2] = 5; it[3] = 35 }))     // all four bytes zero
+        assertNull(p.state.info["Tank"])
+        assertEquals(5 to 35, p.capabilities().tempRange)
+    }
 }

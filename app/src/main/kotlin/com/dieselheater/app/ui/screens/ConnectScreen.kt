@@ -249,7 +249,7 @@ fun ConnectScreen(vm: HeaterViewModel) {
                 )
             }
             Text(
-                "The heater talks to one device at a time: close the PC app or the Sunster phone app first.",
+                "The heater talks to one device at a time: close the PC app or the heater maker's phone app first.",
                 style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
             )
         }

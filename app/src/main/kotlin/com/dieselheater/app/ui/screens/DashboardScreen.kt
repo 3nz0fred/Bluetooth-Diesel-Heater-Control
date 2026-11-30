@@ -42,6 +42,7 @@ import com.dieselheater.app.ui.LocalCornerInsets
 import com.dieselheater.app.ui.disconnectWarning
 import androidx.compose.foundation.layout.absolutePadding
 import com.dieselheater.app.ui.isOn
+import com.dieselheater.app.ui.controllable
 import com.dieselheater.app.ui.live
 import com.dieselheater.app.ui.stale
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
@@ -171,6 +172,9 @@ private fun Banners(snap: Snapshot, vm: HeaterViewModel) {
                 "No reply from the heater for ${Math.round(snap.statusAge ?: 0.0)} s. These readings may be out of date.", msgStyle, danger = true,
             )
         }
+        snap.controlsLocked?.let { why ->
+            StatusNote(why, msgStyle, danger = false)
+        }
         snap.notice?.let { n ->
             StatusNote(n, msgStyle, danger = false, action = "Dismiss", onAction = vm::clearNotice)
         }
@@ -183,7 +187,7 @@ private fun DialSection(vm: HeaterViewModel, snap: Snapshot) {
     val t = LocalHeaterTokens.current
     val s = snap.state ?: return
     val unit = s.tempUnit ?: "C"
-    val live = snap.live
+    val live = snap.controllable
     val mode = (vm.pendingFor("mode")?.value as? String) ?: s.mode
     val target = vm.targetDraft ?: (vm.pendingFor("temp")?.value as? Double) ?: s.setTemp
     val level = (vm.pendingFor("level")?.value as? Int) ?: s.setLevel
@@ -223,6 +227,7 @@ internal fun statusText(snap: Snapshot): String {
             else if (s.setLevel != null && s.setLevel != 0) "Heating at level ${s.setLevel}" else "Heating"
         "cooldown" -> "Cooling down. The fan runs until the heat exchanger is cool."
         "shutting_down" -> "Shutting down"
+        "cleaning" -> "Cleaning: the heater is burning off carbon"
         "ventilation" -> "Fan only, no fuel burning"
         "off", "standby" -> ""          // the phase tracker already says "Standby"
         else -> if (s.powerOn == true) "Running" else ""

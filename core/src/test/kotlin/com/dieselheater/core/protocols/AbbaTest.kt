@@ -123,4 +123,18 @@ class AbbaTest {
         assertNull(p.frameLength(H("baab04cc")))
         assertNull(p.frameLength(H("abba24ec")))
     }
+
+    @Test
+    fun `extra vectors from the research note`() {
+        assertEquals("baab04cc00000035", buildAbba(0xCC, 0).hex())      // poll
+        assertEquals("baab04bba20000c6", buildAbba(0xBB, 0xA2).hex())   // gear up
+        assertEquals("baab04bba30000c7", buildAbba(0xBB, 0xA3).hex())   // gear down
+        assertEquals("baab04bba10000c5", buildAbba(0xBB, 0xA1).hex())   // power
+        assertEquals("baab04bba40000c8", buildAbba(0xBB, 0xA4).hex())   // ventilation / off
+        val p = AbbaProtocol()
+        p.parse(S1)
+        p.state.setLevel = 3
+        assertEquals(listOf("baab04bba20000c6"), p.cmdLevel(4).map { it.hex() })
+        assertEquals(listOf("baab04bba30000c7"), p.cmdLevel(2).map { it.hex() })
+    }
 }

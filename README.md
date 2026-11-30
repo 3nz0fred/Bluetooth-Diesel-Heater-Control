@@ -69,7 +69,8 @@ The layout keeps clear of rounded screen corners and camera cut-outs on every de
 ### Themes
 Pick a theme in Settings: **System** (follows your phone's light or dark setting), **Light**,
 **Dark**, **Colourful** or **Neon**. Neon has five presets (Synthwave, Acid, Blade, Ice and
-Inferno) and a custom glow and accent colour. **Calm visuals** turns off most animation. The
+Inferno) and a custom glow and accent colour. The flame, glow plug and fan are animated and follow
+the heater level. **Calm visuals** makes them still icons with no sparks or glow effects. The
 app also follows Android's "Remove animations" setting.
 
 ### Programmes and safety
@@ -94,6 +95,8 @@ target, whether the heater is in range, and any programme countdown. It has **St
 - **Quiet reconnect:** if the heater goes out of range, the app reconnects by itself as soon as it is seen again.
 - **Endings out of range:** if a turbo or burn-off ends while the heater is out of range, the ending is sent the moment the link is back. The phone vibrates once when the link drops during a programme, so you know the heater is still at its programme level.
 - **Alerts (vibrate):** a fault code appears, fuel is low, supply voltage is low, CO is high, a programme finishes or fails, or an emergency stop is confirmed or fails. Each one alerts once per occurrence.
+- **Notifications** (Settings): one switch for all alerts, or a switch each for connection, faults and low voltage, fuel, and programme results. Carbon monoxide and emergency-stop results are always shown. The ongoing status notification can be made minimal, and a button opens Android's own notification settings.
+- **"Why did my turbo end?"** If a turbo or burn-off was cut short (the link dropped, or you left the app with the background connection off), the app puts your previous setting back when it can and explains why in a pop-up with **OK**, **Don't show this again** and **Open settings**. Settings > **Reset hints** brings it back.
 - **Swiping the app away** from Recents finishes safely, like closing the Windows app: a running programme is ended and the heater is stopped (a shutdown burn-off is skipped). If an ending is still owed and the heater is out of range, the app stays running and the notification says "Finishing turbo when the heater is back in range". Tap **Abandon** on that notification to drop it.
 - **Android stopping the app:** if the phone kills the app, the saved programme resumes when it restarts, with a notice such as "The phone stopped the app — resumed turbo". Saved programmes older than 12 hours are discarded.
 
@@ -105,8 +108,10 @@ The app supports and auto-detects all of them:
 |---|---|---|
 | AirHeaterBLE AA55 / AA66 (plain + encrypted) | AirHeaterBLE | Full |
 | Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Full |
-| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level, room temp, voltage, altitude. Other readings aren't publicly documented yet; use Settings > Advanced > Export log to capture them |
+| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level, room temp, voltage, altitude, cleaning phase, tank/pump/work-mode settings (shown, not changed). Other readings aren't publicly documented yet; use Settings > Advanced > Export log to capture them |
 | HeaterCC "ABBA" | AirHeaterCC | Full |
+| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | **Read-only unless experimental:** readings always; start/stop/level/target only after Settings > Advanced > Experimental controls for this heater, because the command details come from unconfirmed community research |
+| Hcalory MVP2 (BD39), HeatGenie / Boygu (181A), Webasto Cronus | Hcalory, HeatGenie, ThermoConnect | **Recognised only:** the app says so and sends nothing. Send a diagnostics log so support can be added |
 
 Protocol details and sources: [docs/protocol-research.md](../docs/protocol-research.md).
 Settings marked **Experimental** are documented by the community but not confirmed on every model.

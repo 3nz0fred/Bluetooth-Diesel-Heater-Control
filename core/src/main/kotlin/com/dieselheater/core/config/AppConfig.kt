@@ -9,7 +9,7 @@ private val HEX_RE = Regex("^#[0-9a-fA-F]{6}$")
 
 private val THEMES = setOf("system", "light", "dark", "colourful", "neon")
 private val BOOLS = setOf(
-    "auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
+    "auto_connect", "fan_only_opt_in", "hcalory_controls_opt_in", "burn_off_on_start", "burn_off_on_stop",
     "calm_visuals", "battery_prompt_shown", "background_connection", "diagnostics_log", "update_check",
     "notify_alerts", "notify_status", "notify_link", "notify_faults", "notify_fuel", "notify_programme",
 )
@@ -61,6 +61,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             "last_device_name" to JsonPrimitive(""),
             "poll_interval_s" to JsonPrimitive(1.0),
             "fan_only_opt_in" to JsonPrimitive(false), // experimental fan-only on boards not known to support it
+            "hcalory_controls_opt_in" to JsonPrimitive(false), // experimental: allow start/stop/level/target on Hcalory heaters (read-only otherwise)
             "burn_off_minutes" to JsonPrimitive(10),
             "burn_off_on_start" to JsonPrimitive(false),
             "burn_off_on_stop" to JsonPrimitive(false),
@@ -156,6 +157,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     val lastDeviceName get() = str("last_device_name")
     val pollIntervalS get() = num("poll_interval_s")
     val fanOnlyOptIn get() = flag("fan_only_opt_in")
+    val hcaloryControlsOptIn get() = flag("hcalory_controls_opt_in")
     val burnOffMinutes get() = (effective("burn_off_minutes") as JsonPrimitive).int
     val burnOffOnStart get() = flag("burn_off_on_start")
     val burnOffOnStop get() = flag("burn_off_on_stop")

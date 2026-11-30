@@ -2,6 +2,27 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-11-30
+
+The app is now called **Bluetooth Diesel Heater Control**. It is an independent, unofficial app with no ties to any heater maker.
+
+**Install this version by hand once.** 2.0.0's updater looks for the old file name, so it won't find 2.1.0. Download the APK from the Releases page and install it over 2.0.0 (settings are kept). From 2.1.0 on, the updater works again.
+
+### Added
+- New animated flame, glow plug, fan and heat effects that follow the heater level, with a different look in each theme.
+- Notification settings: a master switch, a switch for each kind of alert, a minimal status notification and a link to Android's notification settings. Carbon monoxide and emergency-stop results always show.
+- A pop-up that explains why a turbo or burn-off ended early and your previous setting came back, with OK, "Don't show this again" and "Open settings". Settings > Reset hints brings it back.
+- Hcalory MVP1 heaters: readings, with controls behind an Experimental opt-in (the commands come from unconfirmed community research). The opt-in is never switched off half-way through a programme.
+- Sunster Neo: "cleaning" phase, level-to-target info and extra configuration readings.
+- Hcalory MVP2, HeatGenie / Boygu and Webasto Cronus heaters are recognised. The app says they are not supported yet and sends them nothing.
+
+### Changed
+- Renamed from Sunster Heater, with a disclaimer in the app and README. The repository and older releases are renamed to match.
+- Calm visuals now makes a real difference: still icons, no sparks, shimmer, glitch or scanlines.
+- Neon theme cleaned up: one panel shape, corner brackets, a finer dial and smaller, calmer glows.
+- Signing certificate renamed through Android key rotation, so updates keep installing over older versions. The updater accepts the rotated key.
+- Roadmap: smart-home plan (Google Home and the Tapo plug) and future ideas.
+
 ## [2.0.0] - 2026-11-30
 
 ### Added

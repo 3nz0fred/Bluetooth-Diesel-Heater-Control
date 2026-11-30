@@ -48,6 +48,20 @@ class AppConfigTest {
     }
 
     @Test
+    fun `hcalory controls opt-in defaults off and only accepts real booleans`() {
+        val cfg = AppConfig.load(null)
+        assertFalse(cfg.hcaloryControlsOptIn)
+        cfg.setConfig(mapOf("hcalory_controls_opt_in" to s("yes")))
+        assertFalse(cfg.hcaloryControlsOptIn)
+        cfg.setConfig(mapOf("hcalory_controls_opt_in" to n(1)))
+        assertFalse(cfg.hcaloryControlsOptIn)
+        cfg.setConfig(mapOf("hcalory_controls_opt_in" to b(true)))
+        assertTrue(cfg.hcaloryControlsOptIn)
+        assertTrue(AppConfig.load("""{"hcalory_controls_opt_in": true}""").hcaloryControlsOptIn)
+        assertFalse(AppConfig.load("""{"hcalory_controls_opt_in": "true"}""").hcaloryControlsOptIn)
+    }
+
+    @Test
     fun `test_infinity_in_settings_file_does_not_crash`() {
         val cfg = AppConfig.load("""{"poll_interval_s": Infinity, "burn_off_minutes": -Infinity, "low_fuel_pct": NaN}""")
         assertTrue(cfg.pollIntervalS == 1.0 && cfg.burnOffMinutes == 10 && cfg.lowFuelPct == 15)

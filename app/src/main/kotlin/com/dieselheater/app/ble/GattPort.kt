@@ -3,7 +3,7 @@ package com.dieselheater.app.ble
 import kotlinx.coroutines.flow.Flow
 
 /** One discovered characteristic: lower-case 128-bit uuid and its properties (bleak-style names). */
-data class GattChar(val uuid: String, val props: Set<String>)
+data class GattChar(val uuid: String, val props: Set<String>, val service: String? = null)
 
 /** Events a [GattPort] reports, in the order the stack delivers them. */
 sealed interface GattEvent {

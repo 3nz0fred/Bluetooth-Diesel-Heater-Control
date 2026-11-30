@@ -36,6 +36,8 @@ data class Snapshot(
     val error: String?,
     val notice: String? = null,
     @SerialName("exit_pending") val exitPending: Boolean = false,
+    /** Non-null while the heater is read-only (readings only); the text says why and how to unlock controls. */
+    @SerialName("controls_locked") val controlsLocked: String? = null,
 )
 
 /** One point of the History chart (one per ~second of status). */

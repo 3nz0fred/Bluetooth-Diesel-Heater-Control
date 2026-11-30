@@ -17,10 +17,19 @@ const val OP_OFF = 0x5C
 private val RUN_TYPES = mapOf(1 to "level", 2 to "temperature")
 private val RUN_CODES = mapOf("level" to 1, "temperature" to 2)
 private val NEO_PHASES = mapOf(0 to "off", 1 to "self_test", 2 to "ignition", 4 to "ignition", 5 to "running",
-    7 to "cooldown", 8 to "cooldown", 160 to "standby", 171 to "ventilation")
-private val NEO_ON_STATES = setOf(1, 2, 4, 5, 171)
+    7 to "cooldown", 8 to "cooldown", 160 to "standby", 170 to "cleaning", 171 to "ventilation")
+private val NEO_ON_STATES = setOf(1, 2, 4, 5, 170, 171)
 private val NEO_OFF_STATES = setOf(0, 7, 8, 160)
 private val NEO_HEADS = setOf(0x5A, 0x5C, 0xA5, 0x5D)
+private val NEO_LEVEL_TARGETS = listOf(8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
+private val NEO_TANKS = setOf(5, 7, 9, 10, 15, 20)
+private val NEO_PUMPS = setOf(16, 22, 28, 32)
+
+/** The target (°C) that a manual level 1..10 stands for on this board (levels outside the range are clamped). */
+fun neoLevelTarget(level: Int): Int = NEO_LEVEL_TARGETS[clamp(level, 1, 10) - 1]
+
+private fun known(raw: Int, ok: Set<Int>, unit: String): String =
+    if (raw in ok) "$raw $unit" else "Unknown ($raw)"
 
 private fun ByteArray.u(i: Int): Int = this[i].toInt() and 0xFF
 
@@ -144,6 +153,7 @@ class NeoProtocol(
                 val lo = frame.u(4)
                 val hi = frame.u(5)
                 if (lo in 1 until hi && hi <= 99) range = lo to hi
+                if (frame.size >= 17) parseConfig(frame)
             } else if (head == 0xA5 && frame.size >= 8) {
                 if (frame.u(4) in RUN_TYPES) {
                     state.mode = RUN_TYPES[frame.u(4)]
@@ -161,6 +171,16 @@ class NeoProtocol(
         return false
     }
 
+    /** Config bytes 13-16 of the 5C 16 reply, for display only: this app never writes the config back. */
+    private fun parseConfig(f: ByteArray) {
+        if ((13..16).all { f.u(it) == 0 }) return          // an unpopulated reply: nothing to show
+        val info = state.info
+        info["Work mode"] = when (f.u(13)) { 1 -> "Normal"; 2 -> "Max heat"; else -> "Unknown (${f.u(13)})" }
+        info["Auto start/stop"] = when (f.u(14)) { 0 -> "Off"; 1 -> "On"; else -> "Unknown (${f.u(14)})" }
+        info["Tank"] = known(f.u(15), NEO_TANKS, "L")
+        info["Pump flow"] = known(f.u(16), NEO_PUMPS, "ml")
+    }
+
     private fun parseStatus(f: ByteArray) {
         val s = state
         val raw = f.u(3)
@@ -175,6 +195,9 @@ class NeoProtocol(
         } else {
             s.setLevel = f.u(15).takeIf { it != 0 } ?: s.setLevel
         }
+        val lv = s.setLevel
+        if (s.mode == "level" && lv != null && lv in 1..10) s.info["Level target"] = "${neoLevelTarget(lv)} °C"
+        else s.info.remove("Level target")
         s.altitude = (f.u(32) shl 8) or f.u(33)
         s.cabinTemp = f[35].toInt().toDouble()
         // fault bytes aren't mapped for this board yet: leave error_code/text unknown (null)

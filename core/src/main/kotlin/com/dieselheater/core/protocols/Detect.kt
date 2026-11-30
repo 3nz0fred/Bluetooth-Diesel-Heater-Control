@@ -21,7 +21,35 @@ object Detect {
         "CBFF" to "Sunster V2.1 (CBFF)",
         "NEO" to "Sunster Neo (DZ06)",
         "ABBA" to "HeaterCC (ABBA)",
+        "HCALORY" to "Hcalory (MVP1)",
     )
+
+    private val BD39 = "0000bd39-0000-1000-8000-00805f9b34fb"
+    private val BDF7 = "0000bdf7-0000-1000-8000-00805f9b34fb"
+    private val BDF8 = "0000bdf8-0000-1000-8000-00805f9b34fb"
+    private val ENV_SENSING = uuid16(0x181A)
+    private const val CRONUS_NOTIFY = "4229d528-33d0-4aa7-9af1-00b03fc128f9"
+    private const val CRONUS_WRITE = "2ed964d9-1371-45ee-a84b-1d134d5ce7b7"
+
+    /**
+     * A heater family we recognise from its GATT layout but have no protocol for. Never probed or written to.
+     * Null when it is not one of them, or when a supported layout is present.
+     */
+    fun recognisedOnly(chars: Map<String, Set<String>>, services: Set<String>): String? {
+        val c = chars.keys.map { it.lowercase() }.toSet()
+        val sv = services.map { it.lowercase() }.toSet()
+        if (familiesForGatt(chars).isNotEmpty()) return null
+        return when {
+            BD39 in sv || (BDF7 in c && BDF8 in c) -> "Hcalory MVP2 (BD39)"
+            CRONUS_NOTIFY in c || CRONUS_WRITE in c -> "Webasto Cronus"
+            ENV_SENSING in sv -> "HeatGenie / Boygu"
+            else -> null
+        }
+    }
+
+    fun unsupportedMessage(family: String): String =
+        "This heater ($family) is recognised but not supported yet. " +
+            "Please send a diagnostics log so support can be added."
 
     private fun localEpoch(): Long = LocalDateTime.now().toEpochSecond(ZoneOffset.UTC)
 
@@ -47,6 +75,13 @@ object Detect {
         return out
     }
 
+    /** [familiesForGatt] plus families that share a layout with an earlier one and are told apart by their reply. */
+    fun candidates(chars: Map<String, Set<String>>): List<Candidate> {
+        val base = familiesForGatt(chars)
+        val abba = base.firstOrNull { it.family == "ABBA" } ?: return base
+        return base + Candidate("HCALORY", abba.writeUuid, abba.notifyUuid)   // FFF2 write / FFF1 notify, like ABBA
+    }
+
     fun classify(frame: ByteArray, mac: String?): String? {
         if (frame.isEmpty()) return null
         if (AaProtocol().parse(frame)) return "AA"
@@ -54,6 +89,7 @@ object Detect {
         if (CbffProtocol(mac = mac).parse(frame)) return "CBFF"
         if (validFeaa(frame) || (!mac.isNullOrEmpty() && validFeaa(crypt(frame, mac)))) return "CBFF"
         if (frame.size >= 2 && frame.u(0) == 0xAB && frame.u(1) == 0xBA) return "ABBA"
+        if (HcaloryProtocol().parse(frame)) return "HCALORY"
         if (frame.size >= 4 && frame.u(0) in NEO_HEADS && frame.u(1) == frame.size - 2) return "NEO"
         return null
     }
@@ -64,16 +100,19 @@ object Detect {
             ?: CbffProtocol(mac = mac).frameLength(head)
             ?: NeoProtocol().frameLength(head)
             ?: AbbaProtocol().frameLength(head)
+            ?: HcaloryProtocol().frameLength(head)
 
     fun make(
         family: String, pin: Int, neoPassword: Long, fanOnlyOptIn: Boolean, mac: String?,
         uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch,
+        hcaloryControls: Boolean = false,
     ): Protocol {
         val p: Protocol = when (family) {
             "AA" -> AaProtocol(pin = pin, allowVentilation = fanOnlyOptIn)
             "CBFF" -> CbffProtocol(pin = pin, mac = mac)
             "NEO" -> NeoProtocol(password = neoPassword, now = now)
             "ABBA" -> AbbaProtocol()
+            "HCALORY" -> HcaloryProtocol().also { it.controlsEnabled = hcaloryControls }
             else -> throw IllegalArgumentException("Unknown heater family $family")
         }
         if (uuids != null) {
@@ -87,7 +126,7 @@ object Detect {
     fun make(
         family: String, cfg: AppConfig, mac: String?,
         uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch,
-    ): Protocol = make(family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, uuids, now)
+    ): Protocol = make(family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, uuids, now, cfg.hcaloryControlsOptIn)
 
     fun probeFrames(family: String, cfg: AppConfig, mac: String?, now: () -> Long = ::localEpoch): List<ByteArray> =
         probeFrames(family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, now)

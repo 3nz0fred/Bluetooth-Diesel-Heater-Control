@@ -64,7 +64,7 @@ class AndroidGattPort(private val context: Context, private val address: String)
                         val key = c.uuid.toString().lowercase()
                         if (key !in chars) { // first occurrence wins
                             chars[key] = c
-                            out += GattChar(key, propsOf(c.properties))
+                            out += GattChar(key, propsOf(c.properties), service.uuid.toString().lowercase())
                         }
                     }
                 }

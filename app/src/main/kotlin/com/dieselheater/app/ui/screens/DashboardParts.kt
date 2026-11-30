@@ -54,7 +54,7 @@ import com.dieselheater.app.ui.components.ReadingTile
 import com.dieselheater.app.ui.components.TapButton
 import com.dieselheater.app.ui.int
 import com.dieselheater.app.ui.isOn
-import com.dieselheater.app.ui.live
+import com.dieselheater.app.ui.controllable
 import com.dieselheater.app.ui.modeName
 import com.dieselheater.app.ui.stale
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
@@ -171,7 +171,7 @@ private fun MoreReadings(snap: Snapshot) {
 private fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: Int, burnMinutes: Int) {
     val t = LocalHeaterTokens.current
     val s = snap.state ?: return
-    val live = snap.live
+    val live = snap.controllable
     val prog = snap.program
     val emergency = prog?.emergency != null
     val shutdown = prog?.program == "shutdown"
@@ -254,7 +254,7 @@ private fun TurboSheet(onDismiss: () -> Unit, onPick: (Double) -> Unit) {
 private fun ModeSection(vm: HeaterViewModel, snap: Snapshot) {
     val t = LocalHeaterTokens.current
     val s = snap.state ?: return
-    val live = snap.live
+    val live = snap.controllable
     val unit = s.tempUnit ?: "C"
     val caps = snap.caps
     val order = listOf("temperature", "level", "ventilation", "boost").filter { caps == null || it in caps.modes }

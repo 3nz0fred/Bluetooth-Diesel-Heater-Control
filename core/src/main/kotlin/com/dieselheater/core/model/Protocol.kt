@@ -13,6 +13,12 @@ abstract class Protocol {
     /** User-facing link problem (e.g. PIN refused). */
     var problem: String? = null
 
+    /**
+     * Non-null while this protocol only reads: the text says why. The controller refuses every command
+     * (including programmes and the emergency stop) with it and never builds a frame.
+     */
+    open val controlsLocked: String? get() = null
+
     private var pending: MutableList<ByteArray> = mutableListOf()
 
     open fun handshake(): List<ByteArray> = emptyList()

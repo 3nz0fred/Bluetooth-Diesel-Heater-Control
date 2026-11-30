@@ -86,4 +86,46 @@ class DetectTest {
         assertEquals(21, Detect.frameLength(H("abba11cc01000700010c002e02bc000104d2000000").copyOf(20), null))
         assertNull(Detect.frameLength(H("0102030405060708"), null))
     }
+
+    @Test
+    fun `hcalory shares the abba layout and is probed after it`() {
+        val abba = mapOf(uuid16(0xFFF1) to setOf("notify"), uuid16(0xFFF2) to setOf("write"))
+        assertEquals(listOf("ABBA", "HCALORY"), Detect.candidates(abba).map { it.family })
+        assertEquals(Candidate("HCALORY", uuid16(0xFFF2), uuid16(0xFFF1)), Detect.candidates(abba)[1])
+        assertEquals(listOf("ABBA"), Detect.familiesForGatt(abba).map { it.family })   // the legacy list is unchanged
+        val neo = mapOf(uuid16(0xFFF1) to setOf("write"), uuid16(0xFFF2) to setOf("notify"))
+        assertEquals(listOf("NEO"), Detect.candidates(neo).map { it.family })
+    }
+
+    @Test
+    fun `hcalory status is classified and framed`() {
+        val st = hcaloryStatus()
+        assertEquals("HCALORY", Detect.classify(st, null))
+        assertEquals(39, Detect.frameLength(st.copyOf(12), null))
+        assertTrue(Detect.make("HCALORY", 1234, 5L, false, null) is HcaloryProtocol)
+        val p = Detect.make("HCALORY", 1234, 5L, false, null, hcaloryControls = true) as HcaloryProtocol
+        assertTrue(p.controlsEnabled)
+        assertFalse((Detect.make("HCALORY", 1234, 5L, false, null) as HcaloryProtocol).controlsEnabled)
+        // the probe is the read-only status query only
+        assertEquals(listOf(buildHcalory(0).hex()),
+            Detect.probeFrames("HCALORY", 1234, 5L, false, null).map { it.hex() })
+    }
+
+    @Test
+    fun `recognised-only families`() {
+        val bd39 = mapOf("0000bdf7-0000-1000-8000-00805f9b34fb" to setOf("write"),
+            "0000bdf8-0000-1000-8000-00805f9b34fb" to setOf("notify"))
+        assertEquals("Hcalory MVP2 (BD39)", Detect.recognisedOnly(bd39, emptySet()))
+        assertEquals("Hcalory MVP2 (BD39)", Detect.recognisedOnly(emptyMap(), setOf("0000bd39-0000-1000-8000-00805f9b34fb")))
+        assertEquals("HeatGenie / Boygu", Detect.recognisedOnly(emptyMap(), setOf(uuid16(0x181A))))
+        val cronus = mapOf("4229d528-33d0-4aa7-9af1-00b03fc128f9" to setOf("notify"),
+            "2ed964d9-1371-45ee-a84b-1d134d5ce7b7" to setOf("write"))
+        assertEquals("Webasto Cronus", Detect.recognisedOnly(cronus, emptySet()))
+        assertNull(Detect.recognisedOnly(mapOf(uuid16(0xFFE1) to setOf("write", "notify")), emptySet()))
+        assertNull(Detect.recognisedOnly(emptyMap(), emptySet()))
+        // a heater we do support is never reported as unsupported
+        assertNull(Detect.recognisedOnly(mapOf(uuid16(0xFFE1) to setOf("write", "notify")), setOf(uuid16(0x181A))))
+        assertEquals("This heater (Webasto Cronus) is recognised but not supported yet. " +
+            "Please send a diagnostics log so support can be added.", Detect.unsupportedMessage("Webasto Cronus"))
+    }
 }

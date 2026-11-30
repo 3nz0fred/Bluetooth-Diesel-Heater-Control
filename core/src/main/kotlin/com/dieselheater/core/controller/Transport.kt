@@ -30,6 +30,9 @@ class TransportException(val kind: Kind, message: String) : Exception(message) {
 interface Transport {
     val mac: String?
 
+    /** Service uuids found by the last [connect] (lower-case, 128-bit); empty if the transport doesn't report them. */
+    val services: Set<String> get() = emptySet()
+
     /** Why the platform last reported the link down (e.g. "status 8"), for the diagnostics log; null if unknown. */
     val lastDisconnectReason: String? get() = null
     suspend fun scan(timeoutS: Double): List<DeviceInfo>

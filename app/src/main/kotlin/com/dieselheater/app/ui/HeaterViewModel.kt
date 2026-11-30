@@ -73,6 +73,9 @@ val EmptySnapshot = Snapshot(
 /** A reading is live: connected, a status has arrived, and it is recent (app.js `live()`). */
 val Snapshot.live: Boolean get() = link == "connected" && state != null && statusAge != null && fresh
 
+/** Live and allowed to be commanded: a read-only heater (Hcalory without the opt-in) shows readings only. */
+val Snapshot.controllable: Boolean get() = live && controlsLocked == null
+
 /** No reply from the heater for more than 6 s while connected (app.js `stale`). */
 val Snapshot.stale: Boolean get() = link == "connected" && statusAge != null && statusAge!! > STALE_AFTER_S
 

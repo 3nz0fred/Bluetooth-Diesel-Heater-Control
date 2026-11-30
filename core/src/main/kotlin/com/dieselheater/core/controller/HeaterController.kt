@@ -15,6 +15,7 @@ import com.dieselheater.core.programs.FINISH_RETRY_S
 import com.dieselheater.core.programs.ProgramEngine
 import com.dieselheater.core.protocols.AaProtocol
 import com.dieselheater.core.protocols.Detect
+import com.dieselheater.core.protocols.HcaloryProtocol
 import com.dieselheater.core.protocols.Reassembler
 import com.dieselheater.core.usage.UsageStore
 import com.dieselheater.core.usage.UsageTracker
@@ -123,6 +124,7 @@ val FAMILY_LABELS: Map<String, String> = mapOf(
     "AA55" to "AirHeaterBLE (AA55)", "AA55-enc" to "AirHeaterBLE (AA55, encrypted)",
     "AA66" to "AirHeaterBLE (AA66)", "AA66-enc" to "AirHeaterBLE (AA66, encrypted)",
     "CBFF" to "Sunster V2.1 (CBFF)", "NEO" to "Sunster Neo (DZ06)", "ABBA" to "HeaterCC (ABBA)",
+    "HCALORY" to "Hcalory (MVP1)",
 )
 
 /** Settings whose change needs a reconnect (Python api.CREDENTIALS). */
@@ -229,6 +231,7 @@ class HeaterController(
     private var statusAt: Double? = null
     private var lastHist = 0.0
     private var detectQ: Channel<ByteArray>? = null
+    private var unsupportedFamily: String? = null   // the last detection recognised a family we can't speak
     private var fresh = false                       // a status arrived since the last (re)connect
     private var lastPower: Pair<Boolean, Double>? = null   // (on, mono) of the last power command
     private var gen = 0                             // connect generation; bumps supersede older attempts
@@ -384,6 +387,7 @@ class HeaterController(
      */
     suspend fun emergencyStop(): CmdResult = onLoop {
         val p = proto
+        p?.controlsLocked?.let { return@onLoop CmdResult(false, it) }   // read-only: no frame could be built, so none is claimed
         if (link == "reconnecting") {
             // can't send now: arm it so the stop goes out with the first reading after reconnect (the
             // protocol may not be known yet: a resumed programme's heater that hasn't answered so far)
@@ -694,6 +698,7 @@ class HeaterController(
     }
 
     private fun publish() {
+        syncControlLock()
         persist()
         val s = buildSnapshot()
         raiseAlerts(s)                              // before the snapshot: a collector that sees "idle" has the alert queued
@@ -733,6 +738,7 @@ class HeaterController(
                 else if (device != null && link != "idle") programs.status(HeaterState(), mono.now()) else null,
             usage = usage?.snapshot(),
             devices = devices, scanning = scanning, error = error, notice = notice, exitPending = exitPending,
+            controlsLocked = p?.controlsLocked,
         )
     }
 
@@ -759,7 +765,18 @@ class HeaterController(
     private fun applyOptionsNow() {
         (proto as? AaProtocol)?.allowVentilation = config.fanOnlyOptIn
         usage?.lowPct = config.lowFuelPct.toDouble()
-        publish()
+        publish()   // applies the Hcalory opt-in (syncControlLock)
+    }
+
+    /**
+     * Hcalory experimental controls follow the opt-in, except that they are never locked while a programme, an emergency
+     * stop or an owed ending is in progress: its ending (restore or stop) must still be able to go out. The lock then
+     * applies at the first publish after it has finished.
+     */
+    private fun syncControlLock() {
+        val h = proto as? HcaloryProtocol ?: return
+        val want = config.hcaloryControlsOptIn
+        if (want || (!programs.busy() && !exitPending)) h.controlsEnabled = want
     }
 
     private fun usageCall(fn: (UsageTracker) -> Unit): CmdResult {
@@ -1020,7 +1037,7 @@ class HeaterController(
         proto = found
         link = "connected"
         if (found == null) {
-            error = NO_PROTOCOL
+            error = unsupportedFamily?.let { Detect.unsupportedMessage(it) } ?: NO_PROTOCOL
             publish()
             return
         }
@@ -1093,8 +1110,17 @@ class HeaterController(
     }
 
     private suspend fun detect(t: Transport, chars: Map<String, Set<String>>): Protocol? {
-        val candidates = Detect.familiesForGatt(chars)
-        if (candidates.isEmpty()) return null
+        unsupportedFamily = null
+        val candidates = Detect.candidates(chars)
+        if (candidates.isEmpty()) {
+            // a family we know by its layout but can't speak: say so, and send it nothing at all
+            val family = Detect.recognisedOnly(chars, t.services)
+            if (family != null) {
+                unsupportedFamily = family
+                info("Recognised $family: not supported yet, so nothing is sent to it")
+            }
+            return null
+        }
         val mac = mac()
         val notifying = mutableSetOf<String>()
         for (c in candidates) {
@@ -1401,6 +1427,7 @@ class HeaterController(
     private fun refusal(): CmdResult? = when {
         link != "connected" -> CmdResult(false, NOT_CONNECTED)
         proto == null -> CmdResult(false, NO_PROTOCOL_DETECTED)
+        proto?.controlsLocked != null -> CmdResult(false, proto?.controlsLocked)   // read-only heater: nothing is ever built
         !fresh -> CmdResult(false, NOT_FRESH)       // never build a command from unknown or stale state
         else -> null
     }
@@ -1515,6 +1542,7 @@ class HeaterController(
     private suspend fun programCall(fn: (HeaterState, Double) -> List<Action>, label: String): CmdResult {
         val p = proto
         if (link != "connected" || p == null) return CmdResult(false, NOT_CONNECTED)
+        p.controlsLocked?.let { return CmdResult(false, it) }
         if (!fresh) return CmdResult(false, NOT_FRESH)
         if (programs.emergencyActive()) return CmdResult(false, EMERGENCY_BUSY)
         val saved = programs.saveState()

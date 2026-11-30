@@ -35,7 +35,7 @@ const val NOTIFICATION_APP_TITLE = "Diesel Heater Control"
 
 private val PHASE_LABELS = mapOf(
     "off" to "Off", "standby" to "Standby", "self_test" to "Self-test", "ignition" to "Igniting",
-    "running" to "Heating", "cooldown" to "Cooling down", "ventilation" to "Fan only",
+    "running" to "Heating", "cooldown" to "Cooling down", "ventilation" to "Fan only", "cleaning" to "Cleaning",
     "shutting_down" to "Shutting down", "fault" to "Fault", "unknown" to "Connected",
 )
 

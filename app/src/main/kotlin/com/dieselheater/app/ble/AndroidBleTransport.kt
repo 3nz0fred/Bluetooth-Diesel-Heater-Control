@@ -65,6 +65,10 @@ class AndroidBleTransport internal constructor(
         private set
 
     @Volatile
+    override var services: Set<String> = emptySet()
+        private set
+
+    @Volatile
     override var lastDisconnectReason: String? = null
         private set
 
@@ -96,6 +100,7 @@ class AndroidBleTransport internal constructor(
             s.ensureAlive()
             s.ready = true
             mac = address
+            services = s.serviceIds.toSet()
             return s.props.toMap()
         } catch (t: Throwable) {
             s.close()
@@ -144,6 +149,7 @@ class AndroidBleTransport internal constructor(
         val closed = AtomicBoolean(false)
         private val disconnectFired = AtomicBoolean(false)
         val props = LinkedHashMap<String, Set<String>>()
+        val serviceIds = LinkedHashSet<String>()
 
         @Volatile var ready = false
         @Volatile var remoteGone = false
@@ -181,6 +187,7 @@ class AndroidBleTransport internal constructor(
             for (c in q.discoverServices()) {
                 val key = c.uuid.lowercase()
                 if (key !in props) props[key] = c.props // first occurrence wins
+                c.service?.let { serviceIds += it }
             }
             try {
                 log("MTU negotiated: ${q.requestMtu(REQUESTED_MTU)}")
