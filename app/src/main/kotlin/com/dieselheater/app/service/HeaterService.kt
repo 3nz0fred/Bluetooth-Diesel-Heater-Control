@@ -25,6 +25,9 @@ import com.dieselheater.app.HeaterApp
 import com.dieselheater.app.ble.AndroidBleTransport
 import com.dieselheater.app.ble.AndroidGattPort
 import com.dieselheater.core.alerts.Alert
+import com.dieselheater.core.alerts.alertEnabled
+import com.dieselheater.core.alerts.statusNotificationEnabled
+import com.dieselheater.core.hints.endingHintTriggered
 import com.dieselheater.core.controller.CmdResult
 import com.dieselheater.core.controller.DEMO_ADDRESS
 import com.dieselheater.core.controller.ExitOutcome
@@ -94,6 +97,34 @@ class HeaterService : Service() {
     /** The settings as stored (a suspend call: the controller's config may only be read on its dispatcher). */
     suspend fun config(): Map<String, JsonElement> = withContext(dispatcher) { controller.config.toMap() }
 
+    /** The notification settings, as last saved (from the file at start, then from [onConfigChanged]). */
+    @Volatile private var notifySettings: Map<String, JsonElement> = emptyMap()
+    private val quietStatus get() = !statusNotificationEnabled(notifySettings)
+
+    /**
+     * The app saved settings: alerts follow them from now on, and the ongoing notification switches between the normal
+     * and the minimal (silent, collapsed) channel. Android requires a foreground notification while the service runs,
+     * so it is never removed, only made minimal.
+     */
+    fun onConfigChanged(cfg: Map<String, JsonElement>) {
+        val wasQuiet = quietStatus
+        notifySettings = cfg
+        if (wasQuiet != quietStatus) main.post { refreshOngoing() }
+    }
+
+    private fun refreshOngoing() {
+        if (destroyed || !foreground) return
+        val model = notificationModel(controller.snapshot.value)
+        lastModel = model
+        try {
+            // a notification keeps the channel it was first posted on: post it again, from scratch
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            startForeground(Notifications.ONGOING_ID, Notifications.ongoing(this, model, quietStatus), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "couldn't switch the ongoing notification's channel", e)
+        }
+    }
+
     private lateinit var wake: WakeLockHolder
     private var lastModel: NotificationModel? = null          // main thread only, like every foreground change
     @Volatile private var lastStartId = 0
@@ -145,8 +176,10 @@ class HeaterService : Service() {
         dispatcher = executor.asCoroutineDispatcher()
         controllerScope = CoroutineScope(SupervisorJob() + dispatcher)
         wake = WakeLockHolder(getSystemService(PowerManager::class.java))
+        val loaded = stores.config.load()
+        notifySettings = loaded.toMap()
         controller = HeaterController(
-            config = stores.config.load(),
+            config = loaded,
             transportFactory = ::transportFor,
             saveConfig = { stores.config.save(it) },
             usageStoreFor = { stores.usage },
@@ -156,7 +189,10 @@ class HeaterService : Service() {
 
         // Subscribe before anything can publish: the alerts flow has no replay.
         alertWork.launch(start = CoroutineStart.UNDISPATCHED) {
-            controller.alerts.collect { Notifications.postAlert(this@HeaterService, it.title, it.text) }
+            controller.alerts.collect {
+                if (endingHintTriggered(it)) _endingHint.value = true       // independent of the notification settings
+                if (alertEnabled(it.kind, notifySettings)) Notifications.postAlert(this@HeaterService, it.title, it.text)
+            }
         }
         work.launch(start = CoroutineStart.UNDISPATCHED) {
             controller.snapshot.collect { onSnapshot(it) }
@@ -262,6 +298,7 @@ class HeaterService : Service() {
                 BackgroundAction.WAIT_EMERGENCY -> leaveWaiting = true
                 BackgroundAction.EXIT_FINISH -> {
                     leaveWaiting = false
+                    if (leaveEndsProgramme(stay, mode, s)) _endingHint.value = true
                     markLeft(s)
                     if (controller.exit() == ExitOutcome.DONE) stopWhenIdle()
                 }
@@ -328,7 +365,7 @@ class HeaterService : Service() {
         return try {
             val model = notificationModel(controller.snapshot.value)
             lastModel = model
-            startForeground(Notifications.ONGOING_ID, Notifications.ongoing(this, model), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            startForeground(Notifications.ONGOING_ID, Notifications.ongoing(this, model, quietStatus), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             foreground = true
             lastPromoteAt = null
             if (_startNotice.value == BACKGROUND_NOTICE) _startNotice.value = null
@@ -347,7 +384,7 @@ class HeaterService : Service() {
         // refused foreground entirely and there is nothing more to do but stop.
         try {
             val model = NotificationModel(NOTIFICATION_APP_TITLE, notice, null, emptyList())
-            startForeground(Notifications.ONGOING_ID, Notifications.ongoing(this, model), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            startForeground(Notifications.ONGOING_ID, Notifications.ongoing(this, model, quietStatus), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (e: RuntimeException) {
             // not permitted to be a foreground service at all
@@ -420,7 +457,7 @@ class HeaterService : Service() {
             val model = stabilised(notificationModel(s), lastModel)
             if (model != lastModel) {
                 lastModel = model
-                Notifications.updateOngoing(this, model)
+                Notifications.updateOngoing(this, model, quietStatus)
             }
         }
     }
@@ -449,6 +486,7 @@ class HeaterService : Service() {
 
         private val _startNotice = MutableStateFlow<String?>(null)
         private val _leftInBackground = MutableStateFlow(false)
+        private val _endingHint = MutableStateFlow(false)
         @Volatile private var systemFlowAt: Long? = null
 
         /** Call right before the app starts a system screen (file picker, share sheet, settings): the next stop within 60 s is not "leaving". */
@@ -465,6 +503,20 @@ class HeaterService : Service() {
 
         fun clearLeftInBackground() {
             _leftInBackground.value = false
+        }
+
+        /**
+         * True after the app finished a turbo or burn-off by itself (the link was lost and the ending sent on return,
+         * or leaving the app ended it): the screen explains why once, when the app is next in front. Lives beyond the service.
+         */
+        val endingHint: StateFlow<Boolean> = _endingHint.asStateFlow()
+
+        fun raiseEndingHint() {
+            _endingHint.value = true
+        }
+
+        fun clearEndingHint() {
+            _endingHint.value = false
         }
 
         /** Why the last [start] could not run in the background (null if it could); the UI shows it. */

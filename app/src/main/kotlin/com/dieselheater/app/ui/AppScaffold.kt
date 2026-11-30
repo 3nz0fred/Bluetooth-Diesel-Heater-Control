@@ -41,6 +41,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.dieselheater.app.service.BatteryExemption
+import com.dieselheater.core.hints.HINTS_DISMISSED_KEY
+import com.dieselheater.core.hints.HINT_PROGRAMME_ENDING
+import com.dieselheater.core.hints.shouldShowHint
 import com.dieselheater.app.service.makerSteps
 import com.dieselheater.app.ui.components.HeaterBackdrop
 import com.dieselheater.app.ui.components.HeaterNavBar
@@ -160,6 +163,17 @@ fun AppScaffold(vm: HeaterViewModel, widthOverrideDp: Int? = null) {
     }
 
     if (vm.batteryPrompt) BatteryPrompt(onDone = vm::dismissBatteryPrompt)
+
+    // the app finished a turbo or burn-off by itself: explain it once, now that the app is in front
+    val hintPending by vm.endingHintPending.collectAsState()
+    val cfg by vm.config.collectAsState()
+    if (!vm.batteryPrompt && cfg.isNotEmpty() && shouldShowHint(hintPending, cfg.string(HINTS_DISMISSED_KEY), HINT_PROGRAMME_ENDING)) {
+        EndingHintDialog(
+            onOk = { vm.dismissEndingHint(false) },
+            onNever = { vm.dismissEndingHint(true) },
+            onOpenSettings = { vm.dismissEndingHint(false); tab = 2 },
+        )
+    }
 }
 
 @Composable

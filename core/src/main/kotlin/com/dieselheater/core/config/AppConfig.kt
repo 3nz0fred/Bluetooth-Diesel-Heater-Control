@@ -11,12 +11,13 @@ private val THEMES = setOf("system", "light", "dark", "colourful", "neon")
 private val BOOLS = setOf(
     "auto_connect", "fan_only_opt_in", "burn_off_on_start", "burn_off_on_stop",
     "calm_visuals", "battery_prompt_shown", "background_connection", "diagnostics_log", "update_check",
+    "notify_alerts", "notify_status", "notify_link", "notify_faults", "notify_fuel", "notify_programme",
 )
 private val LEAVE_MODES = setOf("finish", "disconnect")
 private val INT_RANGES = mapOf(
     "burn_off_minutes" to (1 to 30), "turbo_minutes" to (0 to 240), "low_fuel_pct" to (5 to 50),
 )
-private val TEXT_KEYS = setOf("mac_override", "last_device", "last_device_name")
+private val TEXT_KEYS = setOf("mac_override", "last_device", "last_device_name", "hints_dismissed")
 
 private fun String.pyStrip(): String = trim { it.isWhitespace() }
 
@@ -73,6 +74,13 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             "diagnostics_log" to JsonPrimitive(true),         // false: no frames or notes are recorded or kept
             "background_leave_mode" to JsonPrimitive("finish"), // with it off and a programme running: "finish" | "disconnect"
             "update_check" to JsonPrimitive(false),          // true: look for a newer release at most once a day
+            "notify_alerts" to JsonPrimitive(true),          // master switch for the optional alerts (CO and emergency stop are always on)
+            "notify_status" to JsonPrimitive(true),          // false: the ongoing notification is minimal and silent
+            "notify_link" to JsonPrimitive(true),            // lost link, ending sent after return, resumed after a kill
+            "notify_faults" to JsonPrimitive(true),          // heater faults, low voltage
+            "notify_fuel" to JsonPrimitive(true),
+            "notify_programme" to JsonPrimitive(true),       // programme finished, programme ending failed
+            "hints_dismissed" to JsonPrimitive(""),          // comma-separated ids of one-time hints the user dismissed for good
         )
 
         private val pretty = Json { prettyPrint = true; prettyPrintIndent = "  " }
@@ -161,6 +169,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     val diagnosticsLog get() = flag("diagnostics_log")
     val updateCheck get() = flag("update_check")
     val backgroundLeaveMode get() = str("background_leave_mode")
+    val hintsDismissed get() = str("hints_dismissed")
 
     /** Coerced value of a known key (null for an unknown key). */
     operator fun get(key: String): JsonElement? = if (key in DEFAULTS) effective(key) else null

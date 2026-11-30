@@ -24,6 +24,10 @@ import com.dieselheater.app.update.updateBlock
 import com.dieselheater.app.ui.components.ColourMath
 import com.dieselheater.app.service.BatteryExemption
 import com.dieselheater.app.service.HeaterService
+import com.dieselheater.core.alerts.alertEnabled
+import com.dieselheater.core.hints.HINT_PROGRAMME_ENDING
+import com.dieselheater.core.hints.HINTS_DISMISSED_KEY
+import com.dieselheater.core.hints.withHintDismissed
 import com.dieselheater.app.service.shouldReturnConnect
 import com.dieselheater.core.controller.CmdResult
 import com.dieselheater.core.controller.ConfigResult
@@ -128,6 +132,24 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     /** The settings as stored (every key of `AppConfig.DEFAULTS`). */
     val config: StateFlow<Map<String, JsonElement>> = _config
 
+    /** A turbo or burn-off was finished by the app itself (see [HeaterService.endingHint]); the hint dialog follows it. */
+    val endingHintPending: StateFlow<Boolean> = HeaterService.endingHint
+
+    /** Close the hint; [dontShowAgain] remembers it in the settings until "Reset hints". */
+    fun dismissEndingHint(dontShowAgain: Boolean) {
+        HeaterService.clearEndingHint()
+        if (dontShowAgain) {
+            val now = _config.value.string(HINTS_DISMISSED_KEY)
+            saveConfig(mapOf(HINTS_DISMISSED_KEY to JsonPrimitive(withHintDismissed(now, HINT_PROGRAMME_ENDING))))
+        }
+    }
+
+    /** Settings, "Reset hints": every dismissed hint is shown again when it next applies. */
+    fun resetHints() {
+        saveConfig(mapOf(HINTS_DISMISSED_KEY to JsonPrimitive("")))
+        message("Hints are on again.")
+    }
+
     /** Why the service could not be started in the background (null when it could); show it and offer the permission. */
     val startNotice: StateFlow<String?> = HeaterService.startNotice
 
@@ -186,7 +208,8 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             service.filterNotNull().flatMapLatest { it.alerts }.collect { a ->
-                if (visible) message("${a.title}. ${a.text}", error = true)
+                // the same switches as the notifications; carbon monoxide and the emergency stop always show
+                if (visible && alertEnabled(a.kind, _config.value)) message("${a.title}. ${a.text}", error = true)
             }
         }
         viewModelScope.launch {
@@ -570,6 +593,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     suspend fun saveConfigNow(patch: Map<String, JsonElement>): ConfigResult? = try {
         val r = controller().setConfig(JsonObject(patch))
         _config.value = r.config
+        service.value?.onConfigChanged(r.config)
         r.notice?.let { message(it) }
         r
     } catch (e: CancellationException) {

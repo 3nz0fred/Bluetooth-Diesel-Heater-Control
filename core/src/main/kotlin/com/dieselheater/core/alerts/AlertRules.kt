@@ -18,7 +18,8 @@ enum class AlertKind {
     PROGRAMME_FINISHED, PROGRAMME_FAILED, EMERGENCY_CONFIRMED, EMERGENCY_FAILED, RESUMED_AFTER_KILL,
 }
 
-data class Alert(val kind: AlertKind, val title: String, val text: String)
+/** [restoring]: an ending that put the heater back to its previous level/target (not a stop). */
+data class Alert(val kind: AlertKind, val title: String, val text: String, val restoring: Boolean = false)
 
 const val LOW_VOLTAGE_12V = 11.8
 const val LOW_VOLTAGE_24V = 23.6
@@ -172,7 +173,7 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
             if (natural && p.emergency != "sending") {                         // an emergency has its own alerts
                 out += if (t.away) {
                     val what = if (t.then == "stop") "sent the stop" else "set the heater back"
-                    Alert(AlertKind.ENDING_SENT_AFTER_RETURN, "Ending sent", "Back in range — ended ${label(t.kind)} and $what.")
+                    Alert(AlertKind.ENDING_SENT_AFTER_RETURN, "Ending sent", "Back in range — ended ${label(t.kind)} and $what.", restoring = t.then != "stop")
                 } else {
                     val what = if (t.then == "stop") "stopping the heater" else "setting the heater back"
                     Alert(AlertKind.PROGRAMME_FINISHED, "Programme finished", "${capitalised(label(t.kind))} finished — $what.")
@@ -191,7 +192,7 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
         if (finishingAway && connected && p.finishing == null && kind == null && now.fresh) {
             finishingAway = false
             val what = if (lastFinishing == "stop") "the stop" else "the heater's setting"
-            out += Alert(AlertKind.ENDING_SENT_AFTER_RETURN, "Ending sent", "Back in range — sent $what after ${label(lastKind)}.")
+            out += Alert(AlertKind.ENDING_SENT_AFTER_RETURN, "Ending sent", "Back in range — sent $what after ${label(lastKind)}.", restoring = lastFinishing != "stop")
         }
 
         if (p.finishing == "failed") {

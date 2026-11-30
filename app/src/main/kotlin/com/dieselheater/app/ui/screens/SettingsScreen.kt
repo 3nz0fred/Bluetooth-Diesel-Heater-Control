@@ -80,6 +80,13 @@ import com.dieselheater.app.ui.launchSafely
 import com.dieselheater.app.ui.live
 import com.dieselheater.app.ui.makerIntent
 import com.dieselheater.app.ui.string
+import com.dieselheater.core.alerts.NOTIFY_ALERTS
+import com.dieselheater.core.alerts.NOTIFY_FAULTS
+import com.dieselheater.core.alerts.NOTIFY_FUEL
+import com.dieselheater.core.alerts.NOTIFY_LINK
+import com.dieselheater.core.alerts.NOTIFY_PROGRAMME
+import com.dieselheater.core.alerts.NOTIFY_STATUS
+import com.dieselheater.core.hints.HINTS_DISMISSED_KEY
 import com.dieselheater.app.ui.theme.HeaterPalettes
 import com.dieselheater.app.ui.theme.HeaterTokens
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
@@ -123,6 +130,7 @@ fun SettingsScreen(vm: HeaterViewModel, wide: Boolean) {
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ConnectionSettings(vm, cfg)
+                    NotificationSettings(vm, cfg)
                     FuelSettings(vm, snap, cfg)
                     BatterySettings()
                     AdvancedSettings(vm, cfg)
@@ -134,6 +142,7 @@ fun SettingsScreen(vm: HeaterViewModel, wide: Boolean) {
                 HeaterSettings(vm, snap)
                 AppearanceSettings(vm, cfg)
                 ConnectionSettings(vm, cfg)
+                NotificationSettings(vm, cfg)
                 ProgrammeSettings(vm, cfg)
                 FuelSettings(vm, snap, cfg)
                 BatterySettings()
@@ -458,7 +467,67 @@ private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement
         ) {
             SettingSwitch(cfg.bool("fan_only_opt_in"), { vm.saveConfig(mapOf("fan_only_opt_in" to JsonPrimitive(it))) }, "app_fan_only", "Try fan-only")
         }
+        SettingRow(
+            "Reset hints", stacked = true,
+            help = "Some explanations appear only once, with a \"Don't show this again\" button. This shows every one you dismissed again.",
+        ) {
+            TapButton("Reset hints", Modifier.fillMaxWidth().testTag("reset_hints"), enabled = cfg.string(HINTS_DISMISSED_KEY).isNotBlank(), kind = ActionKind.Turbo) { vm.resetHints() }
+        }
     }
+}
+
+private data class NotifyCategory(val key: String, val title: String, val help: String)
+
+private val NOTIFY_CATEGORIES = listOf(
+    NotifyCategory(NOTIFY_LINK, "Connection lost or restored", "Lost the heater during a programme, an ending sent after you were back in range, a programme resumed after the app was closed."),
+    NotifyCategory(NOTIFY_FAULTS, "Heater faults and low voltage", "The heater reports a fault, or the supply voltage is low."),
+    NotifyCategory(NOTIFY_FUEL, "Low fuel", "The tank estimate is down to your low-fuel level."),
+    NotifyCategory(NOTIFY_PROGRAMME, "Programme finished or failed", "A turbo, burn-off or shutdown finished, or could not put the heater back."),
+)
+
+const val STATUS_NOTIFICATION_HELP_ON = "The notification shown while the app is connected, with the Stop and Disconnect buttons."
+const val STATUS_NOTIFICATION_HELP_OFF =
+    "Android requires a notification while the app runs a programme or stays connected in the background, so it can't be removed. It is now minimal and silent: collapsed, with no sound or status-bar icon."
+
+@Composable
+private fun NotificationSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>) {
+    val t = LocalHeaterTokens.current
+    val ctx = LocalContext.current
+    val master = cfg.bool(NOTIFY_ALERTS, true)
+    SettingsPanel("Notifications") {
+        SettingRow(
+            "Show notifications",
+            help = if (master) "Alerts appear as notifications, and as a message in the app while it is open. Choose which below."
+            else "Off: the alerts below stay quiet. The always-on safety alerts still show.",
+        ) {
+            SettingSwitch(master, { vm.saveConfig(mapOf(NOTIFY_ALERTS to JsonPrimitive(it))) }, "notify_master", "Show notifications")
+        }
+        for (c in NOTIFY_CATEGORIES) {
+            SettingRow(c.title, help = c.help) {
+                SettingSwitch(cfg.bool(c.key, true), { vm.saveConfig(mapOf(c.key to JsonPrimitive(it))) }, "notify_${c.key.removePrefix("notify_")}", c.title, enabled = master)
+            }
+        }
+        SettingRow("Carbon monoxide high", help = "Always on: carbon monoxide can be dangerous.") { AlwaysOn(t, "notify_always_co") }
+        SettingRow("Emergency stop confirmed or not confirmed", help = "Always on: you need to know whether the heater really stopped.") { AlwaysOn(t, "notify_always_emergency") }
+        val status = cfg.bool(NOTIFY_STATUS, true)
+        SettingRow("Status notification", help = if (status) STATUS_NOTIFICATION_HELP_ON else STATUS_NOTIFICATION_HELP_OFF) {
+            SettingSwitch(status, { vm.saveConfig(mapOf(NOTIFY_STATUS to JsonPrimitive(it))) }, "notify_status", "Status notification")
+        }
+        TapButton("Open Android notification settings", Modifier.fillMaxWidth().padding(top = 4.dp).testTag("notify_open_system"), kind = ActionKind.Turbo) {
+            val details = BatteryExemption.appDetailsIntent(ctx)
+            val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+            launchSafely(ctx, intent, details)        // marks the system screen as expected, so it isn't taken for leaving the app
+        }
+    }
+}
+
+@Composable
+private fun AlwaysOn(t: HeaterTokens, tag: String) {
+    Text(
+        "Always on", Modifier.testTag(tag),
+        style = TextStyle(color = t.ok, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 13.sp),
+    )
 }
 
 @Composable

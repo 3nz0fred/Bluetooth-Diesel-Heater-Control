@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object Notifications {
     const val CHANNEL_HEATER = "heater"
+    const val CHANNEL_HEATER_MIN = "heater_min"       // the ongoing notification when the user turned the status notification off
     const val CHANNEL_ALERTS = "alerts"
     const val ONGOING_ID = 1
     private const val ALERT_ID_BASE = 100
@@ -31,6 +32,14 @@ object Notifications {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_HEATER, "Heater", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Shown while the app is connected to the heater"
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_HEATER_MIN, "Heater (minimal)", NotificationManager.IMPORTANCE_MIN).apply {
+                description = "The status notification when it is turned off in the app: Android still needs one while connected"
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -64,8 +73,8 @@ object Notifications {
     }
 
     /** The ongoing notification for [model] (what the foreground service shows). */
-    fun ongoing(context: Context, model: NotificationModel): Notification {
-        val b = Notification.Builder(context, CHANNEL_HEATER)
+    fun ongoing(context: Context, model: NotificationModel, quiet: Boolean = false): Notification {
+        val b = Notification.Builder(context, if (quiet) CHANNEL_HEATER_MIN else CHANNEL_HEATER)
             .setSmallIcon(R.drawable.ic_stat_heater)
             .setContentTitle(model.title)
             .setContentText(model.text)
@@ -112,9 +121,9 @@ object Notifications {
         }
     }
 
-    fun updateOngoing(context: Context, model: NotificationModel) {
+    fun updateOngoing(context: Context, model: NotificationModel, quiet: Boolean = false) {
         try {
-            context.getSystemService(NotificationManager::class.java).notify(ONGOING_ID, ongoing(context, model))
+            context.getSystemService(NotificationManager::class.java).notify(ONGOING_ID, ongoing(context, model, quiet))
         } catch (e: RuntimeException) {
             // POST_NOTIFICATIONS denied: the foreground service keeps running without a visible notification
         }
