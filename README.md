@@ -5,8 +5,15 @@
 > **Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.**
 
 A native Android app that controls and monitors a Bluetooth LE diesel heater
-(e.g. the 8 kW all-in-one) over Bluetooth LE. It does the same job as the
-[Windows app](../README.md). Requires Android 12 or newer.
+(e.g. the 8 kW all-in-one) over Bluetooth LE. A Windows version does the same job. Requires Android 12 or newer.
+
+<p align="center">
+<img src="docs/screenshots/v21-dark.png" alt="Dark theme" width="19%">
+<img src="docs/screenshots/v21-light.png" alt="Light theme" width="19%">
+<img src="docs/screenshots/v21-colourful.png" alt="Colourful theme" width="19%">
+<img src="docs/screenshots/v21-neon.png" alt="Neon theme" width="19%">
+<img src="docs/screenshots/v21-neon-calm.png" alt="Neon theme with Calm visuals" width="19%">
+</p>
 
 ## Installing
 1. Download the latest APK from the [Releases page](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases) on your phone.
@@ -17,7 +24,7 @@ A native Android app that controls and monitors a Bluetooth LE diesel heater
 The **Info** tab checks this repository's public releases for a newer version, shows its notes, downloads the APK and hands it to Android's installer. You confirm the install. The first time, Android asks you to allow **Install unknown apps** for Bluetooth Diesel Heater Control. The updater never runs while a programme or emergency stop is running. Settings has an optional daily automatic check (off by default).
 
 ## First run
-1. Close the Sunster phone app and the Windows app. The heater accepts only one Bluetooth connection at a time.
+1. Close the heater maker's phone app and the Windows app. The heater accepts only one Bluetooth connection at a time.
 2. Open Bluetooth Diesel Heater Control and grant **Nearby devices** (Bluetooth) and **Notifications** when asked. Notifications carry fault alerts, programme results and emergency-stop confirmations, so say yes.
 3. Pick your heater from the list, or tap **Try the demo heater** (see below).
 4. When the battery prompt appears, accept it. It matters for pocket use; see the next section.
