@@ -52,3 +52,12 @@ is in [docs/plans/ledger.md](docs/plans/ledger.md); the design and plan are in [
 
 ## 2026-11-26 — v1.0.3
 - Added the "Stay connected in the background" switch with the user's two choices for a running programme (finish first / disconnect at once). One review and two fix rounds: an undelivered ending is kept and finished on return, app-opened system screens don't count as leaving, an emergency stop is never abandoned; checked on the release build. Zero voltage/exchanger readings still waiting for the phone log.
+## 2026-11-29 to 11-30 — v2.0.0
+- New flame icon and logo; the app repository made public so the updater can read its releases.
+- Connection drops: diagnostics now record Android's reason for each disconnect, and a refused Bluetooth write start is retried.
+- Zero-voltage readings: an implausible 0 V is ignored (shows "--") and no longer raises the low-voltage alert. Root cause still open.
+- Diagnostics log switch in Settings; content kept clear of rounded corners and cut-outs on every device.
+- Licence changed from AGPL-3.0 to MIT, with a third-party licence audit and `THIRD_PARTY_NOTICES.md`.
+- Info tab and built-in updater (public releases, size and HTTPS limits, signature check, no update during a programme or emergency stop, optional daily check).
+- Independent Codex review: updater download cap and first-connect wording fixed. Gemini review blocked by its free-tier quota; to retry later.
+

@@ -7,9 +7,12 @@ A native Android app that controls and monitors a Sunster diesel heater
 [Windows app](../README.md). Requires Android 12 or newer.
 
 ## Installing
-1. Copy `dist\SunsterHeater-1.0.0.apk` to your phone (USB, cloud storage or a message to yourself).
-2. Open the file on the phone. When Android asks, allow **Install unknown apps** for the app you opened it from (for example, your file manager).
+1. Download the latest APK from the [Releases page](https://github.com/3nz0fred/Diesel-Heater-BL-App-Android/releases) on your phone.
+2. Open the file on the phone. When Android asks, allow **Install unknown apps** for the app you opened it from (for example, your browser or file manager).
 3. Updates install over the top only if they are signed with the same key. See [Back up your signing key](#back-up-your-signing-key).
+
+### Updates
+The **Info** tab checks this repository's public releases for a newer version, shows its notes, downloads the APK and hands it to Android's installer. You confirm the install. The first time, Android asks you to allow **Install unknown apps** for Sunster Heater. The updater never runs while a programme or emergency stop is running. Settings has an optional daily automatic check (off by default).
 
 ## First run
 1. Close the Sunster phone app and the Windows app. The heater accepts only one Bluetooth connection at a time.
@@ -45,11 +48,14 @@ your phone's maker:
 |---|---|
 | Heater | Room-temperature dial, hold-to-start, Stop, Thermostat / Fixed level mode, run phase (standby → self-test → ignition → heating → cool-down), heat exchanger temperature, supply voltage, fuel estimate, fault banner with plain-language fault text, pending and out-of-range states. "More readings" shows CO, altitude, run time left, heater clock and run-time totals |
 | History | Room and target, heat exchanger and supply voltage over 5, 15 or 60 minutes |
-| Settings | Every setting the heater reports (units, language, tank volume, pump type, sensor offset, auto start/stop, backlight, timers, clock sync), programmes, fuel, theme, PIN, Sunster Neo password, refresh rate, reconnect on launch, and an address override under Advanced |
-| Log | Live log of every Bluetooth frame sent and received, with decoded notes. Export as a text file or share it, and clear it |
+| Settings | Every setting the heater reports (units, language, tank volume, pump type, sensor offset, auto start/stop, backlight, timers, clock sync), programmes, fuel, theme, PIN, Sunster Neo password, refresh rate, reconnect on launch, an address override under Advanced, and the **Keep a diagnostics log** switch |
+| Log | Live log of every Bluetooth frame sent and received, with decoded notes. Export as a text file or share it, and clear it. With **Keep a diagnostics log** off, no frames are recorded |
+| Info | App version and build, the connected heater and its protocol, the MIT licence, third-party notices, links, and the updater (see [Updates](#updates)) |
 
 Changes you make show as *pending* until the heater confirms them. The app never shows a
 value the heater hasn't reported.
+
+The layout keeps clear of rounded screen corners and camera cut-outs on every device, automatically.
 
 ### Themes
 Pick a theme in Settings: **System** (follows your phone's light or dark setting), **Light**,
@@ -75,6 +81,7 @@ While connected, a silent, ongoing notification shows the phase, room temperatur
 target, whether the heater is in range, and any programme countdown. It has **Stop** and
 **Emergency stop** buttons. It never has a Start button.
 
+- **Stay connected in the background** (Settings, on by default): turn it off to disconnect from the heater and drop the notification when you leave the app (locking the phone counts as leaving). Coming back reconnects. With it off, choose what happens to a running turbo, burn-off or shutdown: **Finish it first** (the app sends the ending, then disconnects) or **Disconnect at once** (the heater keeps its level until you open the app, then the app finishes the programme). An emergency stop always finishes first.
 - **Quiet reconnect:** if the heater goes out of range, the app reconnects by itself as soon as it is seen again.
 - **Endings out of range:** if a turbo or burn-off ends while the heater is out of range, the ending is sent the moment the link is back. The phone vibrates once when the link drops during a programme, so you know the heater is still at its programme level.
 - **Alerts (vibrate):** a fault code appears, fuel is low, supply voltage is low, CO is high, a programme finishes or fails, or an emergency stop is confirmed or fails. Each one alerts once per occurrence.
@@ -98,7 +105,7 @@ Settings marked **Experimental** are documented by the community but not confirm
 ## Troubleshooting
 - **Can't reach the heater:** the app says "Can't reach the heater" after three failed attempts. Either it is out of range, or another app is connected to it. Close the Sunster phone app and the Windows app, check that the heater has power, and move the phone closer.
 - **Bluetooth is off:** turn it on. The app waits and reconnects once it is back.
-- **Disconnects when the screen is off, or the app stops in the background:** work through the battery steps above, and on ColorOS make sure the app is locked in Recents.
+- **Disconnects when the screen is off, or the app stops in the background:** work through the battery steps above, and on ColorOS make sure the app is locked in Recents. If the link keeps dropping, send a diagnostics log: 2.0.0 records the reason for each disconnect.
 - **"Heater not recognised":** check the PIN under Settings > Advanced (factory 1234), then export the log.
 - **Sunster V2.1 heaters** encrypt with their Bluetooth address. If the app shows a different address, enter the real one under Settings > Advanced.
 

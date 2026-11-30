@@ -2,6 +2,29 @@
 
 All notable changes to Sunster Heater for Android. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-11-30
+
+### Added
+- New flame app icon and logo.
+- **Info** tab: app version and build, the connected heater and its protocol, the MIT licence, third-party notices, and links to the repository and changelog.
+- Built-in updater (Info tab). It checks this repository's public GitHub releases, shows the release notes, and downloads the APK (up to 50 MB, HTTPS only). It verifies the package is signed with the app's own key, then hands it to Android's installer. It never updates while a programme or emergency stop is running. An optional daily automatic check is in Settings (off by default).
+- Settings → **Keep a diagnostics log** switch.
+- `THIRD_PARTY_NOTICES.md`, listing the bundled libraries and fonts with their licences.
+
+### Changed
+- Licence changed from AGPL-3.0 to **MIT**.
+- Content stays clear of rounded screen corners and camera cut-outs on every device.
+- The connection log now records Android's reason for each disconnect.
+- Independent (Codex) code review: the updater caps downloads at 50 MB and accepts only HTTPS; first-connect wording clarified.
+
+### Fixed
+- A Bluetooth write that the phone refuses to start is retried.
+- An implausible 0 V reading no longer sets off the low-voltage alert; the reading shows "--".
+
+### Known issues
+- The cause of frequent connection drops is still being diagnosed. 2.0.0 logs the reason for each drop, so please send a diagnostics log from a drop.
+- The cause of reported 0 V readings is unconfirmed. Such readings are now ignored.
+
 ## [1.0.3] - 2026-11-26
 
 ### Added
