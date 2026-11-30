@@ -14,7 +14,7 @@ import kotlin.math.floor
  * (header lines, a blank line, then one line per log entry). Writing the file is the app's job.
  */
 
-const val APP_NAME = "Sunster Heater"
+const val APP_NAME = "Bluetooth Diesel Heater Control"
 const val APP_VERSION = "1.0.0"
 
 private val STAMP = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)

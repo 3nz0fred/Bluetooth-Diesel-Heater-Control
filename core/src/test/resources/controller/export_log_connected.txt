@@ -1,4 +1,4 @@
-Sunster Heater 2.0.0 (revision 36cab38) diagnostics log
+Bluetooth Diesel Heater Control 2.0.0 (revision 36cab38) diagnostics log
 Device: {'address': 'AA:BB:CC:DD:EE:FF', 'name': 'BYD-1'}
 Protocol: AirHeaterBLE (AA55)
 State: {'power_on': True, 'phase': 'running', 'phase_raw': 3, 'mode': 'level', 'set_level': 8, 'set_temp': None, 'gear': None, 'cabin_temp': 25, 'case_temp': 200, 'voltage': 12.6, 'altitude': 1000, 'altitude_unit': None, 'temp_unit': None, 'error_code': 3, 'error_text': 'Supply voltage overrun', 'co_ppm': None, 'remaining_min': None, 'settings': {'tank_volume': 4, 'temp_offset': -2}, 'info': {'Board': 'it\'s "x"'}}

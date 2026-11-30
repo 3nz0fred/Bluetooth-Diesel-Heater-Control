@@ -102,7 +102,7 @@ const val COMMAND_TIMED_OUT = "The heater didn't respond in time, so the command
 const val CANCELLED_BY_EMERGENCY = "Cancelled by the emergency stop."
 const val CREDENTIALS_NOTICE = "Saved. Reconnecting to the heater to use the new details."
 const val DEMO_ADDRESS = "DEMO"
-const val DEMO_NAME = "Sunster 8 kW (demo)"
+const val DEMO_NAME = "Demo heater 8 kW"
 
 // Task 11: programme persistence and the swipe-away exit
 const val RESUME_MAX_AGE_S = 12 * 3600.0     // an older saved programme is not resumed

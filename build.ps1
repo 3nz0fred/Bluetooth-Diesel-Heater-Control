@@ -1,4 +1,4 @@
-# Release build: tests, signed + shrunk APK, copied to dist\SunsterHeater-<versionName>.apk, size checked (<= 10 MB).
+# Release build: tests, signed + shrunk APK, copied to dist\BluetoothDieselHeaterControl-<versionName>.apk, size checked (<= 10 MB).
 #   .\build.ps1 [-SkipTests]
 # The release key (%USERPROFILE%\.android-keys\sunster-heater.jks) and keystore.properties are created on the first run
 # if both are absent; an existing key or properties file is never touched or overwritten.
@@ -30,7 +30,7 @@ if ((Test-Path $jks) -and (Test-Path $props)) {
     }
     $pw = New-Password      # a PKCS12 store has one password, used for the key too
     & keytool -genkeypair -keystore $jks -alias sunster-heater -keyalg RSA -keysize 4096 -validity 10000 `
-        -dname 'CN=Sunster Heater' -storepass $pw -keypass $pw *> $null
+        -dname 'CN=Bluetooth Diesel Heater Control' -storepass $pw -keypass $pw *> $null
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $jks)) { throw 'keytool failed to create the release key' }
     $path = $jks -replace '\\', '/'
     "storeFile=$path`nstorePassword=$pw`nkeyAlias=sunster-heater`nkeyPassword=$pw" | Set-Content $props -Encoding ascii
@@ -62,6 +62,6 @@ if ($size -gt $maxBytes) {
 
 $dist = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
-$dest = Join-Path $dist "SunsterHeater-$version.apk"
+$dest = Join-Path $dist "BluetoothDieselHeaterControl-$version.apk"
 Copy-Item $src $dest -Force
 '{0}  {1:N0} bytes ({2:N2} MB)' -f $dest, $size, ($size / 1MB)

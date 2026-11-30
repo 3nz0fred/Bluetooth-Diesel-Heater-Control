@@ -437,11 +437,11 @@ class HeaterService : Service() {
         const val ACTION_ABANDON = "com.dieselheater.app.action.ABANDON"
 
         const val NO_PERMISSION_NOTICE =
-            "Allow \"Nearby devices\" for Sunster Heater in the phone's settings, so it can stay connected to the heater in the background."
+            "Allow \"Nearby devices\" for Bluetooth Diesel Heater Control in the phone's settings, so it can stay connected to the heater in the background."
         const val BACKGROUND_NOTICE =
-            "Couldn't keep running in the background — allow background activity for Sunster Heater in Settings."
+            "Couldn't keep running in the background — allow background activity for Bluetooth Diesel Heater Control in Settings."
         const val NOT_ALLOWED_NOTICE =
-            "Android wouldn't let Sunster Heater keep running in the background. Open the app and connect again."
+            "Android wouldn't let Bluetooth Diesel Heater Control keep running in the background. Open the app and connect again."
 
         private const val TAG = "HeaterService"
         private const val START_GRACE_MS = 30_000L
@@ -501,7 +501,7 @@ class HeaterService : Service() {
 
 /** The partial wake lock, with a timeout that is renewed while it is still wanted. */
 private class WakeLockHolder(pm: PowerManager) {
-    private val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SunsterHeater:running").apply { setReferenceCounted(false) }
+    private val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DieselHeaterControl:running").apply { setReferenceCounted(false) }
     private var acquiredAt = 0L
 
     @Synchronized

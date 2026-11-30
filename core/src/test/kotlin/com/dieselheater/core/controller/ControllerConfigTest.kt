@@ -88,14 +88,14 @@ class ControllerConfigTest {
         val expected = golden("connected")
             .replace("'cabin_temp': 25,", "'cabin_temp': 25.0,")
             .replace("'case_temp': 200,", "'case_temp': 200.0,")
-        assertEquals(expected, formatExportLog(connected, entries, "Sunster Heater", "2.0.0", "36cab38", ZoneOffset.UTC))
-        assertEquals(golden("idle"), formatExportLog(idleSnapshot(), entries, "Sunster Heater", "2.0.0", "36cab38", ZoneOffset.UTC))
+        assertEquals(expected, formatExportLog(connected, entries, "Bluetooth Diesel Heater Control", "2.0.0", "36cab38", ZoneOffset.UTC))
+        assertEquals(golden("idle"), formatExportLog(idleSnapshot(), entries, "Bluetooth Diesel Heater Control", "2.0.0", "36cab38", ZoneOffset.UTC))
 
         // and the live controller's export: header, then one line per log entry
         val (c, _) = connected(r)
         val text = c.exportLogText(zone = ZoneOffset.UTC)
         val lines = text.removeSuffix("\n").split("\n")
-        assertEquals("Sunster Heater 1.0.0 (revision source) diagnostics log", lines[0])
+        assertEquals("Bluetooth Diesel Heater Control 1.0.0 (revision source) diagnostics log", lines[0])
         assertEquals("Device: {'address': '$ADDR', 'name': '$ADDR'}", lines[1])
         assertEquals("Protocol: AirHeaterBLE (AA55)", lines[2])
         assertTrue(lines[3].startsWith("State: {'power_on': True, 'phase': 'running',"), lines[3])

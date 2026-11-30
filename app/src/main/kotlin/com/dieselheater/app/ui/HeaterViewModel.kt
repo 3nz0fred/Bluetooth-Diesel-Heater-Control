@@ -325,7 +325,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
             if (!autoCheckDue(cfg.bool("update_check"), prefs.getLong("last_check", 0L), now)) return@launch
             prefs.edit().putLong("last_check", now).apply()
             updater.check(silent = true)
-            (updater.state.value as? UpdateState.Available)?.let { message("Version ${it.info.version} of Sunster Heater is available. See the Info tab.") }
+            (updater.state.value as? UpdateState.Available)?.let { message("Version ${it.info.version} of Bluetooth Diesel Heater Control is available. See the Info tab.") }
         }
     }
 
@@ -333,7 +333,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     fun downloadUpdate(ctx: android.content.Context, info: ReleaseInfo) {
         updateBlock(snapshot.value)?.let { message(it, error = true); return }
         if (!Updater.mayInstall(ctx)) {
-            message("Allow Sunster Heater to install apps, then come back and tap Download and install again.")
+            message("Allow Bluetooth Diesel Heater Control to install apps, then come back and tap Download and install again.")
             launchSafely(ctx, Updater.allowInstallIntent(ctx), BatteryExemption.appDetailsIntent(ctx))
             return
         }
@@ -354,7 +354,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             if (!Updater.mayInstall(ctx)) {
-                message("Allow Sunster Heater to install apps, then tap Install again.")
+                message("Allow Bluetooth Diesel Heater Control to install apps, then tap Install again.")
                 launchSafely(ctx, Updater.allowInstallIntent(ctx), BatteryExemption.appDetailsIntent(ctx))
                 return@launch
             }

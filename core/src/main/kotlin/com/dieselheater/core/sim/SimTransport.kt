@@ -20,7 +20,7 @@ class SimTransport(
     @Volatile private var ticker: Job? = null
 
     override suspend fun scan(timeoutS: Double): List<DeviceInfo> =
-        listOf(DeviceInfo("DEMO", "Sunster 8 kW (demo)", -42, true))
+        listOf(DeviceInfo("DEMO", "Demo heater 8 kW", -42, true))
 
     override suspend fun connect(
         address: String,

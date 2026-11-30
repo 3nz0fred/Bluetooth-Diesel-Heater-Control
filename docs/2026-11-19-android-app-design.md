@@ -1,4 +1,4 @@
-# Sunster Heater for Android — design (approved 2026-11-19)
+# Bluetooth Diesel Heater Control — design (approved 2026-11-19)
 
 ## Intent and why
 The user wants the Windows heater app (`../heater_app`, see `../README.md`) as a real Android
@@ -245,13 +245,13 @@ choice; Colourful is a single (dark-based) look as in the mockup.
 - Emulator acceleration uses Windows Hypervisor Platform. If it is off, turning it on is the
   user's call (a Windows feature); the fallback is the user's phone with USB debugging.
 - `android/build.ps1`: runs the JVM tests (vectors included) and builds the signed release APK
-  into `android/dist/SunsterHeater-<version>.apk`.
+  into `android/dist/BluetoothDieselHeaterControl-<version>.apk`.
 - **Release signing** with a dedicated key at `%USERPROFILE%\.android-keys\sunster-heater.jks`
   (outside the repo); passwords in `android/keystore.properties`, ignored by `android/.gitignore`.
   The user must back the key up: without it a future update needs an uninstall (losing settings).
 - minSdk 31 (Android 12: every phone the user has is on 14+, and 12+ has the modern
   Bluetooth permissions, so no location-permission path); targetSdk = latest stable at build
-  time; app id `com.dieselheater.app`; label "Sunster Heater"; version 1.0.0.
+  time; app id `com.dieselheater.app`; label "Bluetooth Diesel Heater Control"; version 1.0.0.
 - Permissions: `BLUETOOTH_SCAN` (neverForLocation) + `BLUETOOTH_CONNECT`;
   `POST_NOTIFICATIONS` (13+);
   `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_CONNECTED_DEVICE` (14+); `WAKE_LOCK`; `VIBRATE`.

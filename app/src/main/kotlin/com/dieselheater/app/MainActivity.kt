@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
         if (demoWaitingForPermission) {
             demoWaitingForPermission = false
             if (bluetoothPermissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) vm.startDemo()
-            else vm.message("Bluetooth access was not allowed, so the app can't start in the background. Allow \"Nearby devices\" for Sunster Heater in the phone's settings.", error = true)
+            else vm.message("Bluetooth access was not allowed, so the app can't start in the background. Allow \"Nearby devices\" for Bluetooth Diesel Heater Control in the phone's settings.", error = true)
         }
     }
 

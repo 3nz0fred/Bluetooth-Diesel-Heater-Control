@@ -1,22 +1,24 @@
-<p align="center"><img src="branding/icon-512.png" alt="Sunster Heater" width="96"></p>
+<p align="center"><img src="branding/icon-512.png" alt="Bluetooth Diesel Heater Control" width="96"></p>
 
-# Sunster Heater for Android
+# Bluetooth Diesel Heater Control
 
-A native Android app that controls and monitors a Sunster diesel heater
+> **Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.**
+
+A native Android app that controls and monitors a Bluetooth LE diesel heater
 (e.g. the 8 kW all-in-one) over Bluetooth LE. It does the same job as the
 [Windows app](../README.md). Requires Android 12 or newer.
 
 ## Installing
-1. Download the latest APK from the [Releases page](https://github.com/3nz0fred/Diesel-Heater-BL-App-Android/releases) on your phone.
+1. Download the latest APK from the [Releases page](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases) on your phone.
 2. Open the file on the phone. When Android asks, allow **Install unknown apps** for the app you opened it from (for example, your browser or file manager).
 3. Updates install over the top only if they are signed with the same key. See [Back up your signing key](#back-up-your-signing-key).
 
 ### Updates
-The **Info** tab checks this repository's public releases for a newer version, shows its notes, downloads the APK and hands it to Android's installer. You confirm the install. The first time, Android asks you to allow **Install unknown apps** for Sunster Heater. The updater never runs while a programme or emergency stop is running. Settings has an optional daily automatic check (off by default).
+The **Info** tab checks this repository's public releases for a newer version, shows its notes, downloads the APK and hands it to Android's installer. You confirm the install. The first time, Android asks you to allow **Install unknown apps** for Bluetooth Diesel Heater Control. The updater never runs while a programme or emergency stop is running. Settings has an optional daily automatic check (off by default).
 
 ## First run
 1. Close the Sunster phone app and the Windows app. The heater accepts only one Bluetooth connection at a time.
-2. Open Sunster Heater and grant **Nearby devices** (Bluetooth) and **Notifications** when asked. Notifications carry fault alerts, programme results and emergency-stop confirmations, so say yes.
+2. Open Bluetooth Diesel Heater Control and grant **Nearby devices** (Bluetooth) and **Notifications** when asked. Notifications carry fault alerts, programme results and emergency-stop confirmations, so say yes.
 3. Pick your heater from the list, or tap **Try the demo heater** (see below).
 4. When the battery prompt appears, accept it. It matters for pocket use; see the next section.
 
@@ -26,10 +28,10 @@ Without this, Android can pause the app with the screen off, and a turbo or burn
 never finish. Settings shows the exemption state and a link to fix it, along with steps for
 your phone's maker:
 
-- **OPPO / OnePlus / realme (ColorOS):** Settings > Apps > App management > Sunster Heater > Battery usage, and turn on "Allow background activity". Turn on "Allow auto-launch" (Settings > Apps > Auto-launch). In Recents, tap the menu on the app's card and choose Lock.
+- **OPPO / OnePlus / realme (ColorOS):** Settings > Apps > App management > Bluetooth Diesel Heater Control > Battery usage, and turn on "Allow background activity". Turn on "Allow auto-launch" (Settings > Apps > Auto-launch). In Recents, tap the menu on the app's card and choose Lock.
 - **Samsung (One UI):** Settings > Battery > Background usage limits. Turn off "Put unused apps to sleep", or make sure the app isn't in the sleeping lists. Add the app under "Never auto sleeping apps".
 - **vivo (Funtouch / OriginOS):** Settings > Battery > Background power consumption management. Choose "Allow high background power use" for the app.
-- **Xiaomi / Redmi / POCO (HyperOS / MIUI):** Settings > Apps > Manage apps > Sunster Heater > Battery saver, and choose "No restrictions". Turn on Autostart (Settings > Apps > Permissions > Autostart).
+- **Xiaomi / Redmi / POCO (HyperOS / MIUI):** Settings > Apps > Manage apps > Bluetooth Diesel Heater Control > Battery saver, and choose "No restrictions". Turn on Autostart (Settings > Apps > Permissions > Autostart).
 - **Honor / Huawei (MagicOS / EMUI):** Settings > Battery > App launch. Turn off automatic management for the app, then switch on Auto-launch, Secondary launch and Run in background manually.
 - **Pixel and others:** the battery exemption is all you need.
 
@@ -89,7 +91,7 @@ target, whether the heater is in range, and any programme countdown. It has **St
 - **Android stopping the app:** if the phone kills the app, the saved programme resumes when it restarts, with a notice such as "The phone stopped the app — resumed turbo". Saved programmes older than 12 hours are discarded.
 
 ## Supported heater protocols
-Sunster heaters use different Bluetooth protocols depending on their controller board.
+Diesel heaters sold under many brands (including Sunster) use different Bluetooth protocols depending on their controller board.
 The app supports and auto-detects all of them:
 
 | Protocol | Phone app it replaces | Coverage |
@@ -114,7 +116,7 @@ Run these from the `android\` folder. The JDK and Android SDK must already be se
 `env.ps1`. `build.ps1` installs nothing.
 
 ```powershell
-.\build.ps1        # runs the tests, then builds and signs dist\SunsterHeater-<version>.apk
+.\build.ps1        # runs the tests, then builds and signs dist\BluetoothDieselHeaterControl-<version>.apk
 ```
 
 The build fails if the APK is larger than 10 MB.

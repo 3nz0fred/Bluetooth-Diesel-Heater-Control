@@ -1,4 +1,4 @@
-# R8 / release rules for Sunster Heater.
+# R8 / release rules for Bluetooth Diesel Heater Control.
 
 # kotlinx.serialization: SavedProgramme, EngineState, config, usage and the rest of core are @Serializable.
 # A stripped or renamed serializer would silently break resuming a programme after the app is killed.

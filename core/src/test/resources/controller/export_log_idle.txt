@@ -1,4 +1,4 @@
-Sunster Heater 2.0.0 (revision 36cab38) diagnostics log
+Bluetooth Diesel Heater Control 2.0.0 (revision 36cab38) diagnostics log
 Device: None
 Protocol: None
 State: None

@@ -708,7 +708,7 @@ private fun AdvancedSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>)
 private fun About() {
     val t = LocalHeaterTokens.current
     Text(
-        "Sunster Heater ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+        "Bluetooth Diesel Heater Control ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
         Modifier.padding(bottom = 72.dp),
         style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
     )

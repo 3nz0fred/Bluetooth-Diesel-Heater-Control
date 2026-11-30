@@ -1,4 +1,4 @@
-# Sunster Heater for Android — Implementation Plan
+# Bluetooth Diesel Heater Control — Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -17,7 +17,7 @@
 - `:core` has **no `android.*` imports**.
 - Bytes sent and programme actions must equal the Python reference for the same inputs (vectors, Task 2). Python `ValueError` → Kotlin `IllegalArgumentException` with the **same message text**.
 - Safety rules (ledger): no level/target frame after a stop; restore-before-stop; emergency stop cancels queued commands, bypasses latch and freshness gate, re-sends until confirmed with the 8 s watch window; no commands before a fresh status; power-reversal latch `POWER_REVERSAL_S = 3.0`; frames from projected state (`_frames_for`); endings retried with visible failure; no priming.
-- minSdk **31**; targetSdk/compileSdk = latest stable platform at setup; app id **`com.dieselheater.app`**; label **"Sunster Heater"**; version **1.0.0** (versionCode 1).
+- minSdk **31**; targetSdk/compileSdk = latest stable platform at setup; app id **`com.dieselheater.app`**; label **"Bluetooth Diesel Heater Control"**; version **1.0.0** (versionCode 1).
 - APK ≤ **10 MB**; cold start to dashboard < 1 s on a mid-range phone; animations 60 fps.
 - Themes: `system | light | dark | colourful | neon`; neon presets Synthwave `#ff2bd6/#00f0ff`, Acid `#b6ff00/#ff00a0`, Blade `#ff7a00/#00ffd0`, Ice `#00b3ff/#a855ff`, Inferno `#ff1f3d/#ffd400` (glow/accent). Text contrast ≥ 4.5:1 in every theme. Fonts bundled (SIL OFL): Inter, Rajdhani, Orbitron.
 - Hold-to-start **0.6 s** (Start; Turbo and Burn off when the heater is off). No Start action in any notification.
@@ -67,7 +67,7 @@ android/
     ui/screens/ ConnectScreen.kt DashboardScreen.kt HistoryScreen.kt SettingsScreen.kt LogScreen.kt
   app/src/test/kotlin/...         (JVM tests of pure app logic)
   app/src/androidTest/kotlin/...  (Compose/UI tests on the emulator)
-  dist/SunsterHeater-1.0.0.apk    (Task 17)
+  dist/BluetoothDieselHeaterControl-1.0.0.apk    (Task 17)
 ```
 
 ---
@@ -207,7 +207,7 @@ android/
 **Files:** Create `sim/SimHeater.kt`, `sim/SimTransport.kt` (after `controller/Transport.kt` exists — create `Transport.kt` here); Test `SimulatorTest.kt` (port of `test_simulator.py`, 5)
 
 **Interfaces:**
-- Produces: `interface Transport { val mac: String?; suspend fun scan(timeoutS: Double): List<DeviceInfo>; suspend fun connect(address: String, onFrame: (ByteArray) -> Unit, onDisconnect: () -> Unit, background: Boolean = false): Map<String, Set<String>>; suspend fun startNotify(uuid: String); suspend fun write(uuid: String, data: ByteArray); suspend fun disconnect() }`; `data class DeviceInfo(address, name, rssi: Int?, heaterHint: Boolean)`; `class TransportException(val kind: Kind, message: String) : Exception(message) { enum class Kind { BLUETOOTH_OFF, NOT_FOUND, FAILED } }`; `class SimHeater(cabin: Double = 11.5, pin: Int = 1234, random: kotlin.random.Random = Random.Default) { fun handle(frame: ByteArray): List<ByteArray>; fun advance(seconds: Double); fun frame(): ByteArray }`; `class SimTransport(timeScale: Double = 1.0, heater: SimHeater = SimHeater(), scope: CoroutineScope) : Transport` (address `"DEMO"`, name `"Sunster 8 kW (demo)"`, chars `{uuid16(0xFFE1): {"read","write","notify"}}`, replies after 40 ms, ticks every 100 ms).
+- Produces: `interface Transport { val mac: String?; suspend fun scan(timeoutS: Double): List<DeviceInfo>; suspend fun connect(address: String, onFrame: (ByteArray) -> Unit, onDisconnect: () -> Unit, background: Boolean = false): Map<String, Set<String>>; suspend fun startNotify(uuid: String); suspend fun write(uuid: String, data: ByteArray); suspend fun disconnect() }`; `data class DeviceInfo(address, name, rssi: Int?, heaterHint: Boolean)`; `class TransportException(val kind: Kind, message: String) : Exception(message) { enum class Kind { BLUETOOTH_OFF, NOT_FOUND, FAILED } }`; `class SimHeater(cabin: Double = 11.5, pin: Int = 1234, random: kotlin.random.Random = Random.Default) { fun handle(frame: ByteArray): List<ByteArray>; fun advance(seconds: Double); fun frame(): ByteArray }`; `class SimTransport(timeScale: Double = 1.0, heater: SimHeater = SimHeater(), scope: CoroutineScope) : Transport` (address `"DEMO"`, name `"Demo heater 8 kW"`, chars `{uuid16(0xFFE1): {"read","write","notify"}}`, replies after 40 ms, ticks every 100 ms).
 - [ ] Port the 5 tests → FAIL → port `simulator.py` → PASS (`--tests "*Simulator*"`) → also `sim_frames_parse_with_aa_codec_across_a_full_run` (start → running → stop → standby, every frame parses) → ledger.
 
 ---
@@ -326,12 +326,12 @@ android/
 **Files:** Create `android/build.ps1`, `keystore.properties` (ignored), adaptive icon `res/mipmap-*` (flame); Modify `app/build.gradle.kts` (release signing from `keystore.properties`, R8 + resource shrinking); Test `app/src/androidTest/.../EndToEndTest.kt`
 
 **Interfaces:**
-- Produces: `.\build.ps1 [-SkipTests]` → runs `:core:test :app:testDebugUnitTest`, then `:app:assembleRelease`, copies to `android\dist\SunsterHeater-1.0.0.apk`, prints size. Key: `%USERPROFILE%\.android-keys\sunster-heater.jks` created with `keytool` (RSA 4096, 10 000 days); passwords random, stored only in `keystore.properties`.
+- Produces: `.\build.ps1 [-SkipTests]` → runs `:core:test :app:testDebugUnitTest`, then `:app:assembleRelease`, copies to `android\dist\BluetoothDieselHeaterControl-1.0.0.apk`, prints size. Key: `%USERPROFILE%\.android-keys\sunster-heater.jks` created with `keytool` (RSA 4096, 10 000 days); passwords random, stored only in `keystore.properties`.
 - [ ] **Step 1:** Create AVDs: `pixel_9_pro_xl`, a foldable profile (`pixel_fold`), and a 360 dp phone; all on the installed system image.
 - [ ] **Step 2:** Write `EndToEndTest.demo_full_run` (runs as `connectedDebugAndroidTest`): demo connect → Start hold → heating → Turbo 15 → Stop → shutdown sequence → standby → Emergency stop path → switch to Neon (Acid) → ongoing notification present with Stop and Emergency stop and no Start (UiAutomator) → swipe app from Recents → service stops after a clean exit.
-- [ ] **Step 3:** Run it on all three AVDs → PASS. Then smoke-test the **release** APK on `pixel_9_pro_xl`: `adb install -r dist\SunsterHeater-1.0.0.apk`, `adb shell am start -n com.dieselheater.app/.MainActivity --ez demo true`, wait 5 s, `adb exec-out screencap -p > docs\screenshots\release-demo.png` — Expected: dashboard with a room-temperature reading (R8 broke nothing). Screenshot the dashboard in every theme on `pixel_9_pro_xl` and unfolded on `pixel_fold` into `android/docs/screenshots/`.
+- [ ] **Step 3:** Run it on all three AVDs → PASS. Then smoke-test the **release** APK on `pixel_9_pro_xl`: `adb install -r dist\BluetoothDieselHeaterControl-1.0.0.apk`, `adb shell am start -n com.dieselheater.app/.MainActivity --ez demo true`, wait 5 s, `adb exec-out screencap -p > docs\screenshots\release-demo.png` — Expected: dashboard with a room-temperature reading (R8 broke nothing). Screenshot the dashboard in every theme on `pixel_9_pro_xl` and unfolded on `pixel_fold` into `android/docs/screenshots/`.
 - [ ] **Step 4:** Check size and start-up: APK ≤ 10 MB (fail the build script otherwise); `adb shell am start -W` cold start `TotalTime` on `pixel_9_pro_xl` recorded (target < 1000 ms).
-- [ ] **Step 5:** `apksigner verify --print-certs dist\SunsterHeater-1.0.0.apk` → verified, signer = the new key. Ledger.
+- [ ] **Step 5:** `apksigner verify --print-certs dist\BluetoothDieselHeaterControl-1.0.0.apk` → verified, signer = the new key. Ledger.
 
 ---
 

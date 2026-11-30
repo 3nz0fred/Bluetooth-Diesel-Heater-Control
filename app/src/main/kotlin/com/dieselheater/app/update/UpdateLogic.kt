@@ -45,11 +45,11 @@ sealed interface ReleaseParse {
     data object Invalid : ReleaseParse
 }
 
-private val apkNameRegex = Regex("^SunsterHeater-.+\\.apk$")
+private val apkNameRegex = Regex("^BluetoothDieselHeaterControl-.+\\.apk$")
 
 /**
- * Read the body of GitHub's `releases/latest`. The APK is the asset `SunsterHeater-<version>.apk` (any
- * `SunsterHeater-*.apk` if not that exactly), downloaded over https only.
+ * Read the body of GitHub's `releases/latest`. The APK is the asset `BluetoothDieselHeaterControl-<version>.apk` (any
+ * `BluetoothDieselHeaterControl-*.apk` if not that exactly), downloaded over https only.
  */
 fun parseRelease(json: String): ReleaseParse {
     val root = try {
@@ -68,7 +68,7 @@ fun parseRelease(json: String): ReleaseParse {
         if (!apkNameRegex.matches(name) || !url.startsWith("https://")) return@mapNotNull null
         ReleaseInfo(version, notes, name, url, (a["size"] as? JsonPrimitive)?.longOrNull ?: -1L)
     }
-    val pick = assets.firstOrNull { it.apkName == "SunsterHeater-$version.apk" } ?: assets.firstOrNull()
+    val pick = assets.firstOrNull { it.apkName == "BluetoothDieselHeaterControl-$version.apk" } ?: assets.firstOrNull()
     return if (pick != null) ReleaseParse.Found(pick) else ReleaseParse.NoApk(version)
 }
 

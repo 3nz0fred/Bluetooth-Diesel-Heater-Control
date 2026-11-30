@@ -64,7 +64,7 @@ class LogTest {
         val text = file.readText()
         val lines = text.split("\n")
         assertEquals(
-            "Sunster Heater ${BuildConfig.VERSION_NAME} (revision ${BuildConfig.VERSION_CODE}) diagnostics log", lines[0],
+            "Bluetooth Diesel Heater Control ${BuildConfig.VERSION_NAME} (revision ${BuildConfig.VERSION_CODE}) diagnostics log", lines[0],
         )
         assertTrue(lines[1].startsWith("Device: "))
         assertTrue(lines[2].startsWith("Protocol: "))

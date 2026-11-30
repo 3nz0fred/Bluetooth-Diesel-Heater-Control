@@ -31,7 +31,7 @@ fun stabilised(next: NotificationModel, shown: NotificationModel?): Notification
     return if (a != null && b != null && Math.abs(a - b) <= END_TOLERANCE_MS) next.copy(endsAtMs = b) else next
 }
 
-const val NOTIFICATION_APP_TITLE = "Sunster Heater"
+const val NOTIFICATION_APP_TITLE = "Diesel Heater Control"
 
 private val PHASE_LABELS = mapOf(
     "off" to "Off", "standby" to "Standby", "self_test" to "Self-test", "ignition" to "Igniting",

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Sunster Heater for Android. Versions follow [Semantic Versioning](https://semver.org/).
+All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [2.0.0] - 2026-11-30
 
@@ -53,7 +53,7 @@ All notable changes to Sunster Heater for Android. Versions follow [Semantic Ver
 
 ## [1.0.0] - 2026-11-22
 
-First release: a native Kotlin / Jetpack Compose port of the Sunster Heater Windows app.
+First release: a native Kotlin / Jetpack Compose port of the Windows app.
 
 ### Added
 - Bluetooth LE scan and connect with automatic protocol detection: AirHeaterBLE AA55/AA66

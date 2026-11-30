@@ -76,7 +76,7 @@ class InfoTest {
     fun a_newer_release_is_offered_with_its_notes() {
         vm.releaseSource = fake(
             """{"tag_name":"v99.0.0","draft":false,"body":"## What's new\n- Something good","assets":[
-            {"name":"SunsterHeater-99.0.0.apk","browser_download_url":"https://example.invalid/a.apk","size":2097152}]}""",
+            {"name":"BluetoothDieselHeaterControl-99.0.0.apk","browser_download_url":"https://example.invalid/a.apk","size":2097152}]}""",
         )
         rule.onNodeWithTag("info_check").performScrollTo().performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("info_available").fetchSemanticsNodes().isNotEmpty() }
@@ -89,7 +89,7 @@ class InfoTest {
     fun the_same_version_is_up_to_date() {
         vm.releaseSource = fake(
             """{"tag_name":"v${BuildConfig.VERSION_NAME}","assets":[
-            {"name":"SunsterHeater-${BuildConfig.VERSION_NAME}.apk","browser_download_url":"https://example.invalid/a.apk","size":1}]}""",
+            {"name":"BluetoothDieselHeaterControl-${BuildConfig.VERSION_NAME}.apk","browser_download_url":"https://example.invalid/a.apk","size":1}]}""",
         )
         rule.onNodeWithTag("info_check").performScrollTo().performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("info_available").fetchSemanticsNodes().isEmpty() && vm.updater.state.value is com.dieselheater.app.update.UpdateState.UpToDate }

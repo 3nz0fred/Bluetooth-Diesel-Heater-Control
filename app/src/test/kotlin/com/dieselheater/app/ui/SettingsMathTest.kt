@@ -41,12 +41,12 @@ class SettingsMathTest {
 
     @Test
     fun share_text_is_cut_from_the_front_when_too_long() {
-        val header = "Sunster Heater 1.0.0 (revision 1) diagnostics log\n"
+        val header = "Bluetooth Diesel Heater Control 1.0.0 (revision 1) diagnostics log\n"
         val lines = (1..5000).joinToString("") { "line $it\n" }
         assertEquals(header + lines, shareText(header + lines, 1_000_000))
         val cut = shareText(header + lines, 2_000)
         assertTrue(cut.length <= 2_200)
-        assertTrue(cut.startsWith("Sunster Heater 1.0.0"))
+        assertTrue(cut.startsWith("Bluetooth Diesel Heater Control 1.0.0"))
         assertTrue(cut.endsWith("line 5000\n"))
         assertTrue(cut.contains("shortened"))
     }

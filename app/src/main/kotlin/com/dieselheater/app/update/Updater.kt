@@ -24,10 +24,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-const val REPO_URL = "https://github.com/3nz0fred/Diesel-Heater-BL-App-Android"
+const val REPO_URL = "https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control"
 const val CHANGELOG_URL = "$REPO_URL/blob/main/CHANGELOG.md"
 const val ISSUES_URL = "$REPO_URL/issues"
-private const val LATEST_URL = "https://api.github.com/repos/3nz0fred/Diesel-Heater-BL-App-Android/releases/latest"
+private const val LATEST_URL = "https://api.github.com/repos/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/latest"
 
 /** What asking for the newest release gave. */
 sealed interface ReleaseResult {
@@ -51,7 +51,7 @@ class GitHubReleaseSource(private val url: String = LATEST_URL) : ReleaseSource 
                 connectTimeout = 15_000
                 readTimeout = 20_000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "SunsterHeater-Android")
+                setRequestProperty("User-Agent", "BluetoothDieselHeaterControl-Android")
             }
             when (val code = conn.responseCode) {
                 200 -> ReleaseResult.Ok(parseRelease(conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }))
@@ -160,7 +160,7 @@ class Updater(
         job = scope.launch {
             val dir = File(ctx.cacheDir, UPDATE_DIR).apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
-            val target = File(dir, "SunsterHeater-update.apk")
+            val target = File(dir, "BluetoothDieselHeaterControl-update.apk")
             val part = File(dir, "download.part")
             try {
                 withContext(Dispatchers.IO) { fetch(info, part) }
@@ -196,7 +196,7 @@ class Updater(
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "SunsterHeater-Android")
+                setRequestProperty("User-Agent", "BluetoothDieselHeaterControl-Android")
             }
             val code = conn.responseCode
             if (conn.url.protocol != "https") throw IOException("the download was not over https")

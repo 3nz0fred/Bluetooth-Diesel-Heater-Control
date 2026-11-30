@@ -136,7 +136,7 @@ fun ConnectScreen(vm: HeaterViewModel) {
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         granted = hasBluetoothPermissions(ctx)
-        if (!granted) vm.message("Bluetooth access was not allowed, so the app can't find or connect to a heater. Allow \"Nearby devices\" for Sunster Heater in the phone's settings.", error = true)
+        if (!granted) vm.message("Bluetooth access was not allowed, so the app can't find or connect to a heater. Allow \"Nearby devices\" for Bluetooth Diesel Heater Control in the phone's settings.", error = true)
         if (granted) {
             vm.clearStartNotice()
             afterPermission?.invoke()

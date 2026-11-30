@@ -14,7 +14,7 @@ import android.provider.Settings
  */
 data class MakerSteps(val maker: String, val steps: List<String>, val intentHint: String?)
 
-private const val APP = "Sunster Heater"
+private const val APP = "Bluetooth Diesel Heater Control"
 
 /** Steps for `Build.MANUFACTURER` [manufacturer], or null when the battery exemption alone is enough (Pixel and others). */
 fun makerSteps(manufacturer: String): MakerSteps? = when (manufacturer.trim().lowercase()) {

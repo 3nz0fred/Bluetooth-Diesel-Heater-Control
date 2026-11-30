@@ -45,42 +45,42 @@ class UpdateLogicTest {
     fun the_apk_asset_is_picked_by_name() {
         val json = release(
             "v2.0.0",
-            "SunsterHeater-2.0.0.apk.sha256" to "https://x/sum", "notes.txt" to "https://x/n",
-            "SunsterHeater-1.9.0.apk" to "https://x/old", "SunsterHeater-2.0.0.apk" to "https://x/new",
+            "BluetoothDieselHeaterControl-2.0.0.apk.sha256" to "https://x/sum", "notes.txt" to "https://x/n",
+            "BluetoothDieselHeaterControl-1.9.0.apk" to "https://x/old", "BluetoothDieselHeaterControl-2.0.0.apk" to "https://x/new",
         )
         val r = parseRelease(json) as ReleaseParse.Found
         assertEquals("2.0.0", r.info.version)
         assertEquals("https://x/new", r.info.apkUrl)
-        assertEquals("SunsterHeater-2.0.0.apk", r.info.apkName)
+        assertEquals("BluetoothDieselHeaterControl-2.0.0.apk", r.info.apkName)
         assertEquals("Notes", r.info.notes)
         assertEquals(1234L, r.info.sizeBytes)
     }
 
     @Test
     fun any_sunster_apk_is_the_fallback_but_others_are_not_taken() {
-        val one = parseRelease(release("v2.0.0", "SunsterHeater-2.0.0-universal.apk" to "https://x/u")) as ReleaseParse.Found
+        val one = parseRelease(release("v2.0.0", "BluetoothDieselHeaterControl-2.0.0-universal.apk" to "https://x/u")) as ReleaseParse.Found
         assertEquals("https://x/u", one.info.apkUrl)
-        assertTrue(parseRelease(release("v2.0.0", "other.apk" to "https://x/o", "SunsterHeater-2.0.0.zip" to "https://x/z")) is ReleaseParse.NoApk)
+        assertTrue(parseRelease(release("v2.0.0", "other.apk" to "https://x/o", "BluetoothDieselHeaterControl-2.0.0.zip" to "https://x/z")) is ReleaseParse.NoApk)
         assertTrue(parseRelease(release("v2.0.0")) is ReleaseParse.NoApk)
     }
 
     @Test
     fun a_non_https_download_address_is_refused() {
-        assertTrue(parseRelease(release("v2.0.0", "SunsterHeater-2.0.0.apk" to "http://x/a")) is ReleaseParse.NoApk)
+        assertTrue(parseRelease(release("v2.0.0", "BluetoothDieselHeaterControl-2.0.0.apk" to "http://x/a")) is ReleaseParse.NoApk)
     }
 
     @Test
     fun a_draft_bad_json_or_missing_tag_is_invalid() {
-        assertTrue(parseRelease(release("v2.0.0", "SunsterHeater-2.0.0.apk" to "https://x/a", draft = true)) is ReleaseParse.Invalid)
+        assertTrue(parseRelease(release("v2.0.0", "BluetoothDieselHeaterControl-2.0.0.apk" to "https://x/a", draft = true)) is ReleaseParse.Invalid)
         assertTrue(parseRelease("not json") is ReleaseParse.Invalid)
         assertTrue(parseRelease("[]") is ReleaseParse.Invalid)
         assertTrue(parseRelease("""{"assets":[]}""") is ReleaseParse.Invalid)
-        assertTrue(parseRelease(release("nonsense", "SunsterHeater-2.0.0.apk" to "https://x/a")) is ReleaseParse.Invalid)
+        assertTrue(parseRelease(release("nonsense", "BluetoothDieselHeaterControl-2.0.0.apk" to "https://x/a")) is ReleaseParse.Invalid)
     }
 
     @Test
     fun missing_notes_become_empty() {
-        val r = parseRelease(release("v2.0.0", "SunsterHeater-2.0.0.apk" to "https://x/a", body = null)) as ReleaseParse.Found
+        val r = parseRelease(release("v2.0.0", "BluetoothDieselHeaterControl-2.0.0.apk" to "https://x/a", body = null)) as ReleaseParse.Found
         assertEquals("", r.info.notes)
     }
 
