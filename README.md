@@ -32,7 +32,7 @@ your phone's maker:
 
 ## Trying it safely
 - Start with **Try the demo heater**. It runs a simulated heater through the same code, so you can try every screen and programme without touching a real heater.
-- On the real heater, the first connect only reads. Nothing is sent until you press something.
+- On the real heater, connecting sends only identification and status requests. For Sunster V2.1 and Neo heaters, it also sends the PIN/password handshake those heaters require before they answer. It sends no control commands (start, stop, mode, level, temperature or any other change) until you press something.
 - The first real Start or Stop is your call. Check the readings and the Log first.
 
 ## Using it

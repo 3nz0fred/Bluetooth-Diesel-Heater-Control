@@ -83,6 +83,18 @@ sealed interface UpdateState {
 const val MSG_OFFLINE = "Couldn't reach GitHub. Check the phone's internet connection and try again."
 const val MSG_RATE_LIMITED = "GitHub is limiting update checks from this connection right now. Try again in a little while."
 
+/** The largest update file the app will download. A real APK is a few megabytes. */
+const val MAX_DOWNLOAD_BYTES = 50L * 1024 * 1024
+const val MSG_TOO_LARGE = "The update file is larger than expected — not installed."
+
+/** An advertised size (release JSON or Content-Length) is acceptable. Unknown (null or negative) is allowed here and checked while streaming. */
+fun isDownloadSizeAllowed(advertised: Long?): Boolean = advertised == null || advertised < 0 || advertised <= MAX_DOWNLOAD_BYTES
+
+/** More bytes have been written than the limit allows. */
+fun exceedsLimit(written: Long): Boolean = written > MAX_DOWNLOAD_BYTES
+
+private class DownloadTooLarge : IOException(MSG_TOO_LARGE)
+
 /**
  * Checks for a newer release, downloads its APK into the app's cache, verifies it is signed like this app and hands it
  * to Android's installer. All state is in [state]; nothing here touches the heater.
@@ -140,6 +152,10 @@ class Updater(
     /** Download the APK of [info] and verify it; the state ends as [UpdateState.Ready] or [UpdateState.Failed]. */
     fun download(info: ReleaseInfo) {
         if (busy) return
+        if (!isDownloadSizeAllowed(info.sizeBytes)) {
+            _state.value = UpdateState.Failed(MSG_TOO_LARGE)
+            return
+        }
         _state.value = UpdateState.Downloading(info, 0, info.sizeBytes)
         job = scope.launch {
             val dir = File(ctx.cacheDir, UPDATE_DIR).apply { mkdirs() }
@@ -159,6 +175,9 @@ class Updater(
             } catch (e: CancellationException) {
                 part.delete()
                 throw e
+            } catch (e: DownloadTooLarge) {
+                part.delete()
+                _state.value = UpdateState.Failed(MSG_TOO_LARGE)
             } catch (e: IOException) {
                 part.delete()
                 _state.value = UpdateState.Failed(
@@ -180,9 +199,10 @@ class Updater(
                 setRequestProperty("User-Agent", "SunsterHeater-Android")
             }
             val code = conn.responseCode
+            if (conn.url.protocol != "https") throw IOException("the download was not over https")
             if (code == 403 || code == 429) throw IOException("GitHub is limiting downloads right now")
             if (code != 200) throw IOException("GitHub answered $code")
-            if (conn.url.protocol != "https") throw IOException("the download was not over https")
+            if (!isDownloadSizeAllowed(conn.contentLengthLong)) throw DownloadTooLarge()
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: info.sizeBytes
             var done = 0L
             var lastReport = 0L
@@ -195,6 +215,7 @@ class Updater(
                         currentCoroutineContext().ensureActive()
                         out.write(buf, 0, n)
                         done += n
+                        if (exceedsLimit(done)) throw DownloadTooLarge()
                         if (done - lastReport >= 128 * 1024 || done == total) {
                             lastReport = done
                             _state.value = UpdateState.Downloading(info, done, total)

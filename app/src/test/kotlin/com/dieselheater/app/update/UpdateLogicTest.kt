@@ -141,4 +141,15 @@ class UpdateLogicTest {
         assertFalse(out.contains("|"))
         assertFalse(out.contains("`"))
     }
+
+    @Test
+    fun the_download_is_capped_at_fifty_megabytes() {
+        assertEquals(50L * 1024 * 1024, MAX_DOWNLOAD_BYTES)
+        assertTrue(isDownloadSizeAllowed(null))                 // size not advertised: checked while streaming
+        assertTrue(isDownloadSizeAllowed(-1L))
+        assertTrue(isDownloadSizeAllowed(MAX_DOWNLOAD_BYTES))
+        assertFalse(isDownloadSizeAllowed(MAX_DOWNLOAD_BYTES + 1))
+        assertFalse(exceedsLimit(MAX_DOWNLOAD_BYTES))
+        assertTrue(exceedsLimit(MAX_DOWNLOAD_BYTES + 1))
+    }
 }
