@@ -103,9 +103,7 @@ class DetectTest {
         assertEquals("HCALORY", Detect.classify(st, null))
         assertEquals(39, Detect.frameLength(st.copyOf(12), null))
         assertTrue(Detect.make("HCALORY", 1234, 5L, false, null) is HcaloryProtocol)
-        val p = Detect.make("HCALORY", 1234, 5L, false, null, hcaloryControls = true) as HcaloryProtocol
-        assertTrue(p.controlsEnabled)
-        assertFalse((Detect.make("HCALORY", 1234, 5L, false, null) as HcaloryProtocol).controlsEnabled)
+        assertNull(Detect.make("HCALORY", 1234, 5L, false, null).controlsLocked)
         // the probe is the read-only status query only
         assertEquals(listOf(buildHcalory(0).hex()),
             Detect.probeFrames("HCALORY", 1234, 5L, false, null).map { it.hex() })

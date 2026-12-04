@@ -228,6 +228,7 @@ internal fun statusText(snap: Snapshot): String {
         "cooldown" -> "Cooling down. The fan runs until the heat exchanger is cool."
         "shutting_down" -> "Shutting down"
         "cleaning" -> "Cleaning: the heater is burning off carbon"
+        "priming" -> s.primingRemainingS?.takeIf { it > 0 }?.let { "Priming fuel pump (${it}s)" } ?: "Priming fuel pump"
         "ventilation" -> "Fan only, no fuel burning"
         "off", "standby" -> ""          // the phase tracker already says "Standby"
         else -> if (s.powerOn == true) "Running" else ""

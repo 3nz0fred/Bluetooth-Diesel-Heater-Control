@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 val PHASES = listOf("off", "standby", "self_test", "ignition", "running", "cooldown",
-    "ventilation", "shutting_down", "fault", "unknown")
+    "ventilation", "priming", "shutting_down", "fault", "unknown")
 
 @Serializable
 class HeaterState(
@@ -25,12 +25,15 @@ class HeaterState(
     @SerialName("error_text") var errorText: String? = null,
     @SerialName("co_ppm") var coPpm: Double? = null,
     @SerialName("remaining_min") var remainingMin: Int? = null,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("priming_remaining_s") var primingRemainingS: Int? = null,
     var settings: MutableMap<String, Int> = mutableMapOf(),
     var info: MutableMap<String, String> = mutableMapOf(),
 ) {
     fun copyDeep(): HeaterState = HeaterState(
         powerOn, phase, phaseRaw, mode, setLevel, setTemp, gear, cabinTemp, caseTemp, voltage,
-        altitude, altitudeUnit, tempUnit, errorCode, errorText, coPpm, remainingMin,
+        altitude, altitudeUnit, tempUnit, errorCode, errorText, coPpm, remainingMin, primingRemainingS,
         LinkedHashMap(settings), LinkedHashMap(info),
     )
 
@@ -42,6 +45,7 @@ class HeaterState(
         caseTemp = c.caseTemp; voltage = c.voltage; altitude = c.altitude
         altitudeUnit = c.altitudeUnit; tempUnit = c.tempUnit; errorCode = c.errorCode
         errorText = c.errorText; coPpm = c.coPpm; remainingMin = c.remainingMin
+        primingRemainingS = c.primingRemainingS
         settings = c.settings; info = c.info
     }
 }

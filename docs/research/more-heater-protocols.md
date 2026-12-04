@@ -113,8 +113,8 @@ Extra ABBA facts to cross-check against our implementation (all consistent with 
 App publisher: Wenzhou Bogu Intelligent Technology ("Boygu"). Source: SP-HA HEATGENIE.md (MIT), derived from APK `app-service.js` of HeatGenie 1.1.1 (uni-app). Confidence: low (no wire capture, no hex).
 Service `0000181A-...` (Environmental Sensing, so the UUID alone means nothing); write/notify characteristic UUIDs NOT published; need one notify/indicate + one write char.
 Frame: starts `AA`, status type byte at offset 7 = `F2`, then 40 register bytes from offset 8, valid CRC16 (parameters NOT published; try CRC16/MODBUS). Commands also `AA` envelope + CRC16; byte layouts not published.
-Registers (40-byte block, frame offset = 8 + reg): 0 state/step, 1 flags (fuel pump bit0/1, fan bit2, glow bit3; unit/mode bit positions unknown), 2-3 voltage LE /10, 4-5 altitude u16 LE, 6-7 cabin temp i16 LE /10, 8-9 case temp i16 LE /10, 16-17 intake temp, 18-19 outlet temp (0x7FF8 = probe absent), 20-21 error bitmask LE (lowest set bit = fault; bit0 -> E01 ... bit15 -> E16; E08 = flame-out), 32 set level, 33 set temp. Measured temps always C x10.
-Not implementable without a capture.
+Registers (40-byte block, frame offset = 8 + reg): 0 state/step (7 = priming, 8 = ventilation), 1 flags (fuel pump bit0/1, fan bit2, glow bit3, °F bit4, mode bits 5-6), 2-3 voltage LE /10, 4-5 altitude u16 LE, 6-7 cabin temp i16 LE /10, 8-9 case temp i16 LE /10, 12-13 priming seconds remaining u16 LE, 16-17 intake temp, 18-19 outlet temp (0x7FF8 = probe absent), 20-21 error bitmask LE (lowest set bit = fault; bit0 -> E01 ... bit15 -> E16; E08 = flame-out), 32 set level, 33 set temp. Measured temps always C x10.
+Confirmed on hardware (2026-12-04) with nibble-wise CRC16-CCITT (poly `0x1021`, init `0x0000`): `0x61` buttons (`1` on, `2` off, `8` °C, `10` °F, `11` pump on, `12` pump off), `0x62` manual pump (`20` s setup), `0x65` poll (`02 14 1e`), `0x66` short params (`0` mode, `1` temp, `2` gear, `3` clock). Replies: 8-byte `0x41` / `0x46` ACKs and 50/52-byte `0xF2` status.
 
 ## E. Webasto Cronus / ThermoConnect
 

@@ -131,16 +131,14 @@ object Detect {
     fun make(
         family: String, pin: Int, neoPassword: Long, fanOnlyOptIn: Boolean, mac: String?,
         uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch,
-        hcaloryControls: Boolean = false,
-        heatGenieControls: Boolean = false,
     ): Protocol {
         val p: Protocol = when (family) {
             "AA" -> AaProtocol(pin = pin, allowVentilation = fanOnlyOptIn)
-            "CBFF" -> CbffProtocol(pin = pin, mac = mac)
+            "CBFF" -> CbffProtocol(pin = pin, mac = mac, allowVentilation = fanOnlyOptIn)
             "NEO" -> NeoProtocol(password = neoPassword, now = now)
             "ABBA" -> AbbaProtocol()
-            "HCALORY" -> HcaloryProtocol().also { it.controlsEnabled = hcaloryControls }
-            "HEATGENIE" -> HeatGenieProtocol().also { it.controlsEnabled = heatGenieControls }
+            "HCALORY" -> HcaloryProtocol()
+            "HEATGENIE" -> HeatGenieProtocol()
             else -> throw IllegalArgumentException("Unknown heater family $family")
         }
         if (uuids != null) {
@@ -156,7 +154,6 @@ object Detect {
         uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch,
     ): Protocol = make(
         family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, uuids, now,
-        cfg.hcaloryControlsOptIn, cfg.heatGenieControlsOptIn,
     )
 
     fun probeFrames(family: String, cfg: AppConfig, mac: String?, now: () -> Long = ::localEpoch): List<ByteArray> =

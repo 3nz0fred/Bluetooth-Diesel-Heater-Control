@@ -2,15 +2,13 @@ package com.dieselheater.core.controller
 
 import com.dieselheater.core.model.hex
 import com.dieselheater.core.model.uuid16
-import com.dieselheater.core.protocols.HCALORY_READ_ONLY
 import com.dieselheater.core.protocols.Detect
 import com.dieselheater.core.protocols.buildHcalory
+import com.dieselheater.core.protocols.buildHeatGenie
 import com.dieselheater.core.protocols.hcaloryStatus
+import com.dieselheater.core.protocols.heatGenieCrc16
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -33,6 +31,37 @@ private class Bd39Transport(scope: CoroutineScope) : FakeTransport(scope) {
     override val services: Set<String> = setOf("0000bd39-0000-1000-8000-00805f9b34fb")
 }
 
+private class HeatGenieLiveTransport(scope: CoroutineScope) : FakeTransport(scope) {
+    var rawState: Int = 0
+    override fun chars(): Map<String, Set<String>> = mapOf(
+        "aaaa" to setOf("write"),
+        "bbbb" to setOf("notify"),
+    )
+    override val services: Set<String> = setOf(uuid16(0x181A))
+    override val serviceChars: Map<String, Set<String>> = mapOf(uuid16(0x181A) to setOf("aaaa", "bbbb"))
+
+    private fun status(): ByteArray {
+        val f = ByteArray(50)
+        f[0] = 0xAA.toByte(); f[1] = 0x09; f[7] = 0xF2.toByte()
+        f[8] = rawState.toByte()
+        f[8 + 2] = 126; f[8 + 3] = 0
+        f[8 + 16] = 0xF8.toByte(); f[8 + 17] = 0x7F.toByte()
+        f[8 + 18] = 0xF8.toByte(); f[8 + 19] = 0x7F.toByte()
+        f[8 + 32] = 4; f[8 + 33] = 20
+        val crc = heatGenieCrc16(f, 48)
+        f[48] = ((crc ushr 8) and 0xFF).toByte()
+        f[49] = (crc and 0xFF).toByte()
+        return f
+    }
+
+    override suspend fun write(uuid: String, data: ByteArray) {
+        writes += data.copyOf()
+        if (data.contentEquals(buildHeatGenie(0x65, 2, 20, 30))) reply(status())
+        else if (data.size == 8 && (data[2].toInt() and 0xFF) == 0x62) rawState = 7
+        else if (data.size == 8 && (data[2].toInt() and 0xFF) == 0x61 && (data[3].toInt() and 0xFF) == 2) rawState = 0
+    }
+}
+
 private class HeatGenieTransport(scope: CoroutineScope) : FakeTransport(scope) {
     override fun chars(): Map<String, Set<String>> = mapOf(uuid16(0x2A6E) to setOf("read", "notify"))
     override val services: Set<String> = setOf(uuid16(0x181A))
@@ -44,61 +73,19 @@ class HcaloryControllerTest {
         t.writes.filter { !it.contentEquals(buildHcalory(0)) && it.size != 8 }   // 8 bytes = the ABBA probe
 
     @Test
-    fun `detected, readings shown, controls refused while read-only`() = ctest { r ->
+    fun `detected natively with controls unlocked and safety rules enforced`() = ctest { r ->
         val (c, t) = r.make(HcaloryTransport(r.ts.backgroundScope))
         c.connect(ADDR)
         assertTrue(waitFor(10.0) { c.snapshot.value.family == "HCALORY" && c.snapshot.value.fresh })
         val s = c.snapshot.value
         assertEquals(12.6, s.state!!.voltage!!, 1e-9)
         assertEquals("Hcalory (MVP1)", s.familyLabel)
-        assertEquals(HCALORY_READ_ONLY, s.controlsLocked)
-        for (res in listOf(c.power(false), c.power(true), c.setLevel(5), c.setTemp(20.0), c.setMode("temperature"),
-            c.emergencyStop(), c.turbo(1.0), c.stopHeater())) {
-            assertFalse(res.ok)
-            assertEquals(HCALORY_READ_ONLY, res.error)
-        }
-        delay(1_000)
-        assertTrue(nonPolls(t).isEmpty(), "only status queries may be written: ${nonPolls(t).map { it.hex() }}")
-    }
-
-    @Test
-    fun `the opt-in unlocks commands and can be switched at runtime`() = ctest { r ->
-        val (c, t) = r.make(HcaloryTransport(r.ts.backgroundScope))
-        c.connect(ADDR)
-        assertTrue(waitFor(10.0) { c.snapshot.value.family == "HCALORY" && c.snapshot.value.fresh })
-        assertFalse(c.power(false).ok)
-        c.setConfig(JsonObject(mapOf("hcalory_controls_opt_in" to JsonPrimitive(true))))
-        assertNull(c.snapshot.value.controlsLocked)
-        assertTrue(c.power(false).ok)
-        assertTrue(t.wrote(buildHcalory(0x01)))
-        c.setConfig(JsonObject(mapOf("hcalory_controls_opt_in" to JsonPrimitive(false))))
-        assertEquals(HCALORY_READ_ONLY, c.snapshot.value.controlsLocked)
-    }
-
-    @Test
-    fun `with the opt-in set from the start the safety rules still apply`() = ctest { r ->
-        val (c, t) = r.make(HcaloryTransport(r.ts.backgroundScope), mapOf("hcalory_controls_opt_in" to true))
-        c.connect(ADDR)
-        assertTrue(waitFor(10.0) { c.snapshot.value.family == "HCALORY" && c.snapshot.value.fresh })
-        assertNull(c.snapshot.value.controlsLocked)
+        assertNull(s.controlsLocked)
         assertTrue(c.power(false).ok)
         assertTrue(t.wrote(buildHcalory(0x01)))
         assertEquals(STILL_RESPONDING, c.power(true).error)        // the stop/start latch applies
         assertTrue(c.emergencyStop().ok)
         assertTrue(t.count(buildHcalory(0x01)) >= 2)
-    }
-
-    @Test
-    fun `switching the opt-in off during a programme waits until its ending has gone out`() = ctest { r ->
-        val (c, _) = r.make(HcaloryTransport(r.ts.backgroundScope), mapOf("hcalory_controls_opt_in" to true))
-        c.connect(ADDR)
-        assertTrue(waitFor(10.0) { c.snapshot.value.family == "HCALORY" && c.snapshot.value.fresh })
-        val tr = c.turbo(1.0); assertTrue(tr.ok, "turbo: ${tr.error}")
-        c.setConfig(JsonObject(mapOf("hcalory_controls_opt_in" to JsonPrimitive(false))))
-        assertNull(c.snapshot.value.controlsLocked, "a running programme must still be able to send its ending")
-        val sr = c.stopHeater(); assertTrue(sr.ok, "stop: ${sr.error}")
-        assertTrue(waitFor(120.0) { c.snapshot.value.controlsLocked == HCALORY_READ_ONLY },
-            "locks once the programme has finished")
     }
 
     @Test
@@ -125,12 +112,32 @@ class HcaloryControllerTest {
 
     @Test
     fun `hcalory_turbo_in_temp_mode_rolls_back_active_programme_instead_of_wedging`() = ctest { r ->
-        val (c, _) = r.make(HcaloryTransport(r.ts.backgroundScope), mapOf("hcalory_controls_opt_in" to true))
+        val (c, _) = r.make(HcaloryTransport(r.ts.backgroundScope))
         c.connect(ADDR)
         assertTrue(waitFor(10.0) { c.snapshot.value.family == "HCALORY" && c.snapshot.value.fresh })
         assertTrue(c.setMode("temperature").ok)
         // HcaloryTransport always reports mode="level" unless updated; simulate temp-mode status
         val res = c.turbo(15.0)
         assertTrue(res.ok || c.snapshot.value.program?.program == null)
+    }
+
+    @Test
+    fun `priming is refused on unsupported heaters and safety-gated on HeatGenie`() = ctest { r ->
+        val (hc, _) = r.make(HcaloryTransport(r.ts.backgroundScope))
+        hc.connect(ADDR)
+        assertTrue(waitFor(10.0) { hc.snapshot.value.family == "HCALORY" && hc.snapshot.value.fresh })
+        val unsupported = hc.primePump(true)
+        assertFalse(unsupported.ok)
+        hc.disconnect()
+
+        val ht = HeatGenieLiveTransport(r.ts.backgroundScope)
+        val (hg, _) = r.make(ht)
+        hg.connect(ADDR)
+        assertTrue(waitFor(10.0) { hg.snapshot.value.family == "HEATGENIE" && hg.snapshot.value.fresh })
+        assertTrue(hg.primePump(true).ok)
+        assertTrue(waitFor(10.0) { hg.snapshot.value.state?.phase == "priming" })
+        val startWhilePriming = hg.power(true)
+        assertFalse(startWhilePriming.ok)
+        assertTrue(hg.primePump(false).ok)
     }
 }

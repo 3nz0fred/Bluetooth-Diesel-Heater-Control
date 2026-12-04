@@ -5,9 +5,6 @@ import com.dieselheater.core.model.*
 /*
  * Hcalory "MVP1" (legacy, W1 and similar). FFF0 service, WRITE = FFF2, NOTIFY = FFF1.
  * Frame: 00 02 00 01 00 01 00 | dpID (0E 04) | 00 00 | LEN | payload | CHK.
- * Facts come from the community research note (docs/research/more-heater-protocols.md); nothing has been
- * confirmed on hardware. Where the sources disagree (start/stop polarity, checksum rule) the commands
- * are held back behind the user's "Experimental controls" opt-in; reading is always on.
  */
 
 private const val OP_QUERY = 0x00
@@ -19,10 +16,6 @@ private const val OP_MODE_TEMP = 0x06
 private const val OP_MODE_LEVEL = 0x07
 private val HCALORY_PREFIX = byteArrayOf(0, 2, 0, 1, 0, 1, 0)
 private const val STATUS_MIN = 32               // the last field read is bytes 30-31
-
-const val HCALORY_READ_ONLY =
-    "This heater is read-only for now. Its start/stop commands are not confirmed, so controls need " +
-        "Settings > Experimental controls for this heater."
 
 private fun ByteArray.u(i: Int): Int = this[i].toInt() and 0xFF
 
@@ -45,19 +38,10 @@ fun buildHcalory(arg: Int): ByteArray {
 class HcaloryProtocol : Protocol() {
     override val serviceUuid: String = uuid16(0xFFF0)
 
-    /** The user's "Experimental controls for this heater" opt-in. */
-    var controlsEnabled: Boolean = false
-
     init {
         family = "HCALORY"
         writeUuid = uuid16(0xFFF2)
         notifyUuid = uuid16(0xFFF1)
-    }
-
-    override val controlsLocked: String? get() = if (controlsEnabled) null else HCALORY_READ_ONLY
-
-    private fun requireControls() {
-        if (!controlsEnabled) throw IllegalArgumentException(HCALORY_READ_ONLY)
     }
 
     override fun statusRequest(): ByteArray = buildHcalory(OP_QUERY)
@@ -76,9 +60,8 @@ class HcaloryProtocol : Protocol() {
         return 12 + head.u(11) + 1
     }
 
-    // -- control (every path gated) ----------------------------------------------
+    // -- control -----------------------------------------------------------------
     override fun cmdPower(on: Boolean): List<ByteArray> {
-        requireControls()
         if (!on) return listOf(buildHcalory(OP_STOP))            // a stop never waits for state
         val s = state
         val cur = s.powerOn ?: throw IllegalArgumentException("The heater's power state is unknown.")
@@ -86,7 +69,6 @@ class HcaloryProtocol : Protocol() {
     }
 
     override fun cmdMode(mode: String): List<ByteArray> {
-        requireControls()
         val op = when (mode) {
             "level" -> OP_MODE_LEVEL
             "temperature" -> OP_MODE_TEMP
@@ -102,7 +84,6 @@ class HcaloryProtocol : Protocol() {
     }
 
     override fun cmdLevel(n: Int): List<ByteArray> {
-        requireControls()
         val (lo, hi) = levelRange()
         val current = state.setLevel?.takeIf { state.mode == "level" }
             ?: throw IllegalArgumentException("Switch to level mode and wait for the heater to report its level first.")
@@ -110,17 +91,13 @@ class HcaloryProtocol : Protocol() {
     }
 
     override fun cmdTemp(c: Double): List<ByteArray> {
-        requireControls()
         val (lo, hi) = tempRange()
         val current = state.setTemp?.takeIf { state.mode == "temperature" }
             ?: throw IllegalArgumentException("Switch to temperature mode and wait for the heater to report its target first.")
         return steps(pyRound(current), pyRound(clamp(c, lo, hi)))
     }
 
-    override fun cmdSetting(key: String, value: Int): List<ByteArray> {
-        requireControls()
-        return super.cmdSetting(key, value)
-    }
+    override fun cmdSetting(key: String, value: Int): List<ByteArray> = super.cmdSetting(key, value)
 
     override fun capabilities(): Capabilities = Capabilities(
         modes = listOf("level", "temperature"), levelRange = 1 to 6, absoluteLevel = false, settings = emptyList())

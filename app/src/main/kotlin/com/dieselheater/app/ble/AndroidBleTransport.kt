@@ -29,11 +29,14 @@ interface BleScanner {
 
 val NAME_HINTS = listOf(
     "byd", "bac", "hc-", "heater", "air heater", "airheater", "cronus", "boygu", "heatgenie",
-    "nk", "nordkapp", "sunster", "diesel", "hcalory",
+    "nk", "nordkapp", "sunster", "diesel", "hcalory", "vevor", "mudiro", "warm drive", "booyood",
+    "s-a2", "tb10",
 )
 val SERVICE_HINTS = setOf(
     "0000ffe0-0000-1000-8000-00805f9b34fb",
     "0000fff0-0000-1000-8000-00805f9b34fb",
+    "0000181a-0000-1000-8000-00805f9b34fb",
+    "0000bd39-0000-1000-8000-00805f9b34fb",
 )
 
 private const val CONNECT_TIMEOUT_MS = 20_000L

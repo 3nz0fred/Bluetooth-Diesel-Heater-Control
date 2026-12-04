@@ -45,6 +45,8 @@ abstract class Protocol {
     abstract fun cmdTemp(c: Double): List<ByteArray>
     open fun cmdSetting(key: String, value: Int): List<ByteArray> =
         throw IllegalArgumentException("Setting '$key' is not supported by $family")
+    open fun cmdPrime(start: Boolean): List<ByteArray> =
+        throw IllegalArgumentException("Fuel pump priming is not supported by $family")
     abstract fun capabilities(): Capabilities
 
     /** Minimum header bytes required before [frameLength] can recognise a frame. */

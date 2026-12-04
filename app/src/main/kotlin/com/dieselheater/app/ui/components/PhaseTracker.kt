@@ -37,11 +37,11 @@ private val Steps = listOf("Standby", "Self-test", "Ignition", "Heating", "Cool-
 
 /** Index in [Steps] of a core phase name, or -1 (off / fault / unknown: nothing is "now"). */
 internal fun phaseStep(phase: String?): Int = when (phase) {
-    "standby" -> 0
+    "standby", "priming" -> 0
     "self_test" -> 1
     "ignition" -> 2
-    "running" -> 3
-    "cooldown", "ventilation", "shutting_down" -> 4
+    "running", "ventilation" -> 3
+    "cooldown", "shutting_down" -> 4
     else -> -1
 }
 
@@ -58,12 +58,21 @@ fun PhaseTracker(phase: String?, modifier: Modifier = Modifier) {
     val d = LocalDensity.current
     val bw = remember(d) { with(d) { 2.dp.toPx() } }
     val edgeStroke = remember(bw) { Stroke(bw) }
-    val label = if (now >= 0) "Phase: ${Steps[now]}" else "Phase: ${phase ?: "unknown"}"
+    val stepNames = remember(phase) {
+        Steps.mapIndexed { i, n ->
+            when {
+                i == 0 && phase == "priming" -> "Priming"
+                i == 3 && phase == "ventilation" -> "Fan only"
+                else -> n
+            }
+        }
+    }
+    val label = if (now >= 0) "Phase: ${stepNames[now]}" else "Phase: ${phase ?: "unknown"}"
     Box(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = label }) {
         // the connecting rail
         Box(Modifier.padding(start = 26.dp, end = 26.dp, top = 6.dp).fillMaxWidth().height(2.dp).background(t.line))
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Steps.forEachIndexed { i, name ->
+            stepNames.forEachIndexed { i, name ->
                 val done = i < now
                 val isNow = i == now
                 Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {

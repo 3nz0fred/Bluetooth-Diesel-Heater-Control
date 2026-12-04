@@ -80,11 +80,11 @@ app also follows Android's "Remove animations" setting.
 | **Turbo** | Full power (level 10) for 15, 30 or 60 minutes, or until you change the setting, then back to your previous setting. Hold to start if the heater is off. |
 | **Burn off soot** | Full power for 1 to 30 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). Hold to start if the heater is off. |
 | **Stop / shutdown sequence** | Burn-off (if enabled), fuel off, fan cool-down with approximate progress, then standby. Your previous level or target is put back so the next start isn't at full power. |
-| **Fan only** | Experimental, opt-in in Settings ("Try fan-only on this heater"). |
+| **Fan only** | Supported on `ABBA`; experimental opt-in in Settings ("Try fan-only on this heater") for `AA` and `CBFF` boards. |
+| **Fuel pump priming** | Supported on HeatGenie / Boygu (standby-only, fault-free safety gate with live countdown and Stop priming). |
 | **Heating time, fuel left, time left** | Estimates from heat output while the app is connected (0.16 to 0.52 L/h by level, adjustable). Tap **Refilled** (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
 
-Fuel priming isn't included, because no heater protocol has a Bluetooth command to run the
-fuel pump. Use the heater's own panel for that.
+On heaters without a Bluetooth priming command, use the heater's own panel.
 
 ## In your pocket
 While connected, a silent, ongoing notification shows the phase, room temperature against
@@ -110,8 +110,8 @@ The app supports and auto-detects all of them:
 | Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Full |
 | Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level, room temp, voltage, altitude, cleaning phase, tank/pump/work-mode settings (shown, not changed). Other readings aren't publicly documented yet; use Settings > Advanced > Export log to capture them |
 | HeaterCC "ABBA" | AirHeaterCC | Full |
-| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | **Read-only unless experimental:** readings always; start/stop/level/target only after Settings > Advanced > Experimental controls for this heater, because the command details come from unconfirmed community research |
-| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | **Read-only unless experimental:** readings always (50/52-byte `F2` status, E01–E16 faults); start/stop/mode/level/target/unit/clock behind Settings > Experimental controls for HeatGenie |
+| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Full (readings, power, mode, level, target) |
+| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Full (50/52-byte `F2` status, E01–E16 faults, power, mode, level, target, °C/°F unit, clock sync, and fuel pump priming) |
 | Hcalory MVP2 (BD39), Webasto Cronus | Hcalory, ThermoConnect | **Recognised only:** the app says so and sends nothing. Send a diagnostics log so support can be added |
 
 Protocol details and sources: [docs/protocol-research.md](../docs/protocol-research.md).

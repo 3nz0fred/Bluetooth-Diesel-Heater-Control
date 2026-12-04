@@ -94,16 +94,8 @@ class HeatGenieTest {
     }
 
     @Test
-    fun `read-only gate blocks all commands until controlsEnabled is true`() {
+    fun `commands build natively without opt-in`() {
         val p = HeatGenieProtocol(clock = WallClock { 14 to 35 }, nextNonce = { 7 })
-        assertNotNull(p.controlsLocked)
-        assertThrows(IllegalArgumentException::class.java) { p.cmdPower(true) }
-        assertThrows(IllegalArgumentException::class.java) { p.cmdMode("level") }
-        assertThrows(IllegalArgumentException::class.java) { p.cmdLevel(5) }
-        assertThrows(IllegalArgumentException::class.java) { p.cmdTemp(21.0) }
-        assertThrows(IllegalArgumentException::class.java) { p.cmdSetting("sync_clock", 0) }
-
-        p.controlsEnabled = true
         assertNull(p.controlsLocked)
         val powerOn = p.cmdPower(true).single()
         assertEquals(0, heatGenieCrc16(powerOn))
@@ -174,10 +166,41 @@ class HeatGenieTest {
             isPartialHead = { p.isPartialHead(it) },
         )
         val ack = buildHeatGenie(0x41, 0, 7, 0)
+        val ack46 = buildHeatGenie(0x46, 2, 0, 4)
         val status = statusFrame(size = 52)
-        val stream = ack + status
+        val stream = ack + ack46 + status
         val out = listOf(stream.copyOfRange(0, 20), stream.copyOfRange(20, 40), stream.copyOfRange(40, stream.size))
             .flatMap { c -> t += 0.01; r.push(c) }
-        assertEquals(listOf(ack.hex(), status.hex()), out.map { it.hex() })
+        assertEquals(listOf(ack.hex(), ack46.hex(), status.hex()), out.map { it.hex() })
+    }
+
+    @Test
+    fun `priming commands and remaining seconds telemetry`() {
+        val p = HeatGenieProtocol(nextNonce = { 9 })
+        assertTrue(p.capabilities().supportsPriming)
+        val startFrames = p.cmdPrime(true)
+        assertEquals(2, startFrames.size)
+        assertEquals("aa0062140900", startFrames[0].copyOf(6).hex())
+        assertEquals("aa00610b0900", startFrames[1].copyOf(6).hex())
+        startFrames.forEach { assertEquals(0, heatGenieCrc16(it)) }
+
+        val stopFrames = p.cmdPrime(false)
+        assertEquals(2, stopFrames.size)
+        assertEquals("aa00610c0900", stopFrames[0].copyOf(6).hex())
+        assertEquals("aa0061020900", stopFrames[1].copyOf(6).hex())
+        stopFrames.forEach { assertEquals(0, heatGenieCrc16(it)) }
+
+        val f = statusFrame(size = 50, rawState = 7)
+        f[8 + 12] = 18; f[8 + 13] = 0
+        val crc = heatGenieCrc16(f, 48)
+        f[48] = ((crc ushr 8) and 0xFF).toByte()
+        f[49] = (crc and 0xFF).toByte()
+        assertTrue(p.parse(f))
+        assertEquals("priming", p.state.phase)
+        assertEquals(false, p.state.powerOn)
+        assertEquals(18, p.state.primingRemainingS)
+
+        assertTrue(p.parse(statusFrame(rawState = 0)))
+        assertNull(p.state.primingRemainingS)
     }
 }

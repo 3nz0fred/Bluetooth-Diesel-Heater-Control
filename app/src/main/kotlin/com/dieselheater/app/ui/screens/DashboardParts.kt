@@ -179,8 +179,13 @@ private fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: Int
     val on = (pendingPower?.value as? Boolean) ?: isOn(s)
     val turboOn = prog?.program == "turbo"
     val burnOn = prog?.program == "burn_off"
-    // never offer full power while stopping, cooling, fan-only, or mid start/stop
-    val blocked = emergency || shutdown || pendingPower != null || s.phase in setOf("cooldown", "ventilation", "shutting_down")
+    val pendingPrime = vm.pendingFor("prime")
+    val priming = (pendingPrime?.value as? Boolean) ?: (s.phase == "priming")
+    val canPrime = live && !emergency && prog?.program == null && prog?.finishing == null &&
+        (s.errorCode ?: 0) == 0 && !on && s.phase in setOf("off", "standby")
+    // never offer full power while stopping, cooling, fan-only, priming, or mid start/stop
+    val blocked = emergency || shutdown || pendingPower != null || priming ||
+        s.phase in setOf("cooldown", "ventilation", "priming", "shutting_down")
     var turboSheet by rememberSaveable { mutableStateOf(false) }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -189,7 +194,7 @@ private fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: Int
             pendingPower != null -> TapButton(if (on) "Starting…" else "Stopping…", power, enabled = false) {}
             on && shutdown -> TapButton("Stop now", power, enabled = live && !emergency, confirmHaptic = true) { vm.stopHeater() }
             on -> TapButton("■  Stop", power, enabled = live && !emergency, confirmHaptic = true) { vm.stopHeater() }
-            else -> HoldButton("Hold to start", power, enabled = live && !emergency) { vm.startHeater() }
+            else -> HoldButton("Hold to start", power, enabled = live && !emergency && !priming) { vm.startHeater() }
         }
         val quick = Modifier.weight(1f)
         when {
@@ -205,6 +210,28 @@ private fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: Int
             ) { vm.cancelProgram("end the burn-off") }
             on -> TapButton("Burn off", quick.testTag("burn_button"), enabled = live && !blocked, kind = ActionKind.Burn) { vm.burnOff() }
             else -> HoldButton("Burn off", quick.testTag("burn_button"), enabled = live && !blocked, kind = ActionKind.Burn) { vm.burnOff() }
+        }
+    }
+    if (snap.caps?.supportsPriming == true) {
+        when {
+            pendingPrime != null -> TapButton(
+                if (priming) "Starting pump…" else "Stopping pump…",
+                Modifier.fillMaxWidth().testTag("prime_button"),
+                enabled = false,
+                kind = ActionKind.Turbo,
+            ) {}
+            priming -> TapButton(
+                "Stop priming" + (s.primingRemainingS?.takeIf { it > 0 }?.let { " (${it}s)" } ?: ""),
+                Modifier.fillMaxWidth().testTag("prime_button"),
+                enabled = live && !emergency,
+                kind = ActionKind.Burn,
+            ) { vm.primePump(false) }
+            else -> HoldButton(
+                "Hold to prime fuel pump",
+                Modifier.fillMaxWidth().testTag("prime_button"),
+                enabled = canPrime,
+                kind = ActionKind.Turbo,
+            ) { vm.primePump(true) }
         }
     }
     Text(

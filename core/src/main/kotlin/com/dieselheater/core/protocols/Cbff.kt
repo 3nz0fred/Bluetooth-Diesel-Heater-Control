@@ -67,6 +67,7 @@ private fun isStatus(f: ByteArray): Boolean {
 class CbffProtocol(
     var pin: Int = 1234,
     mac: String? = null,
+    var allowVentilation: Boolean = false,
     private val clock: WallClock = SystemWallClock,
     private val mono: Mono = SystemMono,
 ) : Protocol() {
@@ -165,6 +166,8 @@ class CbffProtocol(
         return run(on, mode, paramFor(mode))
     }
 
+    private fun ventSupported(): Boolean = allowVentilation || state.mode == "ventilation"
+
     override fun cmdMode(mode: String): List<ByteArray> {
         if (mode !in CBFF_MODE_CODES) throw IllegalArgumentException("Unsupported mode $mode")
         return run(on(), mode, paramFor(mode))
@@ -226,7 +229,8 @@ class CbffProtocol(
         )
         val visible = specs.filter { it.key in st }.toMutableList()
         visible.add(SettingSpec("sync_clock", "Sync heater clock to PC", "action"))
-        return Capabilities(modes = listOf("level", "temperature"), settings = visible)
+        val modes = if (ventSupported()) listOf("level", "temperature", "ventilation") else listOf("level", "temperature")
+        return Capabilities(modes = modes, settings = visible)
     }
 
     // -- parsing ------------------------------------------------------------

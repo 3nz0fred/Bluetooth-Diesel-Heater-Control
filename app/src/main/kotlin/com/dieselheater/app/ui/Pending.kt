@@ -13,7 +13,7 @@ data class PendingChange(val value: Any, val atMs: Long, val label: String)
 /** `PENDING_TIMEOUT_MS` of app.js: a change the heater never reports is dropped, with a message, after this. */
 const val PENDING_TIMEOUT_MS = 9_000L
 
-private val OFF_PHASES = setOf("cooldown", "standby", "off", "shutting_down")
+private val OFF_PHASES = setOf("cooldown", "standby", "off", "priming", "shutting_down")
 
 /** Heating (or starting) as far as the user is concerned: a heater in cool-down is "off" (app.js `isOn`). */
 fun isOn(s: HeaterState?): Boolean = s != null && s.powerOn == true && s.phase !in OFF_PHASES
@@ -21,6 +21,7 @@ fun isOn(s: HeaterState?): Boolean = s != null && s.powerOn == true && s.phase !
 /** app.js `confirmed`: has the heater's status reached the pending value? */
 fun pendingConfirmed(key: String, p: PendingChange, s: HeaterState): Boolean = when {
     key == "power" -> isOn(s) == p.value
+    key == "prime" -> (s.phase == "priming") == p.value
     key == "mode" -> s.mode == p.value
     key == "temp" -> s.setTemp?.let { Math.abs(it - (p.value as Double)) < 0.6 } ?: false
     key == "level" -> s.setLevel == p.value

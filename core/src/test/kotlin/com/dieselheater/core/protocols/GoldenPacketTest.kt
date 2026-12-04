@@ -31,7 +31,7 @@ class GoldenPacketTest {
         "CBFF" -> CbffProtocol(pin = pin, mac = mac)
         "NEO" -> NeoProtocol()
         "ABBA" -> AbbaProtocol()
-        "HCALORY" -> HcaloryProtocol().apply { controlsEnabled = true }
+        "HCALORY" -> HcaloryProtocol()
         else -> error("Unknown family $family")
     }
 

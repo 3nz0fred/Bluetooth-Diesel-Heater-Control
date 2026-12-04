@@ -32,7 +32,7 @@ sealed interface Action {
 }
 
 const val MAX_LEVEL = 10
-val OFF_PHASES = listOf("cooldown", "standby", "off", "shutting_down")
+val OFF_PHASES = listOf("cooldown", "standby", "off", "priming", "shutting_down")
 const val EMERGENCY_RETRY_S = 1.0
 const val EMERGENCY_MAX_ATTEMPTS = 10
 const val EMERGENCY_WATCH_S = 8.0          // keep watching for a start that was already on its way
@@ -142,6 +142,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
 
     private fun start(kind: String, s: HeaterState, now: Double, minutes: Double?,
                       then0: String, reason: String, restore0: Action? = null): List<Action> {
+        if (s.phase == "priming") throw IllegalArgumentException("Stop priming the fuel pump first.")
         if (s.phase == "ventilation") throw IllegalArgumentException("Switch fan-only off first.")
         if (s.phase == "cooldown") throw IllegalArgumentException("The heater is cooling down. Start it again once it has finished.")
         val current = active

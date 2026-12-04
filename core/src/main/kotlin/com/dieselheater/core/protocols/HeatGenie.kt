@@ -8,14 +8,12 @@ import com.dieselheater.core.model.*
  * Protocol constants, nibble-wise CRC16, register map, and E01-E16 fault mapping adapted from
  * Sebastian Majchrzak's MIT-licensed `diesel-heater-ble` / `homeassistant-diesel-heater`
  * (Copyright (c) 2025 Sebastian Majchrzak).
- *
- * Readings are always enabled; control commands are gated behind `controlsEnabled` (opt-in)
- * until verified directly on hardware.
  */
 
 private const val FRAME_PREFIX = 0xAA
 private const val STATUS_TYPE = 0xF2
 private const val CMD_BUTTON = 0x61
+private const val CMD_MANUAL_PUMP = 0x62
 private const val CMD_AUTO_UPDATE = 0x65
 private const val CMD_SHORT_PARAM = 0x66
 
@@ -23,6 +21,9 @@ private const val BTN_ON = 1
 private const val BTN_OFF = 2
 private const val BTN_UNIT_C = 8
 private const val BTN_UNIT_F = 10
+private const val BTN_PUMP_ON = 11
+private const val BTN_PUMP_OFF = 12
+private const val PRIMING_SECONDS = 20
 
 private const val SHORT_RUN_MODE = 0
 private const val SHORT_TARGET_TEMP = 1
@@ -30,10 +31,6 @@ private const val SHORT_TARGET_GEAR = 2
 private const val SHORT_TIMER_ADJUST = 3
 
 private const val UNSUPPORTED_TEMP = 32760
-
-const val HEATGENIE_READ_ONLY =
-    "This heater is read-only for now. Its control commands are not yet confirmed on hardware, " +
-        "so controls need Settings > Experimental controls for HeatGenie."
 
 private fun ByteArray.u(i: Int): Int = this[i].toInt() and 0xFF
 private fun ByteArray.u16le(i: Int): Int = u(i) or (u(i + 1) shl 8)
@@ -80,19 +77,10 @@ class HeatGenieProtocol(
 ) : Protocol() {
     override val serviceUuid: String = uuid16(0x181A)
 
-    /** The user's "Experimental controls for HeatGenie" opt-in. */
-    var controlsEnabled: Boolean = false
-
     init {
         family = "HEATGENIE"
         writeUuid = ""
         notifyUuid = ""
-    }
-
-    override val controlsLocked: String? get() = if (controlsEnabled) null else HEATGENIE_READ_ONLY
-
-    private fun requireControls() {
-        if (!controlsEnabled) throw IllegalArgumentException(HEATGENIE_READ_ONLY)
     }
 
     override val minHeadLength: Int = 8
@@ -103,7 +91,7 @@ class HeatGenieProtocol(
 
     override fun frameLength(head: ByteArray): Int? {
         if (head.size < 8 || head.u(0) != FRAME_PREFIX) return null
-        if (head.u(1) == 0 && head.u(2) == 0x41 && heatGenieCrc16(head, 8) == 0) return 8
+        if (head.u(1) == 0 && (head.u(2) == 0x41 || head.u(2) == 0x46) && heatGenieCrc16(head, 8) == 0) return 8
         if (head.u(1) != 9 || head.u(7) != STATUS_TYPE) return null
         if (head.size >= 50 && heatGenieCrc16(head, 50) == 0) return 50
         return 52
@@ -112,13 +100,10 @@ class HeatGenieProtocol(
     override fun statusRequest(): ByteArray = buildHeatGenie(CMD_AUTO_UPDATE, 2, 20, 30)
 
     // -- control -------------------------------------------------------------
-    override fun cmdPower(on: Boolean): List<ByteArray> {
-        requireControls()
-        return listOf(buildHeatGenie(CMD_BUTTON, if (on) BTN_ON else BTN_OFF, nextNonce().mod(255), 0))
-    }
+    override fun cmdPower(on: Boolean): List<ByteArray> =
+        listOf(buildHeatGenie(CMD_BUTTON, if (on) BTN_ON else BTN_OFF, nextNonce().mod(255), 0))
 
     override fun cmdMode(mode: String): List<ByteArray> {
-        requireControls()
         val code = when (mode) {
             "temperature" -> 0
             "level" -> 1
@@ -128,13 +113,11 @@ class HeatGenieProtocol(
     }
 
     override fun cmdLevel(n: Int): List<ByteArray> {
-        requireControls()
         val (lo, hi) = levelRange()
         return cmdMode("level") + listOf(buildHeatGenie(CMD_SHORT_PARAM, SHORT_TARGET_GEAR, 0, clamp(n, lo, hi)))
     }
 
     override fun cmdTemp(c: Double): List<ByteArray> {
-        requireControls()
         val (lo, hi) = tempRange()
         val cc = clamp(c, lo, hi)
         val unitF = state.tempUnit == "F"
@@ -145,7 +128,6 @@ class HeatGenieProtocol(
     }
 
     override fun cmdSetting(key: String, value: Int): List<ByteArray> {
-        requireControls()
         return when (key) {
             "temp_unit" -> listOf(
                 buildHeatGenie(CMD_BUTTON, if (value != 0) BTN_UNIT_F else BTN_UNIT_C, nextNonce().mod(255), 0),
@@ -158,10 +140,23 @@ class HeatGenieProtocol(
         }
     }
 
+    override fun cmdPrime(start: Boolean): List<ByteArray> = if (start) {
+        listOf(
+            buildHeatGenie(CMD_MANUAL_PUMP, PRIMING_SECONDS, nextNonce().mod(255), 0),
+            buildHeatGenie(CMD_BUTTON, BTN_PUMP_ON, nextNonce().mod(255), 0),
+        )
+    } else {
+        listOf(
+            buildHeatGenie(CMD_BUTTON, BTN_PUMP_OFF, nextNonce().mod(255), 0),
+            buildHeatGenie(CMD_BUTTON, BTN_OFF, nextNonce().mod(255), 0),
+        )
+    }
+
     override fun capabilities(): Capabilities = Capabilities(
         modes = listOf("level", "temperature"),
         levelRange = 1 to 10,
         tempRange = 8 to 36,
+        supportsPriming = true,
         settings = listOf(
             SettingSpec("temp_unit", "Temperature unit", "choice", listOf(0 to "\u00B0C", 1 to "\u00B0F")),
             SettingSpec("sync_clock", "Sync heater clock", "action"),
@@ -192,6 +187,7 @@ class HeatGenieProtocol(
             else -> "unknown"
         }
         s.powerOn = rawState in setOf(1, 2, 3, 8)
+        s.primingRemainingS = if (rawState == 7) f.u16le(regOff + 12) else null
 
         val flags = f.u(regOff + 1)
         val unitF = (flags and 0x10) != 0

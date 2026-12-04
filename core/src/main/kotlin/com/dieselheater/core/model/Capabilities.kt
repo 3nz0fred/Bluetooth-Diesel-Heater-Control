@@ -62,6 +62,9 @@ data class Capabilities(
     @SerialName("temp_range")
     @Serializable(with = IntPairSerializer::class) val tempRange: Pair<Int, Int> = 8 to 36,
     @SerialName("absolute_level") val absoluteLevel: Boolean = true,
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    @SerialName("supports_priming") val supportsPriming: Boolean = false,
     val settings: List<SettingSpec> = emptyList(),
 )
 

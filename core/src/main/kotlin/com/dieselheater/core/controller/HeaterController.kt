@@ -14,9 +14,8 @@ import com.dieselheater.core.programs.EngineState
 import com.dieselheater.core.programs.FINISH_RETRY_S
 import com.dieselheater.core.programs.ProgramEngine
 import com.dieselheater.core.protocols.AaProtocol
+import com.dieselheater.core.protocols.CbffProtocol
 import com.dieselheater.core.protocols.Detect
-import com.dieselheater.core.protocols.HcaloryProtocol
-import com.dieselheater.core.protocols.HeatGenieProtocol
 import com.dieselheater.core.protocols.Reassembler
 import com.dieselheater.core.usage.UsageStore
 import com.dieselheater.core.usage.UsageTracker
@@ -339,6 +338,9 @@ class HeaterController(
         }
         // A refused tap (e.g. out of range) must not cancel a programme's owed restore or stop.
         refusal()?.let { return@onLoop it }
+        if (on && proto?.state?.phase == "priming") {
+            return@onLoop CmdResult(false, "Stop priming the fuel pump first.")
+        }
         if (on && proto?.state?.phase in setOf("cooldown", "shutting_down")) {
             return@onLoop CmdResult(false, "The heater is cooling down. Start it again once it has finished.")
         }
@@ -359,6 +361,27 @@ class HeaterController(
     suspend fun setTemp(c: Double): CmdResult {
         if (!c.isFinite()) return CmdResult(false, "Invalid target temperature.")
         return userChange("target ${num(c)}°C") { it.cmdTemp(c) }
+    }
+
+    suspend fun primePump(start: Boolean): CmdResult = onLoop {
+        if (programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)
+        refusal()?.let { return@onLoop it }
+        val p = proto!!
+        if (!p.capabilities().supportsPriming) {
+            return@onLoop CmdResult(false, "Fuel pump priming is not supported by this heater.")
+        }
+        if (start) {
+            if (programs.busy()) {
+                return@onLoop CmdResult(false, "Wait for the active programme to finish before priming.")
+            }
+            if ((p.state.errorCode ?: 0) != 0 || p.state.phase == "fault") {
+                return@onLoop CmdResult(false, "Clear the heater fault before priming the fuel pump.")
+            }
+            if (p.state.powerOn == true || p.state.phase !in setOf("off", "standby")) {
+                return@onLoop CmdResult(false, "Fuel pump priming is only allowed when the heater is in standby.")
+            }
+        }
+        command({ it.cmdPrime(start) }, if (start) "prime pump" else "stop priming", detached = !start)
     }
 
     suspend fun setSetting(key: String, value: Int): CmdResult = onLoop {
@@ -711,7 +734,6 @@ class HeaterController(
     }
 
     private fun publish() {
-        syncControlLock()
         persist()
         val s = buildSnapshot()
         raiseAlerts(s)                              // before the snapshot: a collector that sees "idle" has the alert queued
@@ -777,26 +799,9 @@ class HeaterController(
 
     private fun applyOptionsNow() {
         (proto as? AaProtocol)?.allowVentilation = config.fanOnlyOptIn
+        (proto as? CbffProtocol)?.allowVentilation = config.fanOnlyOptIn
         usage?.lowPct = config.lowFuelPct.toDouble()
-        publish()   // applies the Hcalory opt-in (syncControlLock)
-    }
-
-    /**
-     * Hcalory experimental controls follow the opt-in, except that they are never locked while a programme, an emergency
-     * stop or an owed ending is in progress: its ending (restore or stop) must still be able to go out. The lock then
-     * applies at the first publish after it has finished.
-     */
-    private fun syncControlLock() {
-        when (val p = proto) {
-            is HcaloryProtocol -> {
-                val want = config.hcaloryControlsOptIn
-                if (want || (!programs.busy() && !exitPending)) p.controlsEnabled = want
-            }
-            is HeatGenieProtocol -> {
-                val want = config.heatGenieControlsOptIn
-                if (want || (!programs.busy() && !exitPending)) p.controlsEnabled = want
-            }
-        }
+        publish()
     }
 
     private fun usageCall(fn: (UsageTracker) -> Unit): CmdResult {

@@ -75,7 +75,7 @@ val EmptySnapshot = Snapshot(
 /** A reading is live: connected, a status has arrived, and it is recent (app.js `live()`). */
 val Snapshot.live: Boolean get() = link == "connected" && state != null && statusAge != null && fresh
 
-/** Live and allowed to be commanded: a read-only heater (Hcalory without the opt-in) shows readings only. */
+/** Live and allowed to be commanded. */
 val Snapshot.controllable: Boolean get() = live && controlsLocked == null
 
 /** No reply from the heater for more than 6 s while connected (app.js `stale`). */
@@ -524,6 +524,15 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun setLevel(n: Int) {
         command("set the heat output", "level", n, pendLabel = "the heat output to level $n") { it.setLevel(n) }
+    }
+
+    fun primePump(start: Boolean) {
+        command(
+            if (start) "prime the fuel pump" else "stop priming",
+            "prime",
+            start,
+            pendLabel = if (start) "priming" else "stopping priming",
+        ) { it.primePump(start) }
     }
 
     private fun tempRange(): IntRange = snapshot.value.caps?.tempRange?.let { it.first..it.second } ?: (8..36)

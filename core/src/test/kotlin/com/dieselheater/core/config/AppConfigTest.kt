@@ -48,17 +48,11 @@ class AppConfigTest {
     }
 
     @Test
-    fun `hcalory controls opt-in defaults off and only accepts real booleans`() {
-        val cfg = AppConfig.load(null)
-        assertFalse(cfg.hcaloryControlsOptIn)
-        cfg.setConfig(mapOf("hcalory_controls_opt_in" to s("yes")))
-        assertFalse(cfg.hcaloryControlsOptIn)
-        cfg.setConfig(mapOf("hcalory_controls_opt_in" to n(1)))
-        assertFalse(cfg.hcaloryControlsOptIn)
-        cfg.setConfig(mapOf("hcalory_controls_opt_in" to b(true)))
-        assertTrue(cfg.hcaloryControlsOptIn)
-        assertTrue(AppConfig.load("""{"hcalory_controls_opt_in": true}""").hcaloryControlsOptIn)
-        assertFalse(AppConfig.load("""{"hcalory_controls_opt_in": "true"}""").hcaloryControlsOptIn)
+    fun `legacy experimental opt-in keys load cleanly and are dropped`() {
+        val cfg = AppConfig.load("""{"hcalory_controls_opt_in": false, "heatgenie_controls_opt_in": true, "pin": 4321}""")
+        assertEquals(4321, cfg.pin)
+        assertFalse("hcalory_controls_opt_in" in cfg.toMap())
+        assertFalse("heatgenie_controls_opt_in" in cfg.toMap())
     }
 
     @Test

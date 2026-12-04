@@ -22,8 +22,6 @@ internal fun hcaloryStatus(
 }
 
 class HcaloryTest {
-    private fun enabled() = HcaloryProtocol().also { it.controlsEnabled = true }
-
     @Test
     fun `command vectors from the research note`() {
         assertEquals("000200010001000e040000090000000000000000010e", buildHcalory(0x01).hex())   // stop
@@ -36,7 +34,7 @@ class HcaloryTest {
     }
 
     @Test
-    fun `status request is the read-only query and needs no opt-in`() {
+    fun `status request is the query`() {
         val p = HcaloryProtocol()
         assertEquals("000200010001000e04000009000000000000000000" + "0d", p.statusRequest().hex())
         assertEquals("HCALORY", p.family)
@@ -111,25 +109,16 @@ class HcaloryTest {
     }
 
     @Test
-    fun `controls are refused until the user opts in`() {
+    fun `controls are enabled natively by default`() {
         val p = HcaloryProtocol()
         p.parse(hcaloryStatus())
-        assertEquals(HCALORY_READ_ONLY, p.controlsLocked)
-        for (cmd in listOf<() -> Any>(
-            { p.cmdPower(true) }, { p.cmdPower(false) }, { p.cmdMode("level") },
-            { p.cmdLevel(4) }, { p.cmdTemp(20.0) }, { p.cmdSetting("x", 1) },
-        )) {
-            val e = assertThrows(IllegalArgumentException::class.java) { cmd() }
-            assertEquals(HCALORY_READ_ONLY, e.message)
-        }
-        p.controlsEnabled = true
         assertNull(p.controlsLocked)
         assertEquals(listOf(buildHcalory(0x01).hex()), p.cmdPower(false).map { it.hex() })
     }
 
     @Test
-    fun `power with the opt-in on`() {
-        val p = enabled()
+    fun `power commands`() {
+        val p = HcaloryProtocol()
         p.parse(hcaloryStatus(state = 0x00, mode = 0))       // off
         assertEquals(listOf(buildHcalory(0x02).hex()), p.cmdPower(true).map { it.hex() })
         assertEquals(listOf(buildHcalory(0x01).hex()), p.cmdPower(false).map { it.hex() })   // stop always goes out
@@ -139,13 +128,13 @@ class HcaloryTest {
 
     @Test
     fun `start refuses unknown state`() {
-        assertThrows(IllegalArgumentException::class.java) { enabled().cmdPower(true) }
-        assertEquals(1, enabled().cmdPower(false).size)      // emergency stop never needs state
+        assertThrows(IllegalArgumentException::class.java) { HcaloryProtocol().cmdPower(true) }
+        assertEquals(1, HcaloryProtocol().cmdPower(false).size)      // emergency stop never needs state
     }
 
     @Test
     fun `level steps relative to the reported gear`() {
-        val p = enabled()
+        val p = HcaloryProtocol()
         p.parse(hcaloryStatus(mode = 2, setting = 3))
         assertEquals(List(2) { buildHcalory(0x03).hex() }, p.cmdLevel(5).map { it.hex() })
         assertEquals(List(2) { buildHcalory(0x04).hex() }, p.cmdLevel(1).map { it.hex() })
@@ -155,7 +144,7 @@ class HcaloryTest {
 
     @Test
     fun `mode switch is one frame and steps need the reported setting`() {
-        val p = enabled()
+        val p = HcaloryProtocol()
         p.parse(hcaloryStatus(mode = 1, setting = 20))
         assertEquals(listOf(buildHcalory(0x07).hex()), p.cmdMode("level").map { it.hex() })
         assertTrue(p.cmdMode("temperature").isEmpty())       // already in it
@@ -165,7 +154,7 @@ class HcaloryTest {
 
     @Test
     fun `temperature steps from the reported target`() {
-        val p = enabled()
+        val p = HcaloryProtocol()
         p.parse(hcaloryStatus(mode = 1, setting = 20))
         assertEquals(List(2) { buildHcalory(0x03).hex() }, p.cmdTemp(22.0).map { it.hex() })
         assertEquals(List(3) { buildHcalory(0x04).hex() }, p.cmdTemp(17.0).map { it.hex() })

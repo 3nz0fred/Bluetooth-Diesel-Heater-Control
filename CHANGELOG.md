@@ -2,6 +2,17 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.2.1] - 2026-12-04
+
+### Added
+- **Native support for Hcalory (MVP1) & HeatGenie / Boygu:** Removed the read-only locks and Settings experimental opt-in toggles so both protocols work natively out of the box (legacy `settings.json` keys are ignored cleanly).
+- **HeatGenie fuel pump priming:** Added standby-only, fault-free safety-gated fuel pump priming (`0x62` setup + `0x61` `11`/`12`/`2`, live remaining seconds from `registers[12..13]` LE, and Hold-to-prime / Stop-priming UI).
+- **Expanded `"Likely a heater"` BLE scan detection:** Added `0x181A` and `0xBD39` service UUIDs plus `"vevor"`, `"mudiro"`, `"warm drive"`, `"booyood"`, `"s-a2"`, and `"tb10"` name prefixes.
+
+### Fixed
+- **HeatGenie `0x46` ACK framing:** Added 8-byte `0x46` ACK frame length recognition in `HeatGenieProtocol` alongside `0x41` (verified against real hardware BLE capture).
+- **Fan-only mode & PhaseTracker:** Wired `fan_only_opt_in` to `CbffProtocol`, fixed `PhaseTracker` to highlight the active Heating step (`"Fan only"`) instead of Cool-down during `"ventilation"`, and added `"Priming"` step/label support.
+
 ## [2.2.0] - 2026-12-04
 
 ### Added
