@@ -81,9 +81,9 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
         val (lo, hi) = levelRange()
         val target = clamp(n, lo, hi)
         val frames = cmdMode("level")
-        val current = state.setLevel?.takeIf { it != 0 } ?: lo
+        val current = clamp(state.setLevel?.takeIf { it != 0 } ?: lo, lo, hi)
         val step = if (target > current) UP else DOWN
-        return frames + List(Math.abs(target - current)) { buildAbba(0xBB, step) }
+        return frames + List(kotlin.math.abs(target - current)) { buildAbba(0xBB, step) }
     }
 
     override fun cmdTemp(c: Double): List<ByteArray> {

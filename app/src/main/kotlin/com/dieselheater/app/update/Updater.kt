@@ -199,7 +199,9 @@ class Updater(
                 setRequestProperty("User-Agent", "BluetoothDieselHeaterControl-Android")
             }
             val code = conn.responseCode
-            if (conn.url.protocol != "https") throw IOException("the download was not over https")
+            if (conn.url.protocol != "https" || !isAllowedDownloadUrl(conn.url.toString())) {
+                throw IOException("the download was not from a trusted GitHub host")
+            }
             if (code == 403 || code == 429) throw IOException("GitHub is limiting downloads right now")
             if (code != 200) throw IOException("GitHub answered $code")
             if (!isDownloadSizeAllowed(conn.contentLengthLong)) throw DownloadTooLarge()
@@ -246,9 +248,10 @@ class Updater(
             MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
 
         /** Null when [apk] is this app's own package signed with this app's certificates; otherwise what to tell the user. */
+        @Suppress("DEPRECATION")
         fun verify(ctx: Context, apk: File): String? {
             val pm = ctx.packageManager
-            val flags = PackageManager.GET_SIGNING_CERTIFICATES
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
             val ours = try {
                 pm.getPackageInfo(ctx.packageName, flags)
             } catch (e: PackageManager.NameNotFoundException) {
@@ -259,7 +262,14 @@ class Updater(
             } catch (e: Exception) {
                 null
             } ?: return "The downloaded file is not a valid app, so it was not installed."
-            fun certs(i: android.content.pm.PackageInfo) = i.signingInfo?.apkContentsSigners.orEmpty().map(::sha256).toSet()
+            if (theirs.longVersionCode < ours.longVersionCode) {
+                return "The downloaded version is older than the installed app, so it was not installed."
+            }
+            fun certs(i: android.content.pm.PackageInfo): Set<String> {
+                val fromInfo = i.signingInfo?.apkContentsSigners.orEmpty().map(::sha256).toSet()
+                if (fromInfo.isNotEmpty()) return fromInfo
+                return i.signatures.orEmpty().map(::sha256).toSet()
+            }
             // the APK's key rotation lineage (empty when it was never rotated)
             val history = theirs.signingInfo
                 ?.takeIf { it.hasPastSigningCertificates() }

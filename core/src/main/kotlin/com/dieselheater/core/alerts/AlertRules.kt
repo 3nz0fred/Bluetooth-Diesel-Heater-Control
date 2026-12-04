@@ -62,7 +62,7 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
     private var finishingAway = false              // an ending was still unconfirmed while the link was down
     private var failed = false
     private var emergency: String? = null
-    private var fault: Int? = null
+    private var fault: Pair<Int, String>? = null
     private var lowFuel = false
     private var lowVoltage = false
     private var system24 = false                   // a reading above 16 V was seen on this heater
@@ -238,11 +238,14 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
         val text = s.errorText.orEmpty()
         val lowFault = code != 0 && text in LOW_VOLTAGE_FAULTS
 
-        if (code != 0 && !lowFault) {
-            if (fault != code) {
-                fault = code
+        val activeFault = (code != 0 || text.isNotEmpty()) && !lowFault
+        if (activeFault) {
+            val key = code to text
+            if (fault != key) {
+                fault = key
                 val desc = text.ifEmpty { "Unknown fault" }
-                out += Alert(AlertKind.FAULT, "Heater fault", if ("code" in desc) desc else "$desc (code $code)")
+                val body = if (code == 0 || "code" in desc) desc else "$desc (code $code)"
+                out += Alert(AlertKind.FAULT, "Heater fault", body)
             }
         } else {
             fault = null

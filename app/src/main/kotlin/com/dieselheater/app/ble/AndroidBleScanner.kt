@@ -8,7 +8,8 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import com.dieselheater.core.controller.TransportException
 import com.dieselheater.core.controller.TransportException.Kind
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
 /** Real BLE scan (unfiltered, low latency). Thin; exercised on the emulator/phone, not the JVM. */
@@ -23,7 +24,7 @@ class AndroidBleScanner(private val context: Context) : BleScanner {
         val scanner = adapter.bluetoothLeScanner ?: throw TransportException(Kind.BLUETOOTH_OFF, "Bluetooth is off")
 
         val found = ConcurrentHashMap<String, ScanHit>()
-        val failure = java.util.concurrent.atomic.AtomicInteger(-1)
+        val failure = CompletableDeferred<Int>()
 
         fun record(r: ScanResult) {
             val address = r.device.address
@@ -43,7 +44,7 @@ class AndroidBleScanner(private val context: Context) : BleScanner {
             override fun onScanResult(callbackType: Int, result: ScanResult) = record(result)
             override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach(::record)
             override fun onScanFailed(errorCode: Int) {
-                failure.set(errorCode)
+                failure.complete(errorCode)
             }
         }
 
@@ -52,15 +53,23 @@ class AndroidBleScanner(private val context: Context) : BleScanner {
         } catch (e: SecurityException) {
             throw TransportException(Kind.FAILED, PERMISSION_MESSAGE)
         }
-        try {
-            delay(timeoutMs)
+        val errorCode = try {
+            withTimeoutOrNull(timeoutMs) { failure.await() }
         } finally {
             try {
                 scanner.stopScan(callback)
             } catch (_: Exception) {
             }
         }
-        failure.get().takeIf { it >= 0 }?.let { throw TransportException(Kind.FAILED, "Bluetooth scan failed (code $it)") }
+        errorCode?.let {
+            if (it == 6) {
+                throw TransportException(
+                    Kind.FAILED,
+                    "Bluetooth scanning is throttled by Android — wait a few seconds and try again.",
+                )
+            }
+            throw TransportException(Kind.FAILED, "Bluetooth scan failed (code $it)")
+        }
         return found.values.toList()
     }
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.concurrent.Volatile
 
 /** Async stand-in for the Bluetooth transport, backed by [SimHeater]. Timing runs on [scope]. */
 class SimTransport(

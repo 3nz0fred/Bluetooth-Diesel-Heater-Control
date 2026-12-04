@@ -96,12 +96,24 @@ class ControllerConfigTest {
         val text = c.exportLogText(zone = ZoneOffset.UTC)
         val lines = text.removeSuffix("\n").split("\n")
         assertEquals("Bluetooth Diesel Heater Control 1.0.0 (revision source) diagnostics log", lines[0])
-        assertEquals("Device: {'address': '$ADDR', 'name': '$ADDR'}", lines[1])
+        assertEquals("Device: {'address': 'XX:XX:XX:DD:EE:FF', 'name': 'XX:XX:XX:DD:EE:FF'}", lines[1])
         assertEquals("Protocol: AirHeaterBLE (AA55)", lines[2])
         assertTrue(lines[3].startsWith("State: {'power_on': True, 'phase': 'running',"), lines[3])
         assertEquals("", lines[4])
         assertEquals(c.log.value.size, lines.size - 5)
         assertTrue("status request" in text)
+
+        // Credentials in TX frames (AA PIN, NEO password, CBFF plain handshake) are redacted
+        val secretEntries = listOf(
+            LogEntry(1, 1800000000.0, "tx", "aa 55 12 34 01 00 00 47", "aa"),
+            LogEntry(2, 1800000001.0, "tx", "29 0d 5c 00 6b 00 1e 00 de ad be ef 01 00 00", "neo"),
+            LogEntry(3, 1800000002.0, "tx", "fe aa 00 00 0b 00 06 00 22 0c e7", "cbff"),
+        )
+        val redacted = formatExportLog(connected, secretEntries, zone = ZoneOffset.UTC)
+        assertFalse("12 34" in redacted)
+        assertFalse("de ad be ef" in redacted)
+        assertFalse("22 0c e7" in redacted)
+        assertFalse(ADDR in redacted)
     }
 
     private fun idleSnapshot() = Snapshot(

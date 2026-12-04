@@ -2,6 +2,21 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.1.1] - 2026-12-03
+
+### Fixed
+- **Protocol & Reassembler Safety:** Fixed `CBFF` 46-byte `0xCB 0xFF` status frame reassembly (`isCompleteOnStale`), `Hcalory` 6–11 byte and `FEAA` 2–5 byte fragmented header buffering, `Hcalory` mode-mismatch programme wedging, `CBFF` `temp_offset = -1` lockout, cooldown start bypass, non-finite (`NaN`) setpoint/duration inputs, and `JW` fault code `0` alert suppression.
+- **BLE & Lifecycle Reliability:** Fixed Android 12/12L (`API 31–32`) shared `BluetoothGattCharacteristic.value` concurrency race, added MTU-aware >20-byte write chunking, serialized launch vs. return reconnects (`connectMutex`), hardened `HeaterService` foreground flag & `CancellationException` handling, and added scanner fail-fast + Android scan-throttle error messaging.
+- **Protocol Bounds & Clamping:** Clamped `ABBA` and `Hcalory` relative step counts, rejected non-12-hex `CBFF` MAC identifiers, capped emergency polling to 1 s, and updated the power-reversal latch on automatic programme stops.
+
+### Security
+- Redacted `AA` PINs, `Sunster Neo` passwords, `CBFF` plain handshake PINs, and BLE MAC prefixes in exported diagnostics logs.
+- Hardened the self-updater with a GitHub download host allowlist, forward-only key rotation order, Android 12–13 `GET_SIGNATURES` fallback, and version downgrade rejection.
+- Gated `MainActivity` `demo` intent extra in release builds when a real heater link is active, and required lock-screen authentication for notification `Disconnect` and `Abandon` actions.
+
+### Added
+- Static `golden_packets.json` protocol vector suite covering all 5 codecs and `Reassembler`, plus Kotlin Multiplatform `commonMain` stdlib purifications in `:core`.
+
 ## [2.1.0] - 2026-11-30
 
 The app is now called **Bluetooth Diesel Heater Control**. It is an independent, unofficial app with no ties to any heater maker.

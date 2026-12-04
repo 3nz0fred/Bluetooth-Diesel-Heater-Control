@@ -2,7 +2,7 @@ package com.dieselheater.core.protocols
 
 import com.dieselheater.core.model.*
 
-private val KEY1 = "passwordA2409PW".toByteArray(Charsets.US_ASCII)
+private val KEY1 = "passwordA2409PW".encodeToByteArray()
 const val CBFF_PIN_PROBLEM = "The heater refused the PIN. Check it in Settings (the factory PIN is 1234), " +
     "then reconnect."
 private const val HANDSHAKE_MIN_GAP_S = 2.0
@@ -24,7 +24,7 @@ fun normalizeMac(mac: String): String =
     mac.uppercase().filter { it in "0123456789ABCDEF" }
 
 fun crypt(frame: ByteArray, mac: String): ByteArray {
-    val key2 = normalizeMac(mac).toByteArray(Charsets.US_ASCII)
+    val key2 = normalizeMac(mac).encodeToByteArray()
     val out = frame.copyOf()
     for (i in out.indices) {
         var v = out[i].toInt() xor KEY1[i % KEY1.size].toInt()
@@ -72,8 +72,8 @@ class CbffProtocol(
 ) : Protocol() {
     override val serviceUuid: String = uuid16(0xFFE0)
 
-    /** Normalised MAC (may be "" if the given text had no hex digits); null when none given. */
-    var mac: String? = if (!mac.isNullOrEmpty()) normalizeMac(mac) else null
+    /** Normalised 12-hex MAC; null when none given or when the identifier is not a 12-hex BD_ADDR. */
+    var mac: String? = mac?.let { normalizeMac(it) }?.takeIf { it.length == 12 }
     var encrypt: Boolean = !this.mac.isNullOrEmpty()
     var authenticated: Boolean? = null
 
@@ -98,7 +98,7 @@ class CbffProtocol(
 
     override fun handshake(): List<ByteArray> = listOf(
         out(buildFeaa(0x06, 0x00,
-            byteArrayOf(Math.floorMod(pin, 100).toByte(), Math.floorMod(Math.floorDiv(pin, 100), 256).toByte()))))
+            byteArrayOf(pin.mod(100).toByte(), pin.floorDiv(100).mod(256).toByte()))))
 
     /**
      * Full frame length from the first bytes. A FEAA frame (plain, or encrypted with the MAC key)
@@ -106,6 +106,14 @@ class CbffProtocol(
      * fixed length. A CB FF status frame (plain, or after MAC decryption) is 47 bytes; unrecognised
      * heads return null and pass through whole.
      */
+    override fun isPartialHead(head: ByteArray): Boolean {
+        if (head.size !in 2..5) return false
+        val candidates = mutableListOf(head)
+        val m = mac
+        if (!m.isNullOrEmpty()) candidates.add(crypt(head, m))
+        return candidates.any { h -> h.u(0) == 0xFE && h.u(1) == 0xAA }
+    }
+
     override fun frameLength(head: ByteArray): Int? {
         val candidates = mutableListOf(head)
         val m = mac
@@ -314,11 +322,13 @@ class CbffProtocol(
         for ((key, slot) in SETTING_SLOTS) {
             val off = slot.second
             var v = f.u(off)
+            if (key == "temp_offset") {
+                st[key] = f[off].toInt()
+                continue
+            }
             if (v == 255) continue
             if (key == "temp_unit" || key == "altitude_unit") {
                 v = v and 0x0F
-            } else if (key == "temp_offset") {
-                v = f[off].toInt()
             }
             st[key] = v
         }

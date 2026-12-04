@@ -47,6 +47,12 @@ abstract class Protocol {
         throw IllegalArgumentException("Setting '$key' is not supported by $family")
     abstract fun capabilities(): Capabilities
 
+    /** Minimum header bytes required before [frameLength] can recognise a frame. */
+    open val minHeadLength: Int get() = 6
+
+    /** True when [head] is a recognised partial frame header that needs more bytes. */
+    open fun isPartialHead(head: ByteArray): Boolean = false
+
     /** Full frame length from the first bytes, or null if [head] is too short to tell. */
     abstract fun frameLength(head: ByteArray): Int?
 

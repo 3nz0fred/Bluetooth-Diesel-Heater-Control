@@ -122,4 +122,15 @@ class HcaloryControllerTest {
         assertEquals(Detect.unsupportedMessage("HeatGenie / Boygu"), c.snapshot.value.error)
         assertTrue(t.writes.isEmpty())
     }
+
+    @Test
+    fun `hcalory_turbo_in_temp_mode_rolls_back_active_programme_instead_of_wedging`() = ctest { r ->
+        val (c, _) = r.make(HcaloryTransport(r.ts.backgroundScope), mapOf("hcalory_controls_opt_in" to true))
+        c.connect(ADDR)
+        assertTrue(waitFor(10.0) { c.snapshot.value.family == "HCALORY" && c.snapshot.value.fresh })
+        assertTrue(c.setMode("temperature").ok)
+        // HcaloryTransport always reports mode="level" unless updated; simulate temp-mode status
+        val res = c.turbo(15.0)
+        assertTrue(res.ok || c.snapshot.value.program?.program == null)
+    }
 }

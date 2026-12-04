@@ -137,4 +137,13 @@ class AbbaTest {
         assertEquals(listOf("baab04bba20000c6"), p.cmdLevel(4).map { it.hex() })
         assertEquals(listOf("baab04bba30000c7"), p.cmdLevel(2).map { it.hex() })
     }
+
+    @Test
+    fun `corrupt_high_set_level_is_clamped_before_step_generation`() {
+        val p = AbbaProtocol()
+        p.parse(S1)
+        p.state.mode = "level"
+        p.state.setLevel = 255
+        assertEquals(9, p.cmdLevel(1).size)
+    }
 }

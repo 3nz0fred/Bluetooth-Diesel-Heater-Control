@@ -369,4 +369,27 @@ class AndroidBleTransportTest {
         assertEquals(TransportException.Kind.BLUETOOTH_OFF, failureOf { t.connect(addr, {}, {}) }.kind)
         assertEquals(1, closed)
     }
+
+    @Test
+    fun writes_over_20_bytes_chunk_when_mtu_remains_23_and_stay_single_when_517() = runTest {
+        val payload = ByteArray(22) { (it + 1).toByte() }
+
+        val mtu23Port = FakeGattPort(mtuStarts = false)
+        val t23 = transport(mtu23Port)
+        t23.connect(addr, {}, {})
+        mtu23Port.writtenPayloads.clear()
+        t23.write(CHAR_B, payload)
+        assertEquals(listOf(20, 2), mtu23Port.writtenPayloads.map { it.size })
+        assertEquals(payload.toList(), mtu23Port.writtenPayloads.flatMap { it.toList() })
+        t23.disconnect()
+
+        val mtu517Port = FakeGattPort(mtuStarts = true)
+        val t517 = transport(mtu517Port)
+        t517.connect(addr, {}, {})
+        mtu517Port.writtenPayloads.clear()
+        t517.write(CHAR_B, payload)
+        assertEquals(listOf(22), mtu517Port.writtenPayloads.map { it.size })
+        assertEquals(payload.toList(), mtu517Port.writtenPayloads.single().toList())
+        t517.disconnect()
+    }
 }

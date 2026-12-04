@@ -11,6 +11,9 @@ class Reassembler(
     private val lengthOf: (ByteArray) -> Int?,
     private val mono: Mono,
     private val staleAfterS: Double = 0.3,
+    private val minHead: Int = MIN_HEAD,
+    private val isPartialHead: (ByteArray) -> Boolean = { false },
+    private val isCompleteOnStale: (ByteArray) -> Boolean = { false },
 ) {
     private var buf = ByteArray(0)
     private var startedAt = 0.0
@@ -18,18 +21,21 @@ class Reassembler(
     /** Feeds one notification; returns the whole frames it completes, in order. */
     fun push(chunk: ByteArray): List<ByteArray> {
         val now = mono.now()
-        if (buf.isNotEmpty() && now - startedAt > staleAfterS) buf = ByteArray(0)
+        val out = mutableListOf<ByteArray>()
+        if (buf.isNotEmpty() && now - startedAt > staleAfterS) {
+            if (isCompleteOnStale(buf)) out += buf
+            buf = ByteArray(0)
+        }
         val fresh = buf.isEmpty()
         if (fresh) startedAt = now
         buf += chunk
-        val out = mutableListOf<ByteArray>()
         var first = true
         while (buf.isNotEmpty()) {
             val n = lengthOf(buf)?.takeIf { it in 1..MAX_FRAME }
             if (n == null) {
-                // A fresh chunk with an unknown head is passed through whole, so detection still sees it.
-                // A too-short remainder (or fragment) might just be the start of a known frame: wait.
-                if (!(first && fresh) && buf.size < MIN_HEAD) break
+                // A fresh chunk with an unknown head is passed through whole, unless it is a
+                // recognised partial header (e.g. 4-byte FEAA or 7-byte Hcalory) awaiting its length.
+                if (isPartialHead(buf) || (!(first && fresh) && buf.size < minHead)) break
                 out += buf
                 buf = ByteArray(0)
                 break

@@ -1,7 +1,7 @@
 package com.dieselheater.core.config
 
 import kotlinx.serialization.json.*
-import java.math.BigInteger
+import kotlin.math.round
 
 private val INT_RE = Regex("^[+-]?[0-9]+$")
 private val FLOAT_RE = Regex("^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?$")
@@ -36,12 +36,17 @@ private fun finite(value: JsonElement): Double? {
     return v?.takeIf { it.isFinite() }
 }
 
-/** `int(str(value).strip())` for whole-number text only (ASCII digits, optional sign). */
-private fun wholeNumber(value: JsonElement): BigInteger? {
+/** `int(str(value).strip())` for non-negative whole-number text fitting in UInt32. */
+private fun wholeNumber(value: JsonElement): Long? {
     val p = value as? JsonPrimitive ?: return null
     if (p is JsonNull || value.isBool()) return null
     val text = p.content.pyStrip()
-    return if (INT_RE.matches(text)) BigInteger(text) else null
+    if (!INT_RE.matches(text)) return null
+    val neg = text.startsWith("-")
+    val digits = text.removePrefix("-").removePrefix("+").trimStart('0').ifEmpty { "0" }
+    if (neg && digits != "0") return null
+    if (digits.length > 10) return null
+    return digits.toLongOrNull()
 }
 
 /**
@@ -99,14 +104,14 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
                     return if (p != null && p.isString && HEX_RE.matches(p.content)) value else current
                 key == "pin" || key == "neo_password" -> {
                     val v = wholeNumber(value) ?: return current
-                    val max = if (key == "pin") BigInteger.valueOf(9999) else BigInteger.valueOf(0xFFFFFFFFL)
-                    return if (v.signum() >= 0 && v <= max) JsonPrimitive(v.toLong()) else current
+                    val max = if (key == "pin") 9999L else 0xFFFFFFFFL
+                    return if (v in 0L..max) JsonPrimitive(v) else current
                 }
                 key in BOOLS -> return if (value.isBool()) value else current
                 key in INT_RANGES -> {
                     val (lo, hi) = INT_RANGES.getValue(key)
                     val v = finite(value) ?: return current
-                    return JsonPrimitive(minOf(hi.toDouble(), maxOf(lo.toDouble(), Math.rint(v))).toInt())
+                    return JsonPrimitive(minOf(hi.toDouble(), maxOf(lo.toDouble(), round(v))).toInt())
                 }
                 key == "poll_interval_s" -> {
                     val v = finite(value) ?: return current
@@ -136,7 +141,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     }
 
     init {
-        for ((k, d) in DEFAULTS) values.putIfAbsent(k, d)
+        for ((k, d) in DEFAULTS) if (k !in values) values[k] = d
     }
 
     private fun effective(key: String): JsonElement? {

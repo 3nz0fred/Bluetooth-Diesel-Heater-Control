@@ -254,4 +254,10 @@ class AlertRulesTest {
         val a = once(AlertKind.LOW_VOLTAGE, snap(), snap(state = running(voltage = 0.0, code = 2, text = "Low battery")))
         assertTrue("Low battery" in a.text, a.text)
     }
+
+    @Test
+    fun `jw_fault_code_zero_with_text_still_raises_fault_alert`() {
+        val a = once(AlertKind.FAULT, snap(), snap(state = running(code = 0, text = "Combustion sensor open")))
+        assertEquals("Combustion sensor open", a.text)
+    }
 }

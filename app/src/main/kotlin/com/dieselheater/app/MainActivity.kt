@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         setContent { HeaterRoot(vm) }
         if (savedInstanceState == null) handleDemo(intent)
         // "Reconnect on launch": not when the demo heater was asked for
-        if (intent?.getBooleanExtra(EXTRA_DEMO, false) != true) vm.autoConnectOnLaunch()
+        if (!isDemoExtra(intent)) vm.autoConnectOnLaunch()
         if (savedInstanceState == null) vm.autoUpdateCheck()
     }
 
@@ -50,9 +50,13 @@ class MainActivity : ComponentActivity() {
         handleDemo(intent)
     }
 
+    private fun isDemoExtra(intent: Intent?): Boolean =
+        runCatching { intent?.getBooleanExtra(EXTRA_DEMO, false) == true }.getOrDefault(false)
+
     private fun handleDemo(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_DEMO, false) != true) return
-        intent.removeExtra(EXTRA_DEMO)               // once: a rotation must not restart it
+        if (!isDemoExtra(intent)) return
+        if (!BuildConfig.DEBUG && vm.snapshot.value.link != "idle") return
+        intent?.removeExtra(EXTRA_DEMO)              // once: a rotation must not restart it
         if (bluetoothPermissions().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
             vm.startDemo()
         } else {

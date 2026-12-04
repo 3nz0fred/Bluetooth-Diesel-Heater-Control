@@ -23,6 +23,7 @@ class FakeGattPort(
     val channel = Channel<GattEvent>(Channel.UNLIMITED)
     override val events: Flow<GattEvent> = channel.receiveAsFlow()
     val calls = mutableListOf<String>()
+    val writtenPayloads = mutableListOf<ByteArray>()
     var closeCount = 0
 
     fun emit(e: GattEvent) {
@@ -60,6 +61,7 @@ class FakeGattPort(
             calls += "write-refused"
             return false
         }
+        writtenPayloads += data.copyOf()
         calls += "write($uuid,$withResponse)"
         if (autoWrite) emit(GattEvent.WriteDone(0))
         return true

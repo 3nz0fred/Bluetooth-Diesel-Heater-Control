@@ -1,0 +1,286 @@
+{
+  "parse": [
+    {
+      "id": "GV-AA-01",
+      "family": "AA",
+      "hex": "aa5500010003e8030101007e00fbfff1ff00",
+      "expectOk": true,
+      "state": {
+        "powerOn": true,
+        "phase": "running",
+        "mode": "level",
+        "setLevel": 1,
+        "cabinTemp": -15.0,
+        "caseTemp": -5.0,
+        "voltage": 12.6,
+        "altitude": 1000,
+        "errorCode": 0
+      }
+    },
+    {
+      "id": "GV-AA-02a",
+      "family": "AA",
+      "hex": "aa660001000300000105007e005e011400000000",
+      "expectOk": true,
+      "state": {
+        "powerOn": true,
+        "phase": "running",
+        "mode": "level",
+        "setLevel": 5,
+        "cabinTemp": 20.0,
+        "caseTemp": 350.0,
+        "voltage": 12.6
+      }
+    },
+    {
+      "id": "GV-AA-02b",
+      "family": "AA",
+      "hex": "aa660001000300000105007e005f011400000000",
+      "expectOk": true,
+      "state": {
+        "caseTemp": 35.1
+      }
+    },
+    {
+      "id": "GV-AA-03",
+      "family": "AA",
+      "hex": "da347372756c7264716177730b6fc66470617373776f726470617373776f72648fb27373776f726470617373766f7264",
+      "expectOk": true,
+      "state": {
+        "powerOn": true,
+        "phase": "running",
+        "mode": "level",
+        "setLevel": 4,
+        "cabinTemp": -4.5,
+        "caseTemp": 180.0,
+        "voltage": 12.4,
+        "errorCode": 2,
+        "errorText": "Lack of fuel"
+      }
+    },
+    {
+      "id": "GV-AA-04",
+      "family": "AA",
+      "hex": "da077373776f726472757373096f726470617373776f726470617373886f726470618477776f726470617373716f7264",
+      "expectOk": true,
+      "state": {
+        "powerOn": false,
+        "phase": "standby",
+        "mode": "temperature",
+        "setTemp": 20.0,
+        "voltage": 12.6,
+        "errorCode": 4,
+        "errorText": "Exhaust sensor fault",
+        "settings": {
+          "temp_offset": -9
+        },
+        "absentSettings": ["tank_volume"]
+      }
+    },
+    {
+      "id": "GV-CB-01a",
+      "family": "CBFF",
+      "hex": "cbff00000000000000000201050000000000120000dc057f00dc059919000000000000000000000000000000a005",
+      "expectOk": true,
+      "state": {
+        "powerOn": true,
+        "phase": "running",
+        "mode": "level",
+        "setLevel": 5,
+        "cabinTemp": 18.0,
+        "caseTemp": 150.0,
+        "voltage": 12.7,
+        "altitude": 150,
+        "remainingMin": 1440
+      }
+    },
+    {
+      "id": "GV-CB-01b",
+      "family": "CBFF",
+      "hex": "cbff01000000000000000201050000000000120000dc057f00dc059919000000000000000000000000000000ffff00",
+      "expectOk": true,
+      "state": {
+        "altitude": 1500
+      }
+    },
+    {
+      "id": "GV-CB-02",
+      "family": "CBFF",
+      "mac": "DC:32:62:35:28:D3",
+      "hex": "ca8840416e5dc151730a7202781364425741b4bd5d4a200f76aafc937f654354414bcc5c3627720002020a65c54d25",
+      "expectOk": true,
+      "state": {
+        "powerOn": true,
+        "phase": "running",
+        "mode": "level",
+        "setLevel": 5,
+        "cabinTemp": -12.0,
+        "caseTemp": -3.5,
+        "voltage": 12.5,
+        "coPpm": 655.2,
+        "remainingMin": 1440,
+        "settings": {
+          "temp_offset": -1
+        }
+      }
+    },
+    {
+      "id": "GV-NEO-01",
+      "family": "NEO",
+      "hex": "5a2500aa00007e0000000000000000040000000000000000000000000000000004b001ee000000",
+      "expectOk": true,
+      "state": {
+        "powerOn": true,
+        "phase": "cleaning",
+        "mode": "level",
+        "setLevel": 4,
+        "cabinTemp": -18.0,
+        "voltage": 12.6,
+        "altitude": 1200,
+        "info": {
+          "Level target": "17 °C"
+        }
+      }
+    },
+    {
+      "id": "GV-NEO-02",
+      "family": "NEO",
+      "hex": "5c110000052300000000000000020102020000",
+      "expectOk": false,
+      "state": {
+        "info": {
+          "Work mode": "Max heat",
+          "Auto start/stop": "On"
+        }
+      }
+    },
+    {
+      "id": "GV-AB-01a",
+      "family": "ABBA",
+      "hex": "abba11cc01000300000d000a00b400000000000000",
+      "expectOk": true,
+      "state": {
+        "powerOn": true,
+        "phase": "running",
+        "mode": "level",
+        "setLevel": 3,
+        "cabinTemp": -20.0,
+        "caseTemp": 180.0,
+        "voltage": 13.0
+      }
+    },
+    {
+      "id": "GV-AB-01b",
+      "family": "ABBA",
+      "hex": "abba11cc01000300010d000000b400000000000000",
+      "expectOk": true,
+      "state": {
+        "cabinTemp": -30.0
+      }
+    },
+    {
+      "id": "GV-HC-01",
+      "family": "HCALORY",
+      "hex": "000200010001000e0400001a000000000000000085020400007e00ffd300ff8800000000000000",
+      "expectOk": true,
+      "state": {
+        "powerOn": true,
+        "phase": "running",
+        "mode": "level",
+        "setLevel": 4,
+        "caseTemp": -4.5,
+        "cabinTemp": -12.0,
+        "voltage": 12.6,
+        "errorCode": 0
+      }
+    },
+    {
+      "id": "GV-HC-02",
+      "family": "HCALORY",
+      "hex": "000200010001000e0400001a0000000000000000f0020800007e00ffd300ff8800000000000000",
+      "expectOk": true,
+      "state": {
+        "powerOn": false,
+        "phase": "fault",
+        "errorCode": 8
+      }
+    }
+  ],
+  "encode": [
+    {
+      "id": "GV-AA-05a",
+      "family": "AA",
+      "pin": 9999,
+      "stateMode": "temperature",
+      "command": "cmdTemp",
+      "arg": 7.0,
+      "expectedHex": ["aa556363020200ca", "aa556363040800d2"]
+    },
+    {
+      "id": "GV-AA-05b",
+      "family": "AA",
+      "pin": 9999,
+      "stateMode": "temperature",
+      "command": "cmdTemp",
+      "arg": 37.0,
+      "expectedHex": ["aa556363020200ca", "aa556363042400ee"]
+    },
+    {
+      "id": "GV-AA-05c",
+      "family": "AA",
+      "pin": 9999,
+      "command": "cmdSetting",
+      "key": "temp_offset",
+      "arg": -15.0,
+      "expectedHex": ["aa55636314f7ffd0"]
+    },
+    {
+      "id": "GV-HC-03",
+      "family": "HCALORY",
+      "stateMode": "level",
+      "stateLevel": 1,
+      "command": "cmdLevel",
+      "arg": 99.0,
+      "expectedHex": [
+        "000200010001000e0400000900000000000000000310",
+        "000200010001000e0400000900000000000000000310",
+        "000200010001000e0400000900000000000000000310",
+        "000200010001000e0400000900000000000000000310",
+        "000200010001000e0400000900000000000000000310"
+      ]
+    }
+  ],
+  "reassemble": [
+    {
+      "id": "GV-RE-01",
+      "family": "CBFF",
+      "chunks": [
+        { "dt": 0.0, "hex": "cbff000000000000000002010500000000001200" },
+        { "dt": 0.05, "hex": "00dc057f00dc0599190000000000000000000000" },
+        { "dt": 0.05, "hex": "00000000a005" },
+        { "dt": 1.0, "hex": "cbff01" }
+      ],
+      "expectedHex": ["cbff00000000000000000201050000000000120000dc057f00dc059919000000000000000000000000000000a005"]
+    },
+    {
+      "id": "GV-RE-02",
+      "family": "CBFF",
+      "chunks": [
+        { "dt": 0.0, "hex": "cbff010000000000000002010500000000001200" },
+        { "dt": 0.05, "hex": "00dc057f00dc0599190000000000000000000000" },
+        { "dt": 0.05, "hex": "00000000ffff00" }
+      ],
+      "expectedHex": ["cbff01000000000000000201050000000000120000dc057f00dc059919000000000000000000000000000000ffff00"]
+    },
+    {
+      "id": "GV-RE-03",
+      "family": "HCALORY",
+      "chunks": [
+        { "dt": 0.0, "hex": "00020001000100" },
+        { "dt": 0.05, "hex": "0e040000" },
+        { "dt": 0.05, "hex": "1a000000000000000085020400007e00ffd300ff8800000000000000" }
+      ],
+      "expectedHex": ["000200010001000e0400001a000000000000000085020400007e00ffd300ff8800000000000000"]
+    }
+  ]
+}

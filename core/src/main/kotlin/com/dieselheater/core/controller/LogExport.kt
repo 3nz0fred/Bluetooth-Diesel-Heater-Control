@@ -19,6 +19,33 @@ const val APP_VERSION = "1.0.0"
 
 private val STAMP = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
 
+private val MAC_PATTERN = Regex("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+
+private fun maskAddress(addr: String): String =
+    if (MAC_PATTERN.matches(addr)) "XX:XX:XX:" + addr.substring(9) else addr
+
+private fun redactTxHex(hex: String): String {
+    if (hex.isBlank()) return hex
+    val parts = hex.trim().split(' ').toMutableList()
+    if (parts.size >= 4 && parts[0].equals("aa", ignoreCase = true) &&
+        (parts[1].equals("55", ignoreCase = true) || parts[1].equals("66", ignoreCase = true))
+    ) {
+        parts[2] = "**"
+        parts[3] = "**"
+    } else if (parts.size >= 12 && parts[0].equals("29", ignoreCase = true) &&
+        parts[1].equals("0d", ignoreCase = true) &&
+        (parts[2].equals("5c", ignoreCase = true) || parts[2].equals("5d", ignoreCase = true))
+    ) {
+        for (i in 8..11) parts[i] = "**"
+    } else if (parts.size >= 11 && parts[0].equals("fe", ignoreCase = true) &&
+        parts[1].equals("aa", ignoreCase = true) && parts[4].equals("0b", ignoreCase = true) &&
+        parts[6].equals("06", ignoreCase = true) && parts[7].equals("00", ignoreCase = true)
+    ) {
+        for (i in 8..10) parts[i] = "**"
+    }
+    return parts.joinToString(" ")
+}
+
 /** Python: `f"{stamp}  {dir.upper():5}  {hex:<150}  {note}".rstrip()`, stamp = local HH:MM:SS.mmm. */
 fun formatExportLog(
     snap: Snapshot,
@@ -30,7 +57,7 @@ fun formatExportLog(
 ): String {
     val lines = mutableListOf(
         "$appName $version (revision $revision) diagnostics log",
-        "Device: " + (snap.device?.let { pyDict(listOf("address" to it.address, "name" to it.name)) } ?: "None"),
+        "Device: " + (snap.device?.let { pyDict(listOf("address" to maskAddress(it.address), "name" to maskAddress(it.name))) } ?: "None"),
         "Protocol: " + (snap.familyLabel ?: "None"),
         "State: " + (snap.state?.let(::stateRepr) ?: "None"),
         "",
@@ -38,7 +65,8 @@ fun formatExportLog(
     for (e in entries) {
         val time = Instant.ofEpochSecond(floor(e.t).toLong()).atZone(zone)
         val stamp = STAMP.format(time) + "." + String.format(Locale.ROOT, "%03d", (e.t % 1.0 * 1000).toInt())
-        lines += "$stamp  ${e.dir.uppercase(Locale.ROOT).padEnd(5)}  ${e.hex.padEnd(150)}  ${e.note}".trimEnd()
+        val hexOut = if (e.dir.equals("tx", ignoreCase = true)) redactTxHex(e.hex) else e.hex
+        lines += "$stamp  ${e.dir.uppercase(Locale.ROOT).padEnd(5)}  ${hexOut.padEnd(150)}  ${e.note}".trimEnd()
     }
     return lines.joinToString("\n") + "\n"
 }

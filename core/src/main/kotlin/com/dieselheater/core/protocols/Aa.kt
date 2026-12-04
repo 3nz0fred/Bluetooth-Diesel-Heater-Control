@@ -1,9 +1,8 @@
 package com.dieselheater.core.protocols
 
 import com.dieselheater.core.model.*
-import java.util.Locale
 
-private val KEY = "password".toByteArray(Charsets.US_ASCII)
+private val KEY = "password".encodeToByteArray()
 
 const val CMD_STATUS = 1
 const val CMD_MODE = 2
@@ -29,11 +28,11 @@ fun build(cmd: Int, arg: Int, pin: Int = 1234): ByteArray {
     val p = IntArray(8)
     p[0] = 0xAA
     p[1] = 0x55
-    p[2] = Math.floorMod(Math.floorDiv(pin, 100), 256)
-    p[3] = Math.floorMod(pin, 100)
-    p[4] = Math.floorMod(cmd, 256)
-    p[5] = Math.floorMod(arg, 256)
-    p[6] = Math.floorMod(Math.floorDiv(arg, 256), 256)
+    p[2] = pin.floorDiv(100).mod(256)
+    p[3] = pin.mod(100)
+    p[4] = cmd.mod(256)
+    p[5] = arg.mod(256)
+    p[6] = arg.floorDiv(256).mod(256)
     p[7] = (p[2] + p[3] + p[4] + p[5] + p[6]) % 256
     return ByteArray(8) { p[it].toByte() }
 }
@@ -230,11 +229,11 @@ class AaProtocol(
         // 0xFF marks a setting this heater doesn't have
         s.settings = st.filterValues { it != 255 }.toMutableMap()
         val clk = f.u16be(19)
-        s.info["Heater clock"] = String.format(Locale.ROOT, "%02d:%02d", clk / 60, clk % 60)
+        s.info["Heater clock"] = "${(clk / 60).toString().padStart(2, '0')}:${(clk % 60).toString().padStart(2, '0')}"
         s.coPpm = if (f.u(37) == 1) f.u16be(38).toDouble() else null
         val part = (f.u(40).toLong() or (f.u(41).toLong() shl 8) or (f.u(42).toLong() shl 16) or
             (f.u(43).toLong() shl 24))
-        if (part != 0L) s.info["Part number"] = String.format(Locale.ROOT, "%08X", part)
+        if (part != 0L) s.info["Part number"] = part.toString(16).uppercase().padStart(8, '0')
         val mb = f.u(44)
         mainboard = mb
         s.info["Mainboard version"] = mb.toString()

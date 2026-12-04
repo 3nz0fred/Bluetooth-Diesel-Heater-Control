@@ -38,6 +38,8 @@ import com.dieselheater.core.controller.Snapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.BufferOverflow
@@ -388,22 +390,27 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val connectMutex = Mutex()
+
     fun autoConnectOnLaunch(bluetoothOn: () -> Boolean = ::bluetoothIsOn) {
         if (autoConnectTried) return
         autoConnectTried = true
         viewModelScope.launch {
-            val svc = service.filterNotNull().first()
-            svc.awaitStartup()                       // a resumed programme leaves the link reconnecting, not idle
-            val cfg = try {
-                svc.config()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return@launch
+            connectMutex.withLock {
+                val svc = service.filterNotNull().first()
+                svc.awaitStartup()                       // a resumed programme leaves the link reconnecting, not idle
+                if (HeaterService.leftInBackground.value) return@withLock
+                val cfg = try {
+                    svc.config()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return@withLock
+                }
+                if (!shouldAutoConnect(cfg, svc.snapshot.value, hasBluetoothPermissions(), bluetoothOn())) return@withLock
+                val address = cfg.string("last_device")
+                connectNow(address, cfg.string("last_device_name").ifEmpty { address })
             }
-            if (!shouldAutoConnect(cfg, svc.snapshot.value, hasBluetoothPermissions(), bluetoothOn())) return@launch
-            val address = cfg.string("last_device")
-            connectNow(address, cfg.string("last_device_name").ifEmpty { address })
         }
     }
 
@@ -420,26 +427,28 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         returning = true
         viewModelScope.launch {
             try {
-                val svc = service.filterNotNull().first()
-                if (!shouldReturnConnect(HeaterService.leftInBackground.value, svc.snapshot.value)) return@launch
-                val cfg = try {
-                    svc.config()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    return@launch
+                connectMutex.withLock {
+                    val svc = service.filterNotNull().first()
+                    if (!shouldReturnConnect(HeaterService.leftInBackground.value, svc.snapshot.value)) return@withLock
+                    val cfg = try {
+                        svc.config()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        return@withLock
+                    }
+                    // a programme kept saved by "Disconnect at once" carries on first: its ending goes out on reconnect
+                    if (svc.snapshot.value.link != "idle") return@withLock
+                    if (svc.controller.resumeSaved()) {
+                        HeaterService.clearLeftInBackground()
+                        return@withLock
+                    }
+                    if (!shouldAutoConnect(cfg, svc.snapshot.value, hasBluetoothPermissions(), bluetoothOn(), requireSetting = false)) return@withLock
+                    if (svc.snapshot.value.link != "idle") return@withLock          // something connected meanwhile: no double connect
+                    val address = cfg.string("last_device")
+                    HeaterService.clearLeftInBackground()     // only now: a return that dropped out earlier retries on the next snapshot
+                    connectNow(address, cfg.string("last_device_name").ifEmpty { address })
                 }
-                // a programme kept saved by "Disconnect at once" carries on first: its ending goes out on reconnect
-                if (svc.snapshot.value.link != "idle") return@launch
-                if (svc.controller.resumeSaved()) {
-                    HeaterService.clearLeftInBackground()
-                    return@launch
-                }
-                if (!shouldAutoConnect(cfg, svc.snapshot.value, hasBluetoothPermissions(), bluetoothOn(), requireSetting = false)) return@launch
-                if (svc.snapshot.value.link != "idle") return@launch          // something connected meanwhile: no double connect
-                val address = cfg.string("last_device")
-                HeaterService.clearLeftInBackground()     // only now: a return that dropped out earlier retries on the next snapshot
-                connectNow(address, cfg.string("last_device_name").ifEmpty { address })
             } finally {
                 returning = false
             }

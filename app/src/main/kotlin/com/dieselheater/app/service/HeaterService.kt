@@ -35,6 +35,7 @@ import com.dieselheater.core.controller.HeaterController
 import com.dieselheater.core.controller.Snapshot
 import com.dieselheater.core.controller.Transport
 import com.dieselheater.core.sim.SimTransport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -119,9 +120,12 @@ class HeaterService : Service() {
         try {
             // a notification keeps the channel it was first posted on: post it again, from scratch
             stopForeground(STOP_FOREGROUND_REMOVE)
+            foreground = false
             startForeground(Notifications.ONGOING_ID, Notifications.ongoing(this, model, quietStatus), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            foreground = true
         } catch (e: RuntimeException) {
             Log.w(TAG, "couldn't switch the ongoing notification's channel", e)
+            reconcile()
         }
     }
 
@@ -262,6 +266,8 @@ class HeaterService : Service() {
         work.launch {
             val r = try {
                 block()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 CmdResult(false, e.message ?: e.javaClass.simpleName)
             }
@@ -285,7 +291,11 @@ class HeaterService : Service() {
                 graceJob = work.launch { delay(wait); applyLeaveSetting() }   // ON_START in between makes this a no-op
                 return
             }
-            val cfg = try { config() } catch (e: Exception) {
+            val cfg = try {
+                config()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 leaveWaiting = false
                 if (retry) work.launch { delay(2_000); applyLeaveSetting(retry = false) }
                 return

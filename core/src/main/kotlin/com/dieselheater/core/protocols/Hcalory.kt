@@ -62,6 +62,14 @@ class HcaloryProtocol : Protocol() {
 
     override fun statusRequest(): ByteArray = buildHcalory(OP_QUERY)
 
+    override val minHeadLength: Int = 12
+
+    override fun isPartialHead(head: ByteArray): Boolean {
+        if (head.isEmpty() || head.size >= minHeadLength) return false
+        val prefixLen = minOf(head.size, HCALORY_PREFIX.size)
+        return (0 until prefixLen).all { head[it] == HCALORY_PREFIX[it] }
+    }
+
     /** 12-byte header (length in byte 11), payload, checksum. Null until the header is in, or if it isn't ours. */
     override fun frameLength(head: ByteArray): Int? {
         if (head.size < 12 || !head.hasHcaloryPrefix()) return null
@@ -89,7 +97,8 @@ class HcaloryProtocol : Protocol() {
 
     private fun steps(current: Int, target: Int): List<ByteArray> {
         val op = if (target > current) OP_UP else OP_DOWN
-        return List(Math.abs(target - current)) { buildHcalory(op) }
+        val count = maxOf(0, minOf(kotlin.math.abs(target - current), 50))
+        return List(count) { buildHcalory(op) }
     }
 
     override fun cmdLevel(n: Int): List<ByteArray> {

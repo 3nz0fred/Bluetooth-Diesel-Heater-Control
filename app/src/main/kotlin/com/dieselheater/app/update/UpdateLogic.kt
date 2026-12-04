@@ -51,6 +51,21 @@ private val apkNameRegex = Regex("^BluetoothDieselHeaterControl-.+\\.apk$")
  * Read the body of GitHub's `releases/latest`. The APK is the asset `BluetoothDieselHeaterControl-<version>.apk` (any
  * `BluetoothDieselHeaterControl-*.apk` if not that exactly), downloaded over https only.
  */
+private val ALLOWED_DOWNLOAD_HOSTS = setOf(
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+)
+
+fun isAllowedDownloadUrl(url: String): Boolean {
+    if (!url.startsWith("https://")) return false
+    val rest = url.removePrefix("https://")
+    val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
+    if ('@' in authority) return false
+    val host = authority.substringBefore(':').lowercase()
+    return host in ALLOWED_DOWNLOAD_HOSTS
+}
+
 fun parseRelease(json: String): ReleaseParse {
     val root = try {
         Json.parseToJsonElement(json) as? JsonObject
@@ -65,7 +80,7 @@ fun parseRelease(json: String): ReleaseParse {
     val assets = (root["assets"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { a ->
         val name = (a["name"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
         val url = (a["browser_download_url"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
-        if (!apkNameRegex.matches(name) || !url.startsWith("https://")) return@mapNotNull null
+        if (!apkNameRegex.matches(name) || !isAllowedDownloadUrl(url)) return@mapNotNull null
         ReleaseInfo(version, notes, name, url, (a["size"] as? JsonPrimitive)?.longOrNull ?: -1L)
     }
     val pick = assets.firstOrNull { it.apkName == "BluetoothDieselHeaterControl-$version.apk" } ?: assets.firstOrNull()
@@ -106,9 +121,12 @@ fun checkSignature(
     else -> SignatureCheck.WRONG_SIGNER
 }
 
-private fun rotatedFrom(ourCerts: Set<String>, apkCerts: Set<String>, apkHistory: List<String>): Boolean =
-    ourCerts.size == 1 && apkCerts.size == 1 && apkHistory.size >= 2 &&
-        apkCerts.single() in apkHistory && ourCerts.single() in apkHistory
+private fun rotatedFrom(ourCerts: Set<String>, apkCerts: Set<String>, apkHistory: List<String>): Boolean {
+    if (ourCerts.size != 1 || apkCerts.size != 1 || apkHistory.size < 2) return false
+    val ourIdx = apkHistory.indexOf(ourCerts.single())
+    val apkIdx = apkHistory.indexOf(apkCerts.single())
+    return ourIdx >= 0 && apkIdx > ourIdx
+}
 
 const val DAY_MS = 24 * 3600_000L
 

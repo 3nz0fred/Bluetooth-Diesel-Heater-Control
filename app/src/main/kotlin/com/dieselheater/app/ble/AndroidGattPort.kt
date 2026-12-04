@@ -93,7 +93,8 @@ class AndroidGattPort(private val context: Context, private val address: String)
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                channel.trySend(GattEvent.Notification(c.uuid.toString().lowercase(), c.value ?: ByteArray(0)))
+                val copy = synchronized(lock) { (c.value ?: ByteArray(0)).copyOf() }
+                channel.trySend(GattEvent.Notification(c.uuid.toString().lowercase(), copy))
             }
         }
     }
@@ -145,7 +146,7 @@ class AndroidGattPort(private val context: Context, private val address: String)
             g.writeCharacteristic(c, data, type) == BluetoothStatusCodes.SUCCESS
         } else {
             @Suppress("DEPRECATION")
-            run {
+            synchronized(lock) {
                 c.writeType = type
                 c.value = data
                 g.writeCharacteristic(c)

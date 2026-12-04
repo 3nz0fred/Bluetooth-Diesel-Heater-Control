@@ -412,4 +412,24 @@ class ControllerSafetyTest {
         assertTrue(stop >= 0)
         assertFalse(t.wrote(build(4, 10)), "the rest of the turbo never follows the stop")
     }
+
+    @Test
+    fun `power_on_refused_during_cooldown_and_non_finite_inputs_rejected`() = ctest { r ->
+        val (c, t) = connected(r)
+        assertFalse(c.setTemp(Double.NaN).ok)
+        assertFalse(c.turbo(Double.NaN).ok)
+        assertFalse(c.burnOffNow(Double.NaN).ok)
+        assertFalse(c.burnOffNow(999.0).ok)
+
+        // Deliver a cooldown frame (AA55 byte 3 = runState 0, byte 5 = step 4 -> cooldown)
+        val cool = byteArrayOf(
+            0xAA.toByte(), 0x55, 0, 0, 0, 4, 1, 0, 0, 0x7E, 0, 0, 0xC8.toByte(), 0, 0x16, 0, 0, 0,
+        )
+        t.deliver(cool)
+        delay(50)
+        assertEquals("cooldown", c.snap().state?.phase)
+        val res = c.power(true)
+        assertFalse(res.ok)
+        assertTrue(res.error!!.contains("cooling down", ignoreCase = true))
+    }
 }

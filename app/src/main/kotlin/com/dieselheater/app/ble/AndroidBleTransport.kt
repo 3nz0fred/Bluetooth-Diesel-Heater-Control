@@ -122,8 +122,20 @@ class AndroidBleTransport internal constructor(
 
     override suspend fun write(uuid: String, data: ByteArray) {
         val s = readySession()
-        val props = s.props[uuid.lowercase()] ?: throw failed("Unknown characteristic $uuid")
-        s.queue().write(uuid.lowercase(), data.copyOf(), "write-without-response" !in props)
+        val key = uuid.lowercase()
+        val props = s.props[key] ?: throw failed("Unknown characteristic $uuid")
+        val withResponse = "write-without-response" !in props
+        val maxPayload = (s.mtu - 3).coerceAtLeast(20)
+        if (data.size <= maxPayload) {
+            s.queue().write(key, data.copyOf(), withResponse)
+            return
+        }
+        var offset = 0
+        while (offset < data.size) {
+            val end = minOf(offset + maxPayload, data.size)
+            s.queue().write(key, data.copyOfRange(offset, end), withResponse)
+            offset = end
+        }
     }
 
     override suspend fun disconnect() {
@@ -153,6 +165,7 @@ class AndroidBleTransport internal constructor(
 
         @Volatile var ready = false
         @Volatile var remoteGone = false
+        @Volatile var mtu: Int = 23
         @Volatile private var link: Link? = null
 
         fun queue(): GattQueue = link?.queue ?: throw failed("Not connected")
@@ -190,7 +203,9 @@ class AndroidBleTransport internal constructor(
                 c.service?.let { serviceIds += it }
             }
             try {
-                log("MTU negotiated: ${q.requestMtu(REQUESTED_MTU)}")
+                val negotiated = q.requestMtu(REQUESTED_MTU)
+                mtu = negotiated
+                log("MTU negotiated: $negotiated")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: TransportException) {

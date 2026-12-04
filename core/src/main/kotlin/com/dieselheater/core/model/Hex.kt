@@ -2,6 +2,7 @@ package com.dieselheater.core.model
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import kotlin.math.round
 
 private val HEX = "0123456789abcdef"
 
@@ -20,8 +21,8 @@ fun String.unhex(): ByteArray {
     val s = filterNot { it.isWhitespace() }
     require(s.length % 2 == 0) { "odd-length hex string" }
     return ByteArray(s.length / 2) { i ->
-        val hi = Character.digit(s[2 * i], 16)
-        val lo = Character.digit(s[2 * i + 1], 16)
+        val hi = s[2 * i].digitToIntOrNull(16) ?: -1
+        val lo = s[2 * i + 1].digitToIntOrNull(16) ?: -1
         require(hi >= 0 && lo >= 0) { "non-hexadecimal number found in hex string" }
         ((hi shl 4) or lo).toByte()
     }
@@ -30,7 +31,7 @@ fun String.unhex(): ByteArray {
 fun uuid16(x: Int): String = "0000" + x.toString(16).padStart(4, '0') + "-0000-1000-8000-00805f9b34fb"
 
 /** Python round(x) (banker's rounding) as an Int. */
-fun pyRound(x: Double): Int = Math.rint(x).toInt()
+fun pyRound(x: Double): Int = round(x).toInt()
 
 /** Python round(x, 1): exact decimal value of the double, rounded half-even. */
 fun pyRound1(x: Double): Double {

@@ -142,7 +142,7 @@ internal fun checkSettingRange(p: Protocol, key: String, value: Int) {
     if (!ok) throw IllegalArgumentException("${spec.label}: $value is out of range.")
 }
 
-private fun desc(e: Throwable): String = e.message?.takeIf { it.isNotEmpty() } ?: e.javaClass.simpleName
+private fun desc(e: Throwable): String = e.message?.takeIf { it.isNotEmpty() } ?: (e::class.simpleName ?: "Error")
 
 private fun ms(seconds: Double): Long = (seconds * 1000.0).roundToLong()
 
@@ -150,7 +150,7 @@ private fun ms(seconds: Double): Long = (seconds * 1000.0).roundToLong()
 private fun fmt0(x: Double): String = BigDecimal(x).setScale(0, RoundingMode.HALF_EVEN).toPlainString()
 
 /** Python's `f"{c}"` for a number the UI sent: whole numbers without ".0". */
-private fun num(x: Double): String = if (x == Math.rint(x) && !x.isInfinite()) x.toLong().toString() else x.toString()
+private fun num(x: Double): String = if (x == kotlin.math.round(x) && !x.isInfinite()) x.toLong().toString() else x.toString()
 
 private val HEX = "0123456789abcdef"
 
@@ -338,6 +338,9 @@ class HeaterController(
         }
         // A refused tap (e.g. out of range) must not cancel a programme's owed restore or stop.
         refusal()?.let { return@onLoop it }
+        if (on && proto?.state?.phase in setOf("cooldown", "shutting_down")) {
+            return@onLoop CmdResult(false, "The heater is cooling down. Start it again once it has finished.")
+        }
         programs.userOverride()                      // no suspension between the checks and this
         // A stop is detached from its caller (no engine retries a plain Stop); the latch is set
         // when the frames have gone out, even if nobody is waiting any more.
@@ -352,7 +355,10 @@ class HeaterController(
 
     suspend fun setLevel(n: Int): CmdResult = userChange("level $n") { it.cmdLevel(n) }
 
-    suspend fun setTemp(c: Double): CmdResult = userChange("target ${num(c)}°C") { it.cmdTemp(c) }
+    suspend fun setTemp(c: Double): CmdResult {
+        if (!c.isFinite()) return CmdResult(false, "Invalid target temperature.")
+        return userChange("target ${num(c)}°C") { it.cmdTemp(c) }
+    }
 
     suspend fun setSetting(key: String, value: Int): CmdResult = onLoop {
         if (programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)
@@ -364,11 +370,17 @@ class HeaterController(
 
     // programmes ---------------------------------------------------------------
     suspend fun turbo(minutes: Double? = null): CmdResult = onLoop {
+        if (minutes != null && (!minutes.isFinite() || minutes < 0.0 || minutes > 240.0)) {
+            return@onLoop CmdResult(false, "Invalid turbo duration.")
+        }
         val m = (minutes ?: config.turboMinutes.toDouble()).takeIf { it != 0.0 }   // 0 = until changed
         programCall({ s, now -> programs.startTurbo(s, now, m) }, "turbo")
     }
 
     suspend fun burnOffNow(minutes: Double? = null): CmdResult = onLoop {
+        if (minutes != null && (!minutes.isFinite() || minutes < 1.0 || minutes > 30.0)) {
+            return@onLoop CmdResult(false, "Invalid burn-off duration.")
+        }
         programCall({ s, now -> programs.startBurnOff(s, now, minutes) }, "burn-off")
     }
 
@@ -932,6 +944,14 @@ class HeaterController(
             if (p != null) p.frameLength(head) else Detect.frameLength(head, mac())
         },
         mono = mono,
+        minHead = proto?.minHeadLength ?: 12,
+        isPartialHead = { head ->
+            val p = proto
+            if (p != null) p.isPartialHead(head) else Detect.isPartialHead(head, mac())
+        },
+        isCompleteOnStale = { buf ->
+            buf.size == 46 && (buf[0].toInt() and 0xFF) == 0xCB && (buf[1].toInt() and 0xFF) == 0xFF
+        },
     )
 
     /**
@@ -1258,7 +1278,8 @@ class HeaterController(
                 dropLink("No reply from the heater for ${fmt0(STATUS_WATCHDOG_S)} s")
                 return
             }
-            delay(ms(config.pollIntervalS))
+            val interval = if (programs.emergencyActive()) minOf(config.pollIntervalS, 1.0) else config.pollIntervalS
+            delay(ms(interval))
         }
     }
 
@@ -1563,6 +1584,21 @@ class HeaterController(
             publish()
             return CmdResult(true)
         }
+        if (!p.capabilities().absoluteLevel) {
+            val needMode = actions.firstNotNullOfOrNull { a ->
+                when {
+                    a is Action.Level && p.state.mode != "level" ->
+                        "Switch to level mode and wait for the heater to report its level first."
+                    a is Action.Temp && p.state.mode != "temperature" ->
+                        "Switch to temperature mode and wait for the heater to report its target first."
+                    else -> null
+                }
+            }
+            if (needMode != null) {
+                programs.loadState(saved)
+                return CmdResult(false, needMode)
+            }
+        }
         // From here on never roll the engine back: frames may have gone out, and the engine re-sends
         // stops/restores until the heater matches, and drops starts that never happened. (Rolling
         // back once erased an emergency stop pressed mid-call.)
@@ -1577,8 +1613,15 @@ class HeaterController(
     }
 
     private suspend fun runProgramActions(p: Protocol, actions: List<Action>, label: String, epoch: Int?) {
+        val powers = actions.filterIsInstance<Action.Power>().map { it.on }
         try {
-            runCommand(p, { framesFor(it, actions) }, label, epoch)
+            runCommand(
+                p,
+                { framesFor(it, actions) },
+                label,
+                epoch,
+                onSent = if (powers.isEmpty()) null else ({ lastPower = powers.last() to mono.now() }),
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

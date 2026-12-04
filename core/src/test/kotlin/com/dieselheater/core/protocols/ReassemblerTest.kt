@@ -120,4 +120,43 @@ class ReassemblerTest {
         val out = r.push(full.copyOfRange(40, 47))
         assertFalse(out.any { it.hex() == full.hex() })
     }
+
+    @Test
+    fun `cbff_46_byte_frame_flushes_on_stale_and_short_headers_buffer`() {
+        val mono = ClockMono()
+        val r = Reassembler(
+            lengthOf = { Detect.frameLength(it, null) },
+            mono = mono,
+            minHead = 12,
+            isPartialHead = { Detect.isPartialHead(it, null) },
+            isCompleteOnStale = { it.size == 46 && (it[0].toInt() and 0xFF) == 0xCB && (it[1].toInt() and 0xFF) == 0xFF },
+        )
+        // 46-byte CB FF frame split 20 + 20 + 6, then next poll arrives 1.0s later
+        val cbff46 = ByteArray(46).apply { this[0] = 0xCB.toByte(); this[1] = 0xFF.toByte() }
+        assertTrue(r.push(cbff46.copyOfRange(0, 20)).isEmpty())
+        assertTrue(r.push(cbff46.copyOfRange(20, 40)).isEmpty())
+        assertTrue(r.push(cbff46.copyOfRange(40, 46)).isEmpty())
+        mono.t += 1.0
+        val next = ByteArray(46).apply { this[0] = 0xCB.toByte(); this[1] = 0xFF.toByte(); this[2] = 1 }
+        assertEquals(listOf(cbff46.hex()), hexes(r.push(next.copyOfRange(0, 20))))
+
+        // Fresh 4-byte FEAA header and 7-byte Hcalory header buffer instead of flushing prematurely
+        val r2 = Reassembler(
+            lengthOf = { Detect.frameLength(it, null) },
+            mono = mono,
+            minHead = 12,
+            isPartialHead = { Detect.isPartialHead(it, null) },
+        )
+        val feaa = ("feaa00002f00800001000100000000000000130001e40c7f00000000006e010000000000" +
+            "ffff0a020201000094816d").unhex()
+        assertTrue(r2.push(feaa.copyOfRange(0, 4)).isEmpty())
+        assertEquals(listOf(feaa.hex()), hexes(r2.push(feaa.copyOfRange(4, feaa.size))))
+
+        val hcal = ByteArray(33).apply {
+            byteArrayOf(0, 2, 0, 1, 0, 1, 0, 0x0E, 0x04, 0, 0, 20).copyInto(this)
+        }
+        assertTrue(r2.push(hcal.copyOfRange(0, 7)).isEmpty())
+        assertTrue(r2.push(hcal.copyOfRange(7, 11)).isEmpty())
+        assertEquals(listOf(hcal.hex()), hexes(r2.push(hcal.copyOfRange(11, hcal.size))))
+    }
 }

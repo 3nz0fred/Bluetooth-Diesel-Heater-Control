@@ -234,4 +234,23 @@ class CbffTest {
         assertEquals("0101", st(p.cmdPower(true)[0]))
         assertEquals("0101", st(p.cmdLevel(4)[0]))
     }
+
+    @Test
+    fun `test_temp_offset_minus_one_does_not_lock_out_setting`() {
+        val f = CAPTURED.copyOf()
+        f[34] = 0xFF.toByte()   // -1 °C offset
+        val p = CbffProtocol()
+        assertTrue(p.parse(fixChecksum(f)))
+        assertEquals(-1, p.state.settings["temp_offset"])
+        assertTrue(p.capabilities().settings.any { it.key == "temp_offset" })
+        val frame = p.cmdSetting("temp_offset", 0)[0]
+        assertEquals(0, frame[8 + 4].toInt() and 0xFF)
+    }
+
+    @Test
+    fun `test_non_12_hex_mac_identifier_does_not_enable_corrupt_xor_key`() {
+        val p = CbffProtocol(mac = "device-uuid-1234-5678")
+        assertNull(p.mac)
+        assertFalse(p.encrypt)
+    }
 }

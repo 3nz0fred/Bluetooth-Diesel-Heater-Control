@@ -162,7 +162,7 @@ class NeoProtocol(
                 state.altitude = (frame.u(6) shl 8) or frame.u(7)
             } else if (head == 0x5D) {
                 state.info["Board info"] = frame.copyOfRange(2, frame.size - 2).joinToString(" ") {
-                    String.format(java.util.Locale.ROOT, "%02x", it.toInt() and 0xFF)
+                    (it.toInt() and 0xFF).toString(16).padStart(2, '0')
                 }
             }
         } catch (e: IndexOutOfBoundsException) {

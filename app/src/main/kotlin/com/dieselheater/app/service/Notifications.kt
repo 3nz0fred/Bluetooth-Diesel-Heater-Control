@@ -96,7 +96,9 @@ object Notifications {
             b.addAction(
                 Notification.Action.Builder(
                     Icon.createWithResource(context, R.drawable.ic_stat_heater), label, serviceAction(context, action, i + 1),
-                ).build(),
+                )
+                    .setAuthenticationRequired(a == NotifAction.DISCONNECT || a == NotifAction.ABANDON)
+                    .build(),
             )
         }
         return b.build()

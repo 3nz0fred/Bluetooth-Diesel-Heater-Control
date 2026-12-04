@@ -94,6 +94,10 @@ object Detect {
         return null
     }
 
+    /** True when [head] is a known partial header that needs more bytes before length can be read. */
+    fun isPartialHead(head: ByteArray, mac: String?): Boolean =
+        CbffProtocol(mac = mac).isPartialHead(head) || HcaloryProtocol().isPartialHead(head)
+
     /** Full frame length from a frame head, trying each family in turn; null if none recognises it. */
     fun frameLength(head: ByteArray, mac: String?): Int? =
         AaProtocol().frameLength(head)

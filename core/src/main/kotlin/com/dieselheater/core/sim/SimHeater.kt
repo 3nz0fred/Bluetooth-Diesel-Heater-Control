@@ -156,7 +156,7 @@ class SimHeater(
         putBe(f, 11, pyRound(voltage * 10))
         putBe(f, 13, pyRound(case))
         val (h, m) = clock.hm()
-        putBe(f, 19, Math.floorMod(h * 60 + m + clockOffsetMin, 1440))
+        putBe(f, 19, (h * 60 + m + clockOffsetMin).mod(1440))
         val st = settings
         putBe(f, 21, st.getValue("timer_start"))
         putBe(f, 23, st.getValue("timer_duration"))
