@@ -2,6 +2,11 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-04
+
+### Changed
+- Aligned release version with Windows **v2.3.0** parity release.
+
 ## [2.2.1] - 2026-12-04
 
 ### Added
