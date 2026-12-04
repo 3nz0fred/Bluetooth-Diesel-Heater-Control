@@ -111,7 +111,8 @@ The app supports and auto-detects all of them:
 | Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level, room temp, voltage, altitude, cleaning phase, tank/pump/work-mode settings (shown, not changed). Other readings aren't publicly documented yet; use Settings > Advanced > Export log to capture them |
 | HeaterCC "ABBA" | AirHeaterCC | Full |
 | Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | **Read-only unless experimental:** readings always; start/stop/level/target only after Settings > Advanced > Experimental controls for this heater, because the command details come from unconfirmed community research |
-| Hcalory MVP2 (BD39), HeatGenie / Boygu (181A), Webasto Cronus | Hcalory, HeatGenie, ThermoConnect | **Recognised only:** the app says so and sends nothing. Send a diagnostics log so support can be added |
+| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | **Read-only unless experimental:** readings always (50/52-byte `F2` status, E01–E16 faults); start/stop/mode/level/target/unit/clock behind Settings > Experimental controls for HeatGenie |
+| Hcalory MVP2 (BD39), Webasto Cronus | Hcalory, ThermoConnect | **Recognised only:** the app says so and sends nothing. Send a diagnostics log so support can be added |
 
 Protocol details and sources: [docs/protocol-research.md](../docs/protocol-research.md).
 Settings marked **Experimental** are documented by the community but not confirmed on every model.

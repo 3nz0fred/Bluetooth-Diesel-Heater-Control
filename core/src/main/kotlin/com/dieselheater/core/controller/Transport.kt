@@ -33,6 +33,9 @@ interface Transport {
     /** Service uuids found by the last [connect] (lower-case, 128-bit); empty if the transport doesn't report them. */
     val services: Set<String> get() = emptySet()
 
+    /** Characteristics grouped by owning service uuid (lower-case); empty if the transport doesn't report them. */
+    val serviceChars: Map<String, Set<String>> get() = emptyMap()
+
     /** Why the platform last reported the link down (e.g. "status 8"), for the diagnostics log; null if unknown. */
     val lastDisconnectReason: String? get() = null
     suspend fun scan(timeoutS: Double): List<DeviceInfo>

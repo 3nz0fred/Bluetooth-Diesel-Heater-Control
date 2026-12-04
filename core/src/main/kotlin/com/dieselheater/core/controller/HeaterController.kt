@@ -16,6 +16,7 @@ import com.dieselheater.core.programs.ProgramEngine
 import com.dieselheater.core.protocols.AaProtocol
 import com.dieselheater.core.protocols.Detect
 import com.dieselheater.core.protocols.HcaloryProtocol
+import com.dieselheater.core.protocols.HeatGenieProtocol
 import com.dieselheater.core.protocols.Reassembler
 import com.dieselheater.core.usage.UsageStore
 import com.dieselheater.core.usage.UsageTracker
@@ -124,7 +125,7 @@ val FAMILY_LABELS: Map<String, String> = mapOf(
     "AA55" to "AirHeaterBLE (AA55)", "AA55-enc" to "AirHeaterBLE (AA55, encrypted)",
     "AA66" to "AirHeaterBLE (AA66)", "AA66-enc" to "AirHeaterBLE (AA66, encrypted)",
     "CBFF" to "Sunster V2.1 (CBFF)", "NEO" to "Sunster Neo (DZ06)", "ABBA" to "HeaterCC (ABBA)",
-    "HCALORY" to "Hcalory (MVP1)",
+    "HCALORY" to "Hcalory (MVP1)", "HEATGENIE" to "HeatGenie / Boygu",
 )
 
 /** Settings whose change needs a reconnect (Python api.CREDENTIALS). */
@@ -786,9 +787,16 @@ class HeaterController(
      * applies at the first publish after it has finished.
      */
     private fun syncControlLock() {
-        val h = proto as? HcaloryProtocol ?: return
-        val want = config.hcaloryControlsOptIn
-        if (want || (!programs.busy() && !exitPending)) h.controlsEnabled = want
+        when (val p = proto) {
+            is HcaloryProtocol -> {
+                val want = config.hcaloryControlsOptIn
+                if (want || (!programs.busy() && !exitPending)) p.controlsEnabled = want
+            }
+            is HeatGenieProtocol -> {
+                val want = config.heatGenieControlsOptIn
+                if (want || (!programs.busy() && !exitPending)) p.controlsEnabled = want
+            }
+        }
     }
 
     private fun usageCall(fn: (UsageTracker) -> Unit): CmdResult {
@@ -1055,6 +1063,7 @@ class HeaterController(
         // lost while identifying it: the reconnect loop has taken over (and identifies it once it is back)
         if (link == "reconnecting") return
         proto = found
+        reassembler = newReassembler()
         link = "connected"
         if (found == null) {
             error = unsupportedFamily?.let { Detect.unsupportedMessage(it) } ?: NO_PROTOCOL
@@ -1131,7 +1140,7 @@ class HeaterController(
 
     private suspend fun detect(t: Transport, chars: Map<String, Set<String>>): Protocol? {
         unsupportedFamily = null
-        val candidates = Detect.candidates(chars)
+        val candidates = Detect.candidates(chars, t.services, t.serviceChars)
         if (candidates.isEmpty()) {
             // a family we know by its layout but can't speak: say so, and send it nothing at all
             val family = Detect.recognisedOnly(chars, t.services)

@@ -22,6 +22,7 @@ object Detect {
         "NEO" to "Sunster Neo (DZ06)",
         "ABBA" to "HeaterCC (ABBA)",
         "HCALORY" to "Hcalory (MVP1)",
+        "HEATGENIE" to "HeatGenie / Boygu",
     )
 
     private val BD39 = "0000bd39-0000-1000-8000-00805f9b34fb"
@@ -76,10 +77,28 @@ object Detect {
     }
 
     /** [familiesForGatt] plus families that share a layout with an earlier one and are told apart by their reply. */
-    fun candidates(chars: Map<String, Set<String>>): List<Candidate> {
-        val base = familiesForGatt(chars)
-        val abba = base.firstOrNull { it.family == "ABBA" } ?: return base
-        return base + Candidate("HCALORY", abba.writeUuid, abba.notifyUuid)   // FFF2 write / FFF1 notify, like ABBA
+    fun candidates(
+        chars: Map<String, Set<String>>,
+        services: Set<String> = emptySet(),
+        serviceChars: Map<String, Set<String>> = emptyMap(),
+    ): List<Candidate> {
+        val base = familiesForGatt(chars).toMutableList()
+        val abba = base.firstOrNull { it.family == "ABBA" }
+        if (abba != null) {
+            base += Candidate("HCALORY", abba.writeUuid, abba.notifyUuid)   // FFF2 write / FFF1 notify, like ABBA
+        }
+        val sv = services.map { it.lowercase() }.toSet()
+        if (ENV_SENSING in sv) {
+            val lower = chars.entries.associate { (k, v) -> k.lowercase() to v }
+            val scopedKeys = serviceChars[ENV_SENSING]?.map { it.lowercase() }?.toSet().orEmpty()
+            val pool = if (scopedKeys.isNotEmpty()) lower.filterKeys { it in scopedKeys } else lower
+            val writeChar = pool.entries.firstOrNull { (_, props) -> props.any { it in WRITES } }?.key
+            val notifyChar = pool.entries.firstOrNull { (_, props) -> "notify" in props || "indicate" in props }?.key
+            if (writeChar != null && notifyChar != null) {
+                base += Candidate("HEATGENIE", writeChar, notifyChar)
+            }
+        }
+        return base
     }
 
     fun classify(frame: ByteArray, mac: String?): String? {
@@ -90,13 +109,15 @@ object Detect {
         if (validFeaa(frame) || (!mac.isNullOrEmpty() && validFeaa(crypt(frame, mac)))) return "CBFF"
         if (frame.size >= 2 && frame.u(0) == 0xAB && frame.u(1) == 0xBA) return "ABBA"
         if (HcaloryProtocol().parse(frame)) return "HCALORY"
+        if (HeatGenieProtocol().parse(frame)) return "HEATGENIE"
         if (frame.size >= 4 && frame.u(0) in NEO_HEADS && frame.u(1) == frame.size - 2) return "NEO"
         return null
     }
 
     /** True when [head] is a known partial header that needs more bytes before length can be read. */
     fun isPartialHead(head: ByteArray, mac: String?): Boolean =
-        CbffProtocol(mac = mac).isPartialHead(head) || HcaloryProtocol().isPartialHead(head)
+        CbffProtocol(mac = mac).isPartialHead(head) || HcaloryProtocol().isPartialHead(head) ||
+            HeatGenieProtocol().isPartialHead(head)
 
     /** Full frame length from a frame head, trying each family in turn; null if none recognises it. */
     fun frameLength(head: ByteArray, mac: String?): Int? =
@@ -105,11 +126,13 @@ object Detect {
             ?: NeoProtocol().frameLength(head)
             ?: AbbaProtocol().frameLength(head)
             ?: HcaloryProtocol().frameLength(head)
+            ?: HeatGenieProtocol().frameLength(head)
 
     fun make(
         family: String, pin: Int, neoPassword: Long, fanOnlyOptIn: Boolean, mac: String?,
         uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch,
         hcaloryControls: Boolean = false,
+        heatGenieControls: Boolean = false,
     ): Protocol {
         val p: Protocol = when (family) {
             "AA" -> AaProtocol(pin = pin, allowVentilation = fanOnlyOptIn)
@@ -117,6 +140,7 @@ object Detect {
             "NEO" -> NeoProtocol(password = neoPassword, now = now)
             "ABBA" -> AbbaProtocol()
             "HCALORY" -> HcaloryProtocol().also { it.controlsEnabled = hcaloryControls }
+            "HEATGENIE" -> HeatGenieProtocol().also { it.controlsEnabled = heatGenieControls }
             else -> throw IllegalArgumentException("Unknown heater family $family")
         }
         if (uuids != null) {
@@ -130,7 +154,10 @@ object Detect {
     fun make(
         family: String, cfg: AppConfig, mac: String?,
         uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch,
-    ): Protocol = make(family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, uuids, now, cfg.hcaloryControlsOptIn)
+    ): Protocol = make(
+        family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, uuids, now,
+        cfg.hcaloryControlsOptIn, cfg.heatGenieControlsOptIn,
+    )
 
     fun probeFrames(family: String, cfg: AppConfig, mac: String?, now: () -> Long = ::localEpoch): List<ByteArray> =
         probeFrames(family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, now)

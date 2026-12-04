@@ -31,7 +31,7 @@ const val CO_REARM_PPM = 40.0
 const val END_SLACK_S = 5.0                 // a programme that vanishes this close to its end has finished
 
 /** The heater's own low-voltage faults (fault tables, errors.py): reported as LOW_VOLTAGE, not FAULT. */
-val LOW_VOLTAGE_FAULTS = setOf("Low battery", "Voltage too low")
+val LOW_VOLTAGE_FAULTS = setOf("Low battery", "Voltage too low", "E01 - Undervoltage fault")
 
 /** [v] if it can be a real supply voltage, else null (0 V and the like are not readings). */
 fun plausibleVoltage(v: Double?): Double? = v?.takeIf { it >= MIN_PLAUSIBLE_V }

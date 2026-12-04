@@ -2,6 +2,17 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-04
+
+### Added
+- **HeatGenie / Boygu (`AA F2`, service `0x181A`) support:**
+  - Always-on telemetry decoding (50-byte and 52-byte `F2` register reports with nibble-wise CRC16-CCITT validation, sub-zero °C/°F target handling, intake/outlet probe readings, `E01`–`E16` lowest-set-bit fault descriptions, and 8-byte ACK + status reassembly).
+  - Read-only by default with an **Experimental controls for HeatGenie** opt-in toggle in Settings (`heatgenie_controls_opt_in`) for power, mode, level, target temperature, °C/°F unit, and clock sync.
+- Service-scoped `0x181A` characteristic discovery (`Transport.serviceChars`) so generic `0x1800`/`0x1801` characteristics are ignored during HeatGenie detection.
+
+### Fixed
+- Classified HeatGenie `E01 - Undervoltage fault` under `LOW_VOLTAGE_FAULTS` in `AlertRules`, mapped HeatGenie `ventilation` (`rawState == 8`) as `powerOn = true`, and refreshed `Reassembler` `minHeadLength` immediately after protocol detection.
+
 ## [2.1.1] - 2026-12-03
 
 ### Fixed

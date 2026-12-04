@@ -40,6 +40,17 @@ object FaultText {
             5 to "Over-temperature", 6 to "Fan fault", 7 to "Communication fault",
             8 to "Flame-out", 9 to "Sensor fault", 10 to "Startup failure", 11 to "CO alarm",
             192 to "CO alarm"),
+        "HEATGENIE" to mapOf(
+            1 to "E01 - Undervoltage fault", 2 to "E02 - Overvoltage fault",
+            4 to "E03 - Ignition plug fault", 8 to "E04 - Oil pump failure",
+            16 to "E05 - Machine overheating fault", 32 to "E06 - Motor fault",
+            64 to "E07 - Short line fault", 128 to "E08 - Flame extinction fault",
+            256 to "E09 - Sensor fault", 512 to "E10 - Ignition fault",
+            1024 to "E11 - Temperature sensor fault", 2048 to "E12 - Overtemperature fault",
+            4096 to "E13 - Air inlet high temperature protection",
+            8192 to "E14 - Air outlet high temperature protection",
+            16384 to "E15 - Air inlet temperature sensor fault",
+            32768 to "E16 - Air outlet temperature sensor fault"),
     )
 
     /** Raw table entry (including code 0), or null when the table or code is unknown. */

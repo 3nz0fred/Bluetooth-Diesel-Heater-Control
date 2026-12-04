@@ -1,0 +1,183 @@
+package com.dieselheater.core.protocols
+
+import com.dieselheater.core.model.Mono
+import com.dieselheater.core.model.WallClock
+import com.dieselheater.core.model.hex
+import com.dieselheater.core.model.uuid16
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class HeatGenieTest {
+    private fun statusFrame(
+        size: Int = 52,
+        rawState: Int = 2,
+        flags: Int = 0x20,       // level mode (1 << 5), C
+        voltage: Int = 126,
+        altitude: Int = 450,
+        cabin: Int = -125,       // -12.5 C
+        case: Int = 1850,        // 185.0 C
+        intake: Int = 32760,
+        outlet: Int = 425,       // 42.5 C
+        errMask: Int = 0,
+        setLevel: Int = 5,
+        setTemp: Int = 22,
+    ): ByteArray {
+        val f = ByteArray(size)
+        f[0] = 0xAA.toByte()
+        f[1] = 9
+        f[7] = 0xF2.toByte()
+        val reg = 8
+        f[reg + 0] = rawState.toByte()
+        f[reg + 1] = flags.toByte()
+        fun put16le(at: Int, v: Int) {
+            f[reg + at] = (v and 0xFF).toByte()
+            f[reg + at + 1] = ((v ushr 8) and 0xFF).toByte()
+        }
+        put16le(2, voltage)
+        put16le(4, altitude)
+        put16le(6, cabin)
+        put16le(8, case)
+        put16le(16, intake)
+        put16le(18, outlet)
+        put16le(20, errMask)
+        f[reg + 32] = setLevel.toByte()
+        f[reg + 33] = setTemp.toByte()
+        val crc = heatGenieCrc16(f, size - 2)
+        f[size - 2] = ((crc ushr 8) and 0xFF).toByte()
+        f[size - 1] = (crc and 0xFF).toByte()
+        return f
+    }
+
+    @Test
+    fun `crc16 verifies both 50 and 52 byte status frames and rejects corruption`() {
+        for (len in listOf(50, 52)) {
+            val f = statusFrame(size = len)
+            assertEquals(0, heatGenieCrc16(f))
+            val p = HeatGenieProtocol()
+            assertTrue(p.parse(f), "length $len should parse")
+            val bad = f.copyOf().also { it[10] = (it[10].toInt() xor 0xFF).toByte() }
+            assertFalse(p.parse(bad), "corrupted CRC must be rejected")
+        }
+    }
+
+    @Test
+    fun `decodes sub-zero temps, fahrenheit target, unsupported probe sentinel and E08 lowest-bit fault`() {
+        val p = HeatGenieProtocol()
+        // unitF = 1 (0x10), auto temp mode (0), errMask = 0x0180 (E08 + E09 -> lowest bit 0x0080 = E08)
+        val f = statusFrame(
+            flags = 0x10,
+            setTemp = 72,
+            errMask = 0x0180,
+            intake = 32760,
+            outlet = 425,
+        )
+        assertTrue(p.parse(f))
+        val s = p.state
+        assertEquals(true, s.powerOn)
+        assertEquals("running", s.phase)
+        assertEquals("temperature", s.mode)
+        assertEquals("F", s.tempUnit)
+        assertEquals(22.2, s.setTemp!!, 1e-6)
+        assertEquals(-12.5, s.cabinTemp!!, 1e-6)
+        assertEquals(185.0, s.caseTemp!!, 1e-6)
+        assertEquals(12.6, s.voltage!!, 1e-6)
+        assertEquals(450, s.altitude)
+        assertEquals(128, s.errorCode)
+        assertEquals("E08 - Flame extinction fault", s.errorText)
+        assertFalse("Intake temp" in s.info)
+        assertEquals("42.5 °C", s.info["Outlet temp"])
+    }
+
+    @Test
+    fun `read-only gate blocks all commands until controlsEnabled is true`() {
+        val p = HeatGenieProtocol(clock = WallClock { 14 to 35 }, nextNonce = { 7 })
+        assertNotNull(p.controlsLocked)
+        assertThrows(IllegalArgumentException::class.java) { p.cmdPower(true) }
+        assertThrows(IllegalArgumentException::class.java) { p.cmdMode("level") }
+        assertThrows(IllegalArgumentException::class.java) { p.cmdLevel(5) }
+        assertThrows(IllegalArgumentException::class.java) { p.cmdTemp(21.0) }
+        assertThrows(IllegalArgumentException::class.java) { p.cmdSetting("sync_clock", 0) }
+
+        p.controlsEnabled = true
+        assertNull(p.controlsLocked)
+        val powerOn = p.cmdPower(true).single()
+        assertEquals(0, heatGenieCrc16(powerOn))
+        assertEquals("aa0061010700", powerOn.copyOf(6).hex())
+        assertEquals(2, p.cmdLevel(99).size)
+        assertEquals(2, p.cmdTemp(50.0).size)
+        val sync = p.cmdSetting("sync_clock", 0).single()
+        assertEquals("aa0066030e23", sync.copyOf(6).hex())
+        assertEquals(0, heatGenieCrc16(sync))
+    }
+
+    @Test
+    fun `reassembler stitches 50 and 52 byte HeatGenie frames across 20 byte chunks`() {
+        var t = 100.0
+        val p = HeatGenieProtocol()
+        val r = Reassembler(
+            lengthOf = { p.frameLength(it) },
+            mono = Mono { t },
+            minHead = p.minHeadLength,
+            isPartialHead = { p.isPartialHead(it) },
+        )
+        for (len in listOf(50, 52)) {
+            val f = statusFrame(size = len)
+            val chunks = listOf(f.copyOfRange(0, 6), f.copyOfRange(6, 20), f.copyOfRange(20, 40), f.copyOfRange(40, len))
+            val out = chunks.flatMap { c -> t += 0.02; r.push(c) }
+            assertEquals(listOf(f.hex()), out.map { it.hex() }, "length $len")
+        }
+    }
+
+    @Test
+    fun `detect candidates includes HEATGENIE only when 181A has write and notify characteristics`() {
+        val svc = setOf(uuid16(0x181A))
+        val passiveSensor = mapOf(uuid16(0x2A6E) to setOf("read", "notify"))
+        assertTrue(Detect.candidates(passiveSensor, svc).isEmpty())
+        assertEquals("HeatGenie / Boygu", Detect.recognisedOnly(passiveSensor, svc))
+
+        val cands = Detect.candidates(mapOf("1234" to setOf("write"), "5678" to setOf("indicate")), svc)
+        assertEquals(listOf(Candidate("HEATGENIE", "1234", "5678")), cands)
+        assertEquals("HEATGENIE", Detect.classify(statusFrame(52), null))
+
+        // Service-scoped discovery ignores 0x1801/0x2A05 and picks 0x181A's own write+notify chars
+        val mixedChars = mapOf(
+            uuid16(0x2A05) to setOf("indicate"),
+            uuid16(0x2A00) to setOf("write"),
+            "aaaa" to setOf("write-without-response"),
+            "bbbb" to setOf("notify"),
+        )
+        val svcChars = mapOf(
+            uuid16(0x1801) to setOf(uuid16(0x2A05)),
+            uuid16(0x1800) to setOf(uuid16(0x2A00)),
+            uuid16(0x181A) to setOf("aaaa", "bbbb"),
+        )
+        assertEquals(listOf(Candidate("HEATGENIE", "aaaa", "bbbb")), Detect.candidates(mixedChars, svc, svcChars))
+    }
+
+    @Test
+    fun `ventilation sets powerOn true and reassembler splits 8B ack followed by 52B status`() {
+        val p = HeatGenieProtocol()
+        assertTrue(p.parse(statusFrame(rawState = 8)))
+        assertEquals("ventilation", p.state.phase)
+        assertEquals(true, p.state.powerOn)
+
+        var t = 100.0
+        val r = Reassembler(
+            lengthOf = { p.frameLength(it) },
+            mono = Mono { t },
+            minHead = p.minHeadLength,
+            isPartialHead = { p.isPartialHead(it) },
+        )
+        val ack = buildHeatGenie(0x41, 0, 7, 0)
+        val status = statusFrame(size = 52)
+        val stream = ack + status
+        val out = listOf(stream.copyOfRange(0, 20), stream.copyOfRange(20, 40), stream.copyOfRange(40, stream.size))
+            .flatMap { c -> t += 0.01; r.push(c) }
+        assertEquals(listOf(ack.hex(), status.hex()), out.map { it.hex() })
+    }
+}

@@ -28,7 +28,7 @@ interface BleScanner {
 }
 
 val NAME_HINTS = listOf(
-    "byd", "bac", "hc-", "heater", "air heater", "airheater", "cronus", "boygu",
+    "byd", "bac", "hc-", "heater", "air heater", "airheater", "cronus", "boygu", "heatgenie",
     "nk", "nordkapp", "sunster", "diesel", "hcalory",
 )
 val SERVICE_HINTS = setOf(
@@ -69,6 +69,10 @@ class AndroidBleTransport internal constructor(
         private set
 
     @Volatile
+    override var serviceChars: Map<String, Set<String>> = emptyMap()
+        private set
+
+    @Volatile
     override var lastDisconnectReason: String? = null
         private set
 
@@ -101,6 +105,7 @@ class AndroidBleTransport internal constructor(
             s.ready = true
             mac = address
             services = s.serviceIds.toSet()
+            serviceChars = s.serviceChars.mapValues { it.value.toSet() }
             return s.props.toMap()
         } catch (t: Throwable) {
             s.close()
@@ -162,6 +167,7 @@ class AndroidBleTransport internal constructor(
         private val disconnectFired = AtomicBoolean(false)
         val props = LinkedHashMap<String, Set<String>>()
         val serviceIds = LinkedHashSet<String>()
+        val serviceChars = LinkedHashMap<String, MutableSet<String>>()
 
         @Volatile var ready = false
         @Volatile var remoteGone = false
@@ -200,7 +206,10 @@ class AndroidBleTransport internal constructor(
             for (c in q.discoverServices()) {
                 val key = c.uuid.lowercase()
                 if (key !in props) props[key] = c.props // first occurrence wins
-                c.service?.let { serviceIds += it }
+                c.service?.lowercase()?.let { svc ->
+                    serviceIds += svc
+                    serviceChars.getOrPut(svc) { LinkedHashSet() }.add(key)
+                }
             }
             try {
                 val negotiated = q.requestMtu(REQUESTED_MTU)
