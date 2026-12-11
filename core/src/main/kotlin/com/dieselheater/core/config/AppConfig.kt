@@ -7,7 +7,7 @@ private val INT_RE = Regex("^[+-]?[0-9]+$")
 private val FLOAT_RE = Regex("^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?$")
 private val HEX_RE = Regex("^#[0-9a-fA-F]{6}$")
 
-private val THEMES = setOf("system", "light", "dark", "colourful", "neon")
+private val THEMES = setOf("system", "light", "dark", "colourful", "neon", "glass")
 private val BOOLS = setOf(
     "auto_connect", "fan_only_opt_in",
     "burn_off_on_start", "burn_off_on_stop",

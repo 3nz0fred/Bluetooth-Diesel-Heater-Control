@@ -16,6 +16,7 @@ class ContrastTest {
         put("Light", HeaterPalettes.light)
         put("Dark", HeaterPalettes.dark)
         put("Colourful", HeaterPalettes.colourful)
+        put("Glass", HeaterPalettes.glass)
         NeonPreset.entries.forEach { put("Neon-${it.name}", HeaterPalettes.neon(it.glow, it.accent)) }
     }
 

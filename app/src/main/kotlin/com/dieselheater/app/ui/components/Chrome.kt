@@ -149,7 +149,7 @@ fun HeaterNavBar(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (I
     val corners = LocalCornerInsets.current
     Row(
         modifier.fillMaxWidth()
-            .background(if (t.isNeon) Color(0xE605020C) else t.surface)
+            .background(if (t.isNeon) Color(0xE605020C) else if (t.isGlass) Color(0xCC0D1728) else t.surface)
             .border(1.dp, t.line)
             .absolutePadding(left = corners.bottomLeft, right = corners.bottomRight)
             .padding(top = 6.dp, bottom = 10.dp),
@@ -166,7 +166,7 @@ fun HeaterNavRail(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (
     val corners = LocalCornerInsets.current
     Column(
         modifier.fillMaxHeight()
-            .background(if (t.isNeon) Color(0xE605020C) else t.surface)
+            .background(if (t.isNeon) Color(0xE605020C) else if (t.isGlass) Color(0xCC0D1728) else t.surface)
             .border(1.dp, t.line)
             .padding(start = 4.dp, end = 4.dp, top = 12.dp + corners.railTop, bottom = 12.dp + corners.railBottom),
         horizontalAlignment = Alignment.CenterHorizontally,

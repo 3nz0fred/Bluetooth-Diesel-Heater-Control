@@ -2,6 +2,11 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-11
+
+### Added
+- **Frosted Glass theme (`theme = "glass"`):** Ambient blurred glacier/indigo/amber orb backdrop (`Modifier.blur(36.dp)`), frosted translucent panels with diagonal specular highlight borders, live miniature theme preview in Settings, and full WCAG AA contrast test coverage (`ContrastTest`).
+
 ## [2.3.0] - 2026-12-04
 
 ### Changed

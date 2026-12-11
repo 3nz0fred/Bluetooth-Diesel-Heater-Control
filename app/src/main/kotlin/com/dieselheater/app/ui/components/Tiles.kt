@@ -16,6 +16,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.contentDescription
@@ -36,14 +38,24 @@ internal fun HeaterTokens.panelShape(): Shape =
 
 /** `.tile`: surface fill, 1 px line border, the panel shape. */
 @Composable
-internal fun Panel(modifier: Modifier = Modifier, border: androidx.compose.ui.graphics.Color? = null, content: @Composable () -> Unit) {
+internal fun Panel(modifier: Modifier = Modifier, border: Color? = null, content: @Composable () -> Unit) {
     val t = LocalHeaterTokens.current
     val shape = t.panelShape()
+    val bgMod = if (t.isGlass) {
+        Modifier.background(Brush.verticalGradient(listOf(Color(0x1FFFFFFF), Color(0x12FFFFFF))), shape)
+    } else {
+        Modifier.background(t.surface)
+    }
+    val borderMod = if (t.isGlass && border == null) {
+        Modifier.border(1.dp, Brush.linearGradient(listOf(Color(0x70FFFFFF), Color(0x18FFFFFF), Color(0x387DD3FC))), shape)
+    } else {
+        Modifier.border(1.dp, border ?: t.line, shape)
+    }
     Column(
         modifier
             .clip(shape)
-            .background(t.surface)
-            .border(1.dp, border ?: t.line, shape)
+            .then(bgMod)
+            .then(borderMod)
             .then(
                 if (t.isNeon) Modifier.drawBehind {
                     // corner brackets on the two square corners: precise 1 dp accent L-shapes

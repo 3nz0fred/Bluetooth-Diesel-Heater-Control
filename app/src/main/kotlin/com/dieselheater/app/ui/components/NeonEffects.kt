@@ -16,6 +16,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -51,6 +52,7 @@ import com.dieselheater.app.ui.theme.HeaterTokens
 import com.dieselheater.app.ui.theme.LocalCalm
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.app.ui.theme.colourfulGlows
+import com.dieselheater.app.ui.theme.glassGlows
 import androidx.compose.ui.graphics.Matrix
 import kotlin.math.roundToInt
 
@@ -177,7 +179,12 @@ fun HeaterBackdrop(modifier: Modifier = Modifier, content: @Composable () -> Uni
     val t = LocalHeaterTokens.current
     val calm = LocalCalm.current
     Box(modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().then(if (t.isColourful) Modifier.testTag("backdrop_colourful") else Modifier).heaterBackground(t, calm))
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (t.isColourful) Modifier.testTag("backdrop_colourful") else Modifier)
+                .then(if (t.isGlass) Modifier.testTag("backdrop_glass").blur(36.dp) else Modifier)
+                .heaterBackground(t, calm),
+        )
         if (t.isNeon && !calm) ScanlineLayer(t.neonAccent)
         content()
     }
@@ -197,10 +204,10 @@ private fun Modifier.heaterBackground(t: HeaterTokens, calm: Boolean): Modifier 
         val hz = n2.copy(alpha = 0.05f)
         // colourful: radial-gradient(120% 80% at 0% 0%, violet, transparent 55%) etc. (elliptical)
         class Glow(val cx: Float, val cy: Float, val rx: Float, val ry: Float, val brush: Brush)
-        val glows = if (t.isColourful) {
+        val glows = if (t.isColourful || t.isGlass) {
             fun g(cx: Float, cy: Float, rx: Float, ry: Float, c: Color) =
                 Glow(cx, cy, rx, ry, Brush.radialGradient(listOf(c, Color.Transparent), center = Offset.Zero, radius = rx))
-            val gl = colourfulGlows
+            val gl = if (t.isGlass) glassGlows else colourfulGlows
             listOf(
                 g(0f, 0f, w * 1.2f * 0.55f, h * 0.8f * 0.55f, gl[0].peak),
                 g(w, h * 0.3f, w * 1.2f * 0.5f, h * 0.8f * 0.5f, gl[1].peak),

@@ -22,9 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 
-/** The `theme` setting (config.AppConfig `theme`): system | light | dark | colourful | neon. */
+/** The `theme` setting (config.AppConfig `theme`): system | light | dark | colourful | neon | glass. */
 enum class ThemeChoice {
-    SYSTEM, LIGHT, DARK, COLOURFUL, NEON;
+    SYSTEM, LIGHT, DARK, COLOURFUL, NEON, GLASS;
 
     companion object {
         fun fromConfig(s: String?): ThemeChoice = when (s) {
@@ -32,6 +32,7 @@ enum class ThemeChoice {
             "dark" -> DARK
             "colourful" -> COLOURFUL
             "neon" -> NEON
+            "glass" -> GLASS
             else -> SYSTEM
         }
     }
@@ -70,6 +71,7 @@ data class HeaterTokens(
     val neonAccent: Color,
     val isNeon: Boolean,
     val isColourful: Boolean,
+    val isGlass: Boolean = false,
     val fonts: HeaterFonts,
     // -- beyond the mockup's variables: what the contrast rules need ----------------------------
     val isDark: Boolean,
@@ -150,6 +152,25 @@ object HeaterPalettes {
         )
     }
 
+    val glass: HeaterTokens by lazy {
+        val base = Color(0xFF0B1220)
+        val peaks = glassGlows.map { it.peak.over(base) }
+        HeaterTokens(
+            bg = base, surface = Color(0x18FFFFFF), line = Color(0x40FFFFFF), text = Color(0xFFF4F8FF),
+            muted = Color(0xE6E8F1FC), accent = Color(0xFF38BDF8), accent2 = Color(0xFFF59E0B),
+            cold = Color(0xFF7DD3FC), ok = Color(0xFF34D399),
+            danger = Red, neonGlow = NeonPreset.Synthwave.glow, neonAccent = NeonPreset.Synthwave.accent,
+            isNeon = false, isColourful = false, isGlass = true, fonts = HeaterTypefaces.standard,
+            isDark = true, backdrops = listOf(base) + peaks,
+            accentText = Color(0xFFB3E5FC), dangerText = Color(0xFFFFC9CD),
+            dangerFill = Red, onDanger = Color.White, onAccent = Color(0xFF04131F),
+            main = ButtonLook(Color(0xFF38BDF8), Color(0xFF60A5FA), Color(0xFF04101C), Color(0x55FFFFFF)),
+            turbo = ButtonLook(Color(0x2EFFFFFF), Color(0x1AFFFFFF), Color(0xFFF4F8FF), Color(0x55FFFFFF)),
+            burn = ButtonLook(Color(0x2EFFFFFF), Color(0x1AFFFFFF), Color(0xFFF4F8FF), Color(0x55FFFFFF)),
+            arcStops = listOf(Color(0xFF7DD3FC), Color(0xFF38BDF8), Color(0xFFF59E0B)),
+        )
+    }
+
     /** `.ph.neon` with `--n1` = [glow], `--n2` = [accent] (any pair: text colours are lifted until legible). */
     fun neon(glow: Color, accent: Color): HeaterTokens {
         val bg = Color(0xFF05020C)
@@ -185,6 +206,7 @@ object HeaterPalettes {
             ThemeChoice.SYSTEM -> if (systemDark) dark else light
             ThemeChoice.COLOURFUL -> colourful
             ThemeChoice.NEON -> neon(neonGlow, neonAccent)
+            ThemeChoice.GLASS -> glass
         }
 }
 
@@ -197,6 +219,12 @@ val colourfulGlows = listOf(
     BackdropGlow(Color(0xFF7B3CFF), 0.50f),
     BackdropGlow(Color(0xFF00C2C7), 0.30f),
     BackdropGlow(Color(0xFFFF6A3D), 0.35f),
+)
+
+val glassGlows = listOf(
+    BackdropGlow(Color(0xFF38BDF8), 0.24f),
+    BackdropGlow(Color(0xFF6366F1), 0.26f),
+    BackdropGlow(Color(0xFFF59E0B), 0.14f),
 )
 
 /** `#rrggbb` (config neon_glow / neon_accent) -> Color, or [fallback] when malformed. */

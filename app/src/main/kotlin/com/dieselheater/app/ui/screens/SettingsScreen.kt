@@ -267,7 +267,7 @@ private fun TimeDialog(title: String, minutes: Int, onPick: (Int) -> Unit, onDis
 
 private val ThemeNames = listOf(
     ThemeChoice.SYSTEM to "System", ThemeChoice.LIGHT to "Light", ThemeChoice.DARK to "Dark",
-    ThemeChoice.COLOURFUL to "Colourful", ThemeChoice.NEON to "Neon",
+    ThemeChoice.COLOURFUL to "Colourful", ThemeChoice.NEON to "Neon", ThemeChoice.GLASS to "Glass",
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -331,10 +331,11 @@ private fun DrawScope.miniature(tk: HeaterTokens, @Suppress("UNUSED_PARAMETER") 
     val w = size.width
     val h = size.height
     drawRect(tk.bg)
-    if (tk.isColourful) {
-        drawCircle(colourfulGlows[0].peak, w * 0.5f, Offset(w * 0.1f, h * 0.05f))
-        drawCircle(colourfulGlows[1].peak, w * 0.4f, Offset(w * 0.95f, h * 0.5f))
-        drawCircle(colourfulGlows[2].peak, w * 0.45f, Offset(w * 0.5f, h * 1.05f))
+    if (tk.isColourful || tk.isGlass) {
+        val gl = if (tk.isGlass) com.dieselheater.app.ui.theme.glassGlows else colourfulGlows
+        drawCircle(gl[0].peak, w * 0.5f, Offset(w * 0.1f, h * 0.05f))
+        drawCircle(gl[1].peak, w * 0.4f, Offset(w * 0.95f, h * 0.5f))
+        drawCircle(gl[2].peak, w * 0.45f, Offset(w * 0.5f, h * 1.05f))
     }
     // the card
     drawRoundRect(tk.surface.over(tk.bg), Offset(w * 0.08f, h * 0.62f), Size(w * 0.84f, h * 0.28f), androidx.compose.ui.geometry.CornerRadius(5f))
