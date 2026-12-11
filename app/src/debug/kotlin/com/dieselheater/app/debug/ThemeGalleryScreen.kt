@@ -71,7 +71,13 @@ fun ThemeGalleryScreen(initial: GalleryTheme = GalleryThemes[1], calm: Boolean =
                 }
                 var tab by remember { mutableStateOf(0) }
                 HeaterNavBar(
-                    listOf(NavIcon.Heater to "Heater", NavIcon.History to "History", NavIcon.Settings to "Settings", NavIcon.Log to "Log"),
+                    listOf(
+                        NavIcon.Heater to "Heater",
+                        NavIcon.History to "History",
+                        NavIcon.Settings to "Settings",
+                        NavIcon.Log to "Log",
+                        NavIcon.Info to "Info",
+                    ),
                     selected = tab, onSelect = { tab = it },
                 )
             }

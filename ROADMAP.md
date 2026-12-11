@@ -87,8 +87,13 @@ scheduled; pick the ones that are worth it.
   "capture unknown heater" mode that records frames to help add support.
 - **Translations:** start with the languages the heaters' own panels offer.
 - **Accessibility pass:** TalkBack labels for every control, large-text layouts.
-- **Desktop parity:** bring the Windows app's look up to the Android themes, or move it to the
-  same Kotlin core (Compose for Desktop) so both apps share one tested heater engine.
+- **Desktop parity:** *(Shipped in v2.5.0)* The Windows app now matches Android's 9 themes (including Glass Dark/Light), animations, programmes, diagnostics facts, and integrated GitHub Releases updater. Moving both apps to a shared Kotlin core (Compose for Desktop) remains an optional long-term idea.
+
+## Done in 2.1.0 – 2.5.0
+- Native support for **Hcalory MVP1 / W1** (`0E04`) and **HeatGenie / Boygu** (`AA F2`, including `0x62` fuel pump priming and E01–E16 fault bitmask).
+- BLE scan hints ("likely a heater") for all supported and recognised-only heater families.
+- **9 Dark & Light themes** (`System`, `Dark`, `Colourful`, `Neon`, `Glass Dark`, `Light`, `Colourful Light`, `Neon Light`, `Glass Light`), 5 Neon presets + custom colour pickers, and `Calm visuals` — WCAG AA `4.5:1` contrast verified across all themes.
+- Full feature & visual parity between Android and Windows v2.5.0, including Windows integrated GitHub Releases updater, tank volume / fuel sync, and collapsible **More readings** + **Diagnostics facts** panels.
 
 ## Done in 2.0.0
 - New flame app icon and logo (`branding/`).

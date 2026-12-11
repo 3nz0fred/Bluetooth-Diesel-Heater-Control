@@ -1,18 +1,30 @@
 <p align="center"><img src="branding/icon-512.png" alt="Bluetooth Diesel Heater Control" width="96"></p>
 
-# Bluetooth Diesel Heater Control
+# Bluetooth Diesel Heater Control for Android
+
+<p align="center">
+<a href="https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/latest"><img src="https://img.shields.io/github/v/release/3nz0fred/Bluetooth-Diesel-Heater-Control?label=Download%20APK&color=38bdf8" alt="Latest Release"></a>
+<img src="https://img.shields.io/badge/Platform-Android%2012%2B-3DDC84" alt="Android 12+">
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg" alt="MIT License"></a>
+<a href="https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows"><img src="https://img.shields.io/badge/Windows-Companion%20App-0078D6" alt="Windows Companion App"></a>
+</p>
 
 > **Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.**
 
-A native Android app that controls and monitors a Bluetooth LE diesel heater
-(e.g. the 8 kW all-in-one) over Bluetooth LE. A Windows version does the same job. Requires Android 12 or newer.
+An open-source **Android Bluetooth Low Energy (BLE) controller** for **2 kW, 5 kW, and 8 kW Chinese diesel parking heaters** — built for campervans, vanlife, RVs, overland rigs, and workshops. Auto-detects and replaces official phone apps for **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, and HeaterCC / AirHeaterCC**. Requires Android 12 or newer.
+
+- **Looking for Windows?** See the companion [Bluetooth Diesel Heater Control for Windows](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows).
 
 <p align="center">
-<img src="docs/screenshots/v21-dark.png" alt="Dark theme" width="19%">
-<img src="docs/screenshots/v21-light.png" alt="Light theme" width="19%">
-<img src="docs/screenshots/v21-colourful.png" alt="Colourful theme" width="19%">
-<img src="docs/screenshots/v21-neon.png" alt="Neon theme" width="19%">
-<img src="docs/screenshots/v21-neon-calm.png" alt="Neon theme with Calm visuals" width="19%">
+<img src="docs/screenshots/v25-glass.png" alt="Bluetooth Diesel Heater Control for Android v2.5.0 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and emergency stop" width="280">
+</p>
+
+<p align="center">
+<img src="docs/screenshots/v25-glass-light.png" alt="Glass Light theme" width="19%">
+<img src="docs/screenshots/v25-colourful.png" alt="Colourful Dark theme" width="19%">
+<img src="docs/screenshots/v25-colourful-light.png" alt="Colourful Light theme" width="19%">
+<img src="docs/screenshots/v25-neon.png" alt="Neon Dark Synthwave theme" width="19%">
+<img src="docs/screenshots/v25-neon-light.png" alt="Neon Light Synthwave theme" width="19%">
 </p>
 
 ## Installing
@@ -67,11 +79,7 @@ value the heater hasn't reported.
 The layout keeps clear of rounded screen corners and camera cut-outs on every device, automatically.
 
 ### Themes
-Pick a theme in Settings: **System** (follows your phone's light or dark setting), **Light**,
-**Dark**, **Colourful** or **Neon**. Neon has five presets (Synthwave, Acid, Blade, Ice and
-Inferno) and a custom glow and accent colour. The flame, glow plug and fan are animated and follow
-the heater level. **Calm visuals** makes them still icons with no sparks or glow effects. The
-app also follows Android's "Remove animations" setting.
+Pick from **9 themes** in Settings: **System** (follows your phone's light or dark setting), Dark editions (**Dark**, **Colourful**, **Neon**, **Glass Dark**), and Light editions (**Light**, **Colourful Light**, **Neon Light**, **Glass Light**). Neon has five presets (Synthwave, Acid, Blade, Ice and Inferno) plus custom glow and accent colour pickers. The flame, glow plug and fan are animated and follow the heater level. **Calm visuals** makes them still icons with no sparks, prism drift, or glow effects. The app also follows Android's "Remove animations" setting.
 
 ### Programmes and safety
 | Control | What it does |
@@ -114,7 +122,7 @@ The app supports and auto-detects all of them:
 | HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Full (50/52-byte `F2` status, E01–E16 faults, power, mode, level, target, °C/°F unit, clock sync, and fuel pump priming) |
 | Hcalory MVP2 (BD39), Webasto Cronus | Hcalory, ThermoConnect | **Recognised only:** the app says so and sends nothing. Send a diagnostics log so support can be added |
 
-Protocol details and sources: [docs/protocol-research.md](../docs/protocol-research.md).
+Protocol details and sources: [protocol-research.md](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/blob/main/docs/protocol-research.md) and [docs/research/more-heater-protocols.md](docs/research/more-heater-protocols.md).
 Settings marked **Experimental** are documented by the community but not confirmed on every model.
 
 ## Troubleshooting
@@ -152,7 +160,7 @@ an `android` folder inside the Windows app's repository (Bluetooth-Diesel-Heater
 
 ## Back up your signing key
 > **Back up your signing key.** Since 2.1.0 the release key is
-> `%USERPROFILE%\.android-keysluetooth-diesel-heater-control.jks`. Keep the older key
+> `%USERPROFILE%\.android-keys\bluetooth-diesel-heater-control.jks`. Keep the older key
 > (`sunster-heater.jks`) and `bluetooth-diesel-heater-control.lineage` in the same folder, because
 > the build signs with both so that older installs accept the update. The passwords are in
 > `android\keystore.properties`. None of these files are in the repository.
