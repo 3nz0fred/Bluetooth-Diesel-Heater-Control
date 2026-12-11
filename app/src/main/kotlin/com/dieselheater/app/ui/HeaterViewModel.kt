@@ -217,11 +217,18 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
                 if (visible && alertEnabled(a.kind, _config.value)) message("${a.title}. ${a.text}", error = true)
             }
         }
+        var lastLink = ""
         viewModelScope.launch {
             snapshot.collect { s ->
                 val key = s.device?.address
                 if (key != null && key != lastDevice) pending.clear()      // a different heater: nothing pending carries over
+                if ((key != null && key != lastDevice) || (s.link == "connected" && lastLink != "connected")) {
+                    service.value?.let { svc ->
+                        try { _config.value = svc.config() } catch (_: Exception) {}
+                    }
+                }
                 if (key != null) lastDevice = key
+                lastLink = s.link
                 settlePending(s)
                 considerBatteryPrompt(s)
                 if (visible) returnedToApp()

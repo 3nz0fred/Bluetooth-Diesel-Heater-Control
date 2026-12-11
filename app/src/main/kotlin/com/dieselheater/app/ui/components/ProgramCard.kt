@@ -1,12 +1,17 @@
 package com.dieselheater.app.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -42,13 +47,22 @@ internal fun clock(seconds: Double): String {
     return "%d:%02d".format(s / 60, s % 60)
 }
 
+private val ShutdownSteps = listOf("Burn-off", "Fuel off", "Fan cool-down", "Standby")
+
+internal fun shutdownStepIndex(phase: String?): Int = when (phase) {
+    "shutting_down" -> 1
+    "cooldown" -> 2
+    "off", "standby" -> 3
+    else -> 0
+}
+
 /**
  * The running programme (Turbo / Burn off / stop burn-off) with a countdown ring that empties as
  * `remainingS` runs down against `totalS`, what happens next, and the emergency / finishing state when
  * there is one (failures in the danger colour, with words, not just colour).
  */
 @Composable
-fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, cooling: Boolean = false) {
+fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, cooling: Boolean = false, phase: String? = null) {
     val t = LocalHeaterTokens.current
     val total = status.totalS
     val left = status.remainingS
@@ -101,12 +115,57 @@ fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, cooling: B
                 )
                 if (cooling && status.program == null) Text("Fuel is off. The fan runs until the heat exchanger is cool.", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
                 if (sub.isNotEmpty()) Text(sub, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
+                if (status.program == "shutdown") {
+                    ShutdownSequence(shutdownStepIndex(phase))
+                }
                 status.cooldown?.let {
                     Text("About ${(it * 100).toInt()} % done (approximate)", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
                 }
                 if (alert != null) {
                     Text("! $alert", style = TextStyle(color = t.dangerText, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp))
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ShutdownSequence(activeStep: Int) {
+    val t = LocalHeaterTokens.current
+    FlowRow(
+        Modifier.padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ShutdownSteps.forEachIndexed { i, label ->
+            val isNow = i == activeStep
+            val isDone = i < activeStep
+            val bgMod = if (isNow) {
+                Modifier.background(t.accent, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
+            } else {
+                Modifier.padding(vertical = 2.dp)
+            }
+            Text(
+                label,
+                bgMod,
+                style = TextStyle(
+                    color = when {
+                        isNow -> t.onAccent
+                        isDone -> t.accentText
+                        else -> t.muted
+                    },
+                    fontFamily = t.fonts.body,
+                    fontWeight = if (isNow) FontWeight.Bold else if (isDone) FontWeight.SemiBold else FontWeight.Normal,
+                    fontSize = 11.sp,
+                ),
+            )
+            if (i < ShutdownSteps.lastIndex) {
+                Text(
+                    "→",
+                    Modifier.padding(vertical = 2.dp),
+                    style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 11.sp),
+                )
             }
         }
     }

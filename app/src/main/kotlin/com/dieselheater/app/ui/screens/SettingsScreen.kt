@@ -93,6 +93,9 @@ import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.app.ui.theme.NeonPreset
 import com.dieselheater.app.ui.theme.ThemeChoice
 import com.dieselheater.app.ui.theme.colourfulGlows
+import com.dieselheater.app.ui.theme.colourfulLightGlows
+import com.dieselheater.app.ui.theme.glassGlows
+import com.dieselheater.app.ui.theme.glassLightGlows
 import com.dieselheater.app.ui.theme.over
 import com.dieselheater.app.ui.theme.parseHexColor
 import com.dieselheater.core.controller.CmdResult
@@ -266,8 +269,15 @@ private fun TimeDialog(title: String, minutes: Int, onPick: (Int) -> Unit, onDis
 // ------------------------------------------------------------------------------------------------ appearance
 
 private val ThemeNames = listOf(
-    ThemeChoice.SYSTEM to "System", ThemeChoice.LIGHT to "Light", ThemeChoice.DARK to "Dark",
-    ThemeChoice.COLOURFUL to "Colourful", ThemeChoice.NEON to "Neon", ThemeChoice.GLASS to "Glass",
+    ThemeChoice.SYSTEM to "System",
+    ThemeChoice.LIGHT to "Light",
+    ThemeChoice.DARK to "Dark",
+    ThemeChoice.COLOURFUL to "Colourful",
+    ThemeChoice.COLOURFUL_LIGHT to "Colourful light",
+    ThemeChoice.NEON to "Neon",
+    ThemeChoice.NEON_LIGHT to "Neon light",
+    ThemeChoice.GLASS to "Glass",
+    ThemeChoice.GLASS_LIGHT to "Glass light",
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -282,11 +292,11 @@ private fun AppearanceSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeNames.forEach { (choice, name) ->
                 ThemeTile(choice, name, glow, accent, selected = choice == theme) {
-                    vm.saveConfig(mapOf("theme" to JsonPrimitive(name.lowercase())))
+                    vm.saveConfig(mapOf("theme" to JsonPrimitive(choice.configKey)))
                 }
             }
         }
-        if (theme == ThemeChoice.NEON) NeonColours(vm, glow, accent)
+        if (theme == ThemeChoice.NEON || theme == ThemeChoice.NEON_LIGHT) NeonColours(vm, glow, accent)
         SettingRow("Calm visuals", help = "Stops the moving glow, flame and glitch effects. The colours stay.") {
             SettingSwitch(cfg.bool("calm_visuals"), { vm.saveConfig(mapOf("calm_visuals" to JsonPrimitive(it))) }, "calm_switch", "Calm visuals")
         }
@@ -302,7 +312,7 @@ private fun ThemeTile(choice: ThemeChoice, name: String, glow: Color, accent: Co
         Modifier.width(96.dp).clip(shape)
             .border(if (selected) 2.dp else 1.dp, if (selected) t.accent else t.line, shape)
             .semantics { role = Role.RadioButton; this.selected = selected; contentDescription = "$name theme" }
-            .clickable(onClick = onClick).padding(5.dp).testTag("theme_${name.lowercase()}"),
+            .clickable(onClick = onClick).padding(5.dp).testTag("theme_${choice.configKey}"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         ThemePreview(choice, glow, accent, Modifier.fillMaxWidth().size(width = 86.dp, height = 58.dp).clip(RoundedCornerShape(8.dp)))
@@ -332,7 +342,12 @@ private fun DrawScope.miniature(tk: HeaterTokens, @Suppress("UNUSED_PARAMETER") 
     val h = size.height
     drawRect(tk.bg)
     if (tk.isColourful || tk.isGlass) {
-        val gl = if (tk.isGlass) com.dieselheater.app.ui.theme.glassGlows else colourfulGlows
+        val gl = when {
+            tk.isGlass && tk.isDark -> glassGlows
+            tk.isGlass -> glassLightGlows
+            tk.isDark -> colourfulGlows
+            else -> colourfulLightGlows
+        }
         drawCircle(gl[0].peak, w * 0.5f, Offset(w * 0.1f, h * 0.05f))
         drawCircle(gl[1].peak, w * 0.4f, Offset(w * 0.95f, h * 0.5f))
         drawCircle(gl[2].peak, w * 0.45f, Offset(w * 0.5f, h * 1.05f))

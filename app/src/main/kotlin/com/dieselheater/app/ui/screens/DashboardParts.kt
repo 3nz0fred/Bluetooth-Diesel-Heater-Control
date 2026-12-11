@@ -68,7 +68,7 @@ internal fun ControlsSection(vm: HeaterViewModel, snap: Snapshot) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ReadingTiles(snap)
         ActionButtons(vm, snap, turboMinutes = cfg.int("turbo_minutes", 30), burnMinutes = cfg.int("burn_off_minutes", 10))
-        programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling) }
+        programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling, phase = snap.state?.phase) }
         ModeSection(vm, snap)
         MoreReadings(snap)
         FuelCard(vm, snap)
@@ -112,6 +112,12 @@ private fun fmtHours(h: Double?): String {
 /** The supply tile text: "--" for a missing or impossible (e.g. 0 V) reading. */
 fun formatSupply(v: Double?): String = plausibleVoltage(v)?.let { "%.1f V".format(it) } ?: "--"
 
+private data class ReadingItem(val label: String, val value: String, val warn: Boolean = false)
+
+/** True when supply voltage is plausible (>= 5 V) and below the 12 V (11.8 V) or 24 V (23.6 V) threshold. */
+internal fun isLowSupplyVoltage(v: Double?): Boolean =
+    v != null && v >= 5.0 && (v < 11.8 || (v > 18.0 && v < 23.6))
+
 @Composable
 private fun ReadingTiles(snap: Snapshot) {
     val s = snap.state ?: return
@@ -121,8 +127,11 @@ private fun ReadingTiles(snap: Snapshot) {
         ReadingTile(
             "Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f),
         )
-        ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f))
-        ReadingTile("Fuel est.", snap.usage?.let { "%.1f L".format(it.fuelLeftL) } ?: "--", stale, Modifier.weight(1f))
+        ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = isLowSupplyVoltage(s.voltage))
+        ReadingTile(
+            "Fuel est.", snap.usage?.let { "%.1f L".format(it.fuelLeftL) } ?: "--", stale, Modifier.weight(1f),
+            warn = snap.usage?.low == true,
+        )
     }
 }
 
@@ -133,14 +142,14 @@ private fun MoreReadings(snap: Snapshot) {
     var open by rememberSaveable { mutableStateOf(false) }
     val stale = snap.stale || snap.link == "reconnecting"
     val items = buildList {
-        if (s.coPpm != null) add("CO" to "${Math.round(s.coPpm!!)} ppm")
-        if (s.altitude != null) add("Altitude" to "${s.altitude} ${if (s.altitudeUnit == "ft") "ft" else "m"}")
-        if (s.remainingMin != null) add("Run time left" to "%d:%02d h".format(s.remainingMin!! / 60, s.remainingMin!! % 60))
-        s.info["Heater clock"]?.let { add("Heater clock" to it) }
+        s.coPpm?.let { co -> add(ReadingItem("CO", "${Math.round(co)} ppm", warn = co >= 50.0)) }
+        if (s.altitude != null) add(ReadingItem("Altitude", "${s.altitude} ${if (s.altitudeUnit == "ft") "ft" else "m"}"))
+        if (s.remainingMin != null) add(ReadingItem("Run time left", "%d:%02d h".format(s.remainingMin!! / 60, s.remainingMin!! % 60)))
+        s.info["Heater clock"]?.let { add(ReadingItem("Heater clock", it)) }
         snap.usage?.let { u ->
-            add("Heating time" to fmtDur(u.sessionRunS))
-            add("Total run time" to "%.1f h".format(u.totalRunS / 3600))
-            add("Time left (est.)" to if (isOn(s)) fmtHours(u.hoursLeft) else "--")
+            add(ReadingItem("Heating time", fmtDur(u.sessionRunS)))
+            add(ReadingItem("Total run time", "%.1f h".format(u.totalRunS / 3600)))
+            add(ReadingItem("Time left (est.)", if (isOn(s)) fmtHours(u.hoursLeft) else "--"))
         }
     }
     if (items.isEmpty()) return
@@ -153,7 +162,7 @@ private fun MoreReadings(snap: Snapshot) {
     if (open) {
         items.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (k, v) -> ReadingTile(k, v, stale, Modifier.weight(1f)) }
+                row.forEach { item -> ReadingTile(item.label, item.value, stale, Modifier.weight(1f), warn = item.warn) }
                 repeat(3 - row.size) { Box(Modifier.weight(1f)) }
             }
         }
@@ -317,11 +326,20 @@ private fun ModeSection(vm: HeaterViewModel, snap: Snapshot) {
             when (mode) {
                 "temperature" -> TargetStepper(vm, snap, unit, live)
                 "level" -> LevelPicker(vm, snap, live)
-                "ventilation" -> Hint("Fan only: no fuel is burned.")
                 else -> {}
             }
+            modeHelp(mode)?.let { Hint(it) }
         }
     }
+}
+
+internal fun modeHelp(mode: String?): String? = when (mode) {
+    "temperature" -> "Adjusts its output to hold the room at the target."
+    "level" -> "Runs at a constant heat output."
+    "ventilation" -> "Moves air without burning fuel."
+    "boost" -> "Maximum output."
+    "auto" -> "Adjusts its output automatically."
+    else -> null
 }
 
 @Composable

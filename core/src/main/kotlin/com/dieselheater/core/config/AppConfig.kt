@@ -7,7 +7,12 @@ private val INT_RE = Regex("^[+-]?[0-9]+$")
 private val FLOAT_RE = Regex("^[+-]?([0-9]+\\.?[0-9]*|\\.[0-9]+)([eE][+-]?[0-9]+)?$")
 private val HEX_RE = Regex("^#[0-9a-fA-F]{6}$")
 
-private val THEMES = setOf("system", "light", "dark", "colourful", "neon", "glass")
+private val THEMES = setOf(
+    "system", "light", "dark",
+    "colourful", "colourful_light",
+    "neon", "neon_light",
+    "glass", "glass_light",
+)
 private val BOOLS = setOf(
     "auto_connect", "fan_only_opt_in",
     "burn_off_on_start", "burn_off_on_stop",
@@ -58,7 +63,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     companion object {
         /** Defaults in the order they are written to the settings file (Python order, `style` dropped). */
         val DEFAULTS: Map<String, JsonElement> = linkedMapOf(
-            "theme" to JsonPrimitive("system"), // system | light | dark | colourful | neon
+            "theme" to JsonPrimitive("system"), // system | light | dark | colourful | colourful_light | neon | neon_light | glass | glass_light
             "pin" to JsonPrimitive(1234),
             "neo_password" to JsonPrimitive(100000000),
             "mac_override" to JsonPrimitive(""),

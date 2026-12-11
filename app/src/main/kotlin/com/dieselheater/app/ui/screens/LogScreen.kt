@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
@@ -48,9 +50,11 @@ import com.dieselheater.app.BuildConfig
 import com.dieselheater.app.ui.HeaterViewModel
 import com.dieselheater.app.ui.bool
 import com.dieselheater.app.ui.components.ActionKind
+import com.dieselheater.app.ui.components.Panel
 import com.dieselheater.app.ui.components.TapButton
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.core.controller.LogEntry
+import com.dieselheater.core.controller.Snapshot
 import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
@@ -124,8 +128,10 @@ private fun androidx.compose.foundation.lazy.LazyListState.atBottom(): Boolean {
 fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
     val t = LocalHeaterTokens.current
     val log by vm.log.collectAsState()
+    val snap by vm.snapshot.collectAsState()
     val off = logOff(vm.config.collectAsState().value)
     var showPolls by rememberSaveable { mutableStateOf(true) }
+    var factsOpen by rememberSaveable { mutableStateOf(false) }
     val shown = remember(log, showPolls) { (if (showPolls) log else log.filterNot(::isPoll)).takeLast(MAX_ROWS) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -170,6 +176,7 @@ fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
             )
             Text("Include status polling", Modifier.padding(start = 8.dp), style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontSize = 14.sp))
         }
+        DiagnosticsFactsPanel(snap, open = factsOpen, onToggle = { factsOpen = !factsOpen })
         if (shown.isEmpty()) {
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 Text(if (off) LOG_OFF_TEXT else "Nothing logged yet. Frames appear here once a heater is connected.", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 14.sp))
@@ -236,6 +243,66 @@ private fun LogRow(e: LogEntry) {
         }
         if (e.hex.isNotEmpty()) {
             Text(e.hex, Modifier.padding(start = 2.dp), style = TextStyle(color = colour, fontFamily = mono, fontSize = 10.sp))
+        }
+    }
+}
+
+/** Key-value facts shown in the collapsible Diagnostics facts panel (matches the web diagnostics summary). */
+internal fun diagnosticsFacts(snap: Snapshot): List<Pair<String, String>> = buildList {
+    val connection = when {
+        snap.link == "idle" && snap.scanning -> "Scanning"
+        snap.link == "idle" -> "Not connected"
+        snap.link == "connecting" -> "Connecting"
+        snap.link == "detecting" -> "Identifying protocol"
+        snap.link == "connected" -> "Connected"
+        snap.link == "reconnecting" -> "Reconnecting"
+        else -> snap.link.ifEmpty { "--" }
+    }
+    add("Connection" to connection)
+    add("Device" to (snap.device?.name?.ifEmpty { "(no name)" } ?: "--"))
+    add("Address" to (if (snap.demo) "Demo heater" else snap.device?.address?.ifEmpty { "--" } ?: "--"))
+    add("Protocol" to (snap.familyLabel ?: snap.family ?: "--"))
+    add("Last reading" to (snap.statusAge?.let { "%.1f s ago".format(it) } ?: "--"))
+    snap.state?.let { s ->
+        add("Phase" to (if (s.phaseRaw != null) "${s.phase} (${s.phaseRaw})" else s.phase))
+        add("Fault code" to (s.errorCode?.toString() ?: "--"))
+        for ((k, v) in s.info) add(k to v)
+    }
+}
+
+@Composable
+private fun DiagnosticsFactsPanel(snap: Snapshot, open: Boolean, onToggle: () -> Unit) {
+    val t = LocalHeaterTokens.current
+    val facts = remember(snap) { diagnosticsFacts(snap) }
+    Panel(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp)
+                .clickable(role = Role.Button, onClick = onToggle)
+                .testTag("diagnostics_facts_toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                if (t.isNeon) "DIAGNOSTICS FACTS" else "Diagnostics facts",
+                style = TextStyle(
+                    color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold,
+                    fontSize = if (t.isNeon) 12.sp else 14.sp, letterSpacing = if (t.isNeon) 1.sp else 0.sp,
+                ),
+            )
+            Text(if (open) "Hide" else "Show", style = TextStyle(color = t.accentText, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp))
+        }
+        if (open) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                facts.forEach { (k, v) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(k, Modifier.padding(end = 12.dp), style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
+                        Text(v, style = TextStyle(color = t.text, fontFamily = FontFamily.Monospace, fontSize = 12.sp))
+                    }
+                }
+            }
         }
     }
 }

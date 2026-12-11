@@ -192,6 +192,11 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         save()
     }
 
+    fun refreshRate(s: HeaterState) {
+        val level = clamp((s.gear?.takeIf { it != 0 } ?: s.setLevel ?: 5).toDouble(), 1.0, 10.0).toInt()
+        rateLph = rateFor(level)
+    }
+
     fun resetTotal() {
         totalRunS = 0.0
         save()

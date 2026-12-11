@@ -166,6 +166,24 @@ fun Dial(
                 start = Offset(24f * k, 216f * k), end = Offset(216f * k, 24f * k),
             )
         }
+        val glassRimStroke = remember(k) { Stroke(1.5f * k) }
+        val glassSpecStroke = remember(k) { Stroke(2.4f * k, cap = StrokeCap.Round) }
+        val glassRimBrush = remember(t.isDark, k) {
+            val stops = if (t.isDark) {
+                arrayOf(0f to Color(0x4DFFFFFF), 0.45f to Color(0x12FFFFFF), 1f to Color(0x3838BDF8))
+            } else {
+                arrayOf(0f to Color(0x99FFFFFF), 0.45f to Color(0x26FFFFFF), 1f to Color(0x400EA5E9))
+            }
+            Brush.linearGradient(*stops, start = Offset(7f * k, 7f * k), end = Offset(233f * k, 233f * k))
+        }
+        val glassSpecBrush = remember(t.isDark, k) {
+            val hi = if (t.isDark) Color(0x52FFFFFF) else Color(0x99FFFFFF)
+            Brush.linearGradient(0f to Color.Transparent, 0.5f to hi, 1f to Color.Transparent, start = Offset(10f * k, 120f * k), end = Offset(120f * k, 10f * k))
+        }
+        val glassCounterBrush = remember(t.isDark, k) {
+            val prism = if (t.isDark) Color(0x3838BDF8) else Color(0x450EA5E9)
+            Brush.linearGradient(0f to Color.Transparent, 0.5f to prism, 1f to Color.Transparent, start = Offset(230f * k, 120f * k), end = Offset(120f * k, 230f * k))
+        }
 
         // Colourful: the conic halo, blurred, turning (8 s)
         if (t.isColourful) {
@@ -231,6 +249,13 @@ fun Dial(
                     drawLine(tickCol, Offset(TickLines[i * 4] * k, TickLines[i * 4 + 1] * k),
                         Offset(TickLines[i * 4 + 2] * k, TickLines[i * 4 + 3] * k), strokeWidth = hair)
                 }
+            }
+            if (t.isGlass) {
+                val lensTl = Offset(7f * k, 7f * k)
+                val lensSz = Size(226f * k, 226f * k)
+                drawCircle(glassRimBrush, radius = 113f * k, center = c, style = glassRimStroke)
+                drawArc(glassSpecBrush, 190f, 95f, false, lensTl, lensSz, style = glassSpecStroke)
+                drawArc(glassCounterBrush, 15f, 80f, false, lensTl, lensSz, style = glassSpecStroke)
             }
             val arcTopLeft = Offset(24f * k, 24f * k)
             val arcSize = Size(192f * k, 192f * k)
@@ -319,7 +344,7 @@ private fun CentreTemperature(room: Double?, unit: String, t: HeaterTokens, sc: 
         withStyle(SpanStyle(fontSize = (22f * sc).sp, baselineShift = BaselineShift.Superscript, color = t.text.copy(alpha = if (t.isNeon) 1f else 0.8f))) { append("°") }
     }
     val style = TextStyle(
-        color = if (t.isNeon) Color.White else t.text,
+        color = if (t.isNeon && t.isDark) Color.White else t.text,
         fontFamily = if (t.isNeon) t.fonts.display else t.fonts.body,
         fontWeight = if (t.isNeon) FontWeight.Black else FontWeight.Bold,
         fontSize = big.sp,

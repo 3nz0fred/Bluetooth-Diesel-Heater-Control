@@ -57,8 +57,8 @@ your phone's maker:
 |---|---|
 | Heater | Room-temperature dial, hold-to-start, Stop, Thermostat / Fixed level mode, run phase (standby → self-test → ignition → heating → cool-down), heat exchanger temperature, supply voltage, fuel estimate, fault banner with plain-language fault text, pending and out-of-range states. "More readings" shows CO, altitude, run time left, heater clock and run-time totals |
 | History | Room and target, heat exchanger and supply voltage over 5, 15 or 60 minutes |
-| Settings | Every setting the heater reports (units, language, tank volume, pump type, sensor offset, auto start/stop, backlight, timers, clock sync), programmes, fuel, theme, PIN, Sunster Neo password, refresh rate, reconnect on launch, an address override under Advanced, and the **Keep a diagnostics log** switch |
-| Log | Live log of every Bluetooth frame sent and received, with decoded notes. Export as a text file or share it, and clear it. With **Keep a diagnostics log** off, no frames are recorded |
+| Settings | Every setting the heater reports (units, language, tank volume, pump type, sensor offset, auto start/stop, backlight, timers, clock sync), programmes, fuel, 9 themes (System + Dark & Light editions of Standard, Colourful, Neon, Glass), PIN, Sunster Neo password, refresh rate, reconnect on launch, an address override under Advanced, and the **Keep a diagnostics log** switch |
+| Log | Collapsible **Diagnostics facts** summary plus live log of every Bluetooth frame sent and received, with decoded notes. Export as a text file or share it, and clear it. With **Keep a diagnostics log** off, no frames are recorded |
 | Info | App version and build, the connected heater and its protocol, the MIT licence, third-party notices, links, and the updater (see [Updates](#updates)) |
 
 Changes you make show as *pending* until the heater confirms them. The app never shows a

@@ -102,7 +102,7 @@ private class FlamePaths {
 /** Per-theme colours of the live flame. */
 private class FlameLook(t: HeaterTokens) {
     val neon = t.isNeon
-    val light = !t.isDark && !t.isNeon && !t.isColourful
+    val light = !t.isDark
     val top: Color; val mid: Color; val bottom: Color
     val bloom: Color; val bloomAlpha: Float; val outline: Color?
     init {

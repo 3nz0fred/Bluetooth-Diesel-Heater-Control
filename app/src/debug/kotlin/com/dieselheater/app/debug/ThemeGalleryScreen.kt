@@ -1,6 +1,7 @@
 package com.dieselheater.app.debug
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +47,11 @@ val GalleryThemes: List<GalleryTheme> = listOf(
     GalleryTheme("Light", ThemeChoice.LIGHT),
     GalleryTheme("Dark", ThemeChoice.DARK),
     GalleryTheme("Colourful", ThemeChoice.COLOURFUL),
-) + NeonPreset.entries.map { GalleryTheme("Neon ${it.name}", ThemeChoice.NEON, it) }
+    GalleryTheme("Colourful Light", ThemeChoice.COLOURFUL_LIGHT),
+    GalleryTheme("Glass", ThemeChoice.GLASS),
+    GalleryTheme("Glass Light", ThemeChoice.GLASS_LIGHT),
+) + NeonPreset.entries.map { GalleryTheme("Neon ${it.name}", ThemeChoice.NEON, it) } +
+    NeonPreset.entries.map { GalleryTheme("Neon Light ${it.name}", ThemeChoice.NEON_LIGHT, it) }
 
 /**
  * Debug-only: the dashboard parts (header + E-STOP, dial, phase tracker, reading tiles incl. a stale one,
@@ -77,7 +82,7 @@ fun ThemeGalleryScreen(initial: GalleryTheme = GalleryThemes[1], calm: Boolean =
 @Composable
 private fun Switcher(current: GalleryTheme, onPick: (GalleryTheme) -> Unit) {
     val t = LocalHeaterTokens.current
-    Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         GalleryThemes.forEach { g ->
             val on = g == current
             Text(

@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -52,9 +53,14 @@ import com.dieselheater.app.ui.theme.HeaterTokens
 import com.dieselheater.app.ui.theme.LocalCalm
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.app.ui.theme.colourfulGlows
+import com.dieselheater.app.ui.theme.colourfulLightGlows
 import com.dieselheater.app.ui.theme.glassGlows
+import com.dieselheater.app.ui.theme.glassLightGlows
 import androidx.compose.ui.graphics.Matrix
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * A 0..1 sawtooth over [periodMs] (or a triangle when [reverse]); constant 0 while calm so nothing
@@ -166,11 +172,17 @@ private fun scanlineBitmap(periodPx: Int, thicknessPx: Int, colour: Color): Imag
     return bmp
 }
 
+private const val AMBIENT_ORBIT_MS = 18000
+private const val GLASS_BLUR_DP = 42
+private const val PRISM_ANGLE_DEG = -32f
+private const val CYBER_GRID_MAJOR_STEP = 4
+
 /**
  * Whole-screen backdrop behind all content:
- *  - Light / Dark: flat bg.
- *  - Colourful: the three radial glows of the mockup over #1b1036.
- *  - Neon: black, glowing grid (34 dp), bottom magenta wash and slowly drifting scanlines.
+ *  - Light / Dark: pure flat `drawRect(t.bg)`.
+ *  - Colourful (Dark & Light): drifting multi-orb aurora glows (frozen when `calm`).
+ *  - Glass (Dark & Light): drifting liquid-glass bokeh orbits + diagonal crystal prism light streaks behind `blur(42.dp)` (frozen when `calm`).
+ *  - Neon (Dark & Light): corner holographic washes, visible cyber grid (34 dp) and drifting scanlines when `!calm`.
  * It is the FIRST layer under the content, so the scanlines can never be drawn over the E-STOP, the
  * fault banner or a stale tag.
  */
@@ -178,55 +190,174 @@ private fun scanlineBitmap(periodPx: Int, thicknessPx: Int, colour: Color): Imag
 fun HeaterBackdrop(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val t = LocalHeaterTokens.current
     val calm = LocalCalm.current
+    val ambientDrift = loopProgress(AMBIENT_ORBIT_MS, calm || !(t.isColourful || t.isGlass))
     Box(modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize()
                 .then(if (t.isColourful) Modifier.testTag("backdrop_colourful") else Modifier)
-                .then(if (t.isGlass) Modifier.testTag("backdrop_glass").blur(36.dp) else Modifier)
-                .heaterBackground(t, calm),
+                .then(if (t.isGlass) Modifier.testTag("backdrop_glass").blur(GLASS_BLUR_DP.dp) else Modifier)
+                .heaterBackground(t, calm, ambientDrift),
         )
-        if (t.isNeon && !calm) ScanlineLayer(t.neonAccent)
+        if (t.isNeon && !calm) ScanlineLayer(t.neonAccent, t.isDark)
         content()
     }
 }
 
-private fun Modifier.heaterBackground(t: HeaterTokens, calm: Boolean): Modifier = this
-    .graphicsLayer {}      // static: rasterised once into its own layer, never re-drawn by animations above it
+private class AuroraOrb(
+    val baseX: Float,
+    val baseY: Float,
+    val rx: Float,
+    val ry: Float,
+    val ampX: Float,
+    val ampY: Float,
+    val phaseOffset: Float,
+    val dir: Float,
+    val brush: Brush,
+)
+
+private class PrismStreak(
+    val baseX: Float,
+    val width: Float,
+    val ampX: Float,
+    val brush: Brush,
+)
+
+private fun Modifier.heaterBackground(t: HeaterTokens, calm: Boolean, ambientDrift: State<Float>): Modifier = this
+    .graphicsLayer {}      // rasterised into its own layer so animations above do not force rebuilds
     .drawWithCache {
         val w = size.width
         val h = size.height
         val step = 34.dp.toPx()
         val hair = 1.dp.toPx()
+        val majorHair = hair * 1.25f
         val n1 = t.neonGlow
         val n2 = t.neonAccent
-        val wash = if (t.isNeon) Brush.verticalGradient(0.6f to Color.Transparent, 1f to n1.copy(alpha = if (calm) 0.07f else 0.12f)) else null
-        val v = n2.copy(alpha = 0.07f)
-        val hz = n2.copy(alpha = 0.05f)
-        // colourful: radial-gradient(120% 80% at 0% 0%, violet, transparent 55%) etc. (elliptical)
-        class Glow(val cx: Float, val cy: Float, val rx: Float, val ry: Float, val brush: Brush)
-        val glows = if (t.isColourful || t.isGlass) {
-            fun g(cx: Float, cy: Float, rx: Float, ry: Float, c: Color) =
-                Glow(cx, cy, rx, ry, Brush.radialGradient(listOf(c, Color.Transparent), center = Offset.Zero, radius = rx))
-            val gl = if (t.isGlass) glassGlows else colourfulGlows
+        val gridColour = if (t.isDark) n2 else t.accentText
+
+        val neonBottomWash = if (t.isNeon) {
+            Brush.verticalGradient(0.45f to Color.Transparent, 1f to n1.copy(alpha = if (calm) 0.12f else 0.20f))
+        } else null
+        val neonCornerWashes = if (t.isNeon) {
+            val r = maxOf(w, h) * 0.72f
+            val tlAlpha = if (calm) 0.13f else if (t.isDark) 0.22f else 0.20f
+            val brAlpha = if (calm) 0.14f else if (t.isDark) 0.24f else 0.20f
+            val trAlpha = if (calm) 0.06f else 0.10f
             listOf(
-                g(0f, 0f, w * 1.2f * 0.55f, h * 0.8f * 0.55f, gl[0].peak),
-                g(w, h * 0.3f, w * 1.2f * 0.5f, h * 0.8f * 0.5f, gl[1].peak),
-                g(w * 0.5f, h * 1.1f, w * 1.0f * 0.6f, h * 0.7f * 0.6f, gl[2].peak),
+                Offset.Zero to Brush.radialGradient(listOf(n2.copy(alpha = tlAlpha), Color.Transparent), center = Offset.Zero, radius = r),
+                Offset(w, h) to Brush.radialGradient(listOf(n1.copy(alpha = brAlpha), Color.Transparent), center = Offset(w, h), radius = r),
+                Offset(w, 0f) to Brush.radialGradient(listOf(n1.copy(alpha = trAlpha), Color.Transparent), center = Offset(w, 0f), radius = r * 0.75f),
             )
         } else emptyList()
-        onDrawBehind {
-            drawRect(t.bg)
-            for (g in glows) {
-                translate(g.cx, g.cy) {
-                    scale(1f, g.ry / g.rx, pivot = Offset.Zero) { drawCircle(g.brush, radius = g.rx, center = Offset.Zero) }
+        val minorV = gridColour.copy(alpha = if (t.isDark) 0.12f else 0.13f)
+        val majorV = gridColour.copy(alpha = if (t.isDark) 0.22f else 0.22f)
+        val minorH = gridColour.copy(alpha = if (t.isDark) 0.09f else 0.10f)
+        val majorH = gridColour.copy(alpha = if (t.isDark) 0.17f else 0.17f)
+
+        val gl = when {
+            t.isGlass && t.isDark -> glassGlows
+            t.isGlass -> glassLightGlows
+            t.isDark -> colourfulGlows
+            else -> colourfulLightGlows
+        }
+        val orbs = if (t.isColourful || t.isGlass) {
+            fun orb(
+                bx: Float, by: Float, rx: Float, ry: Float,
+                ax: Float, ay: Float, phase: Float, dir: Float, c: Color,
+            ) = AuroraOrb(
+                bx, by, rx, ry, ax, ay, phase, dir,
+                Brush.radialGradient(listOf(c, Color.Transparent), center = Offset.Zero, radius = rx.coerceAtLeast(1f)),
+            )
+            buildList {
+                add(orb(w * 0.04f, h * 0.04f, w * 0.66f, h * 0.44f, w * 0.14f, h * 0.08f, 0f, 1f, gl[0].peak))
+                add(orb(w * 0.96f, h * 0.30f, w * 0.60f, h * 0.40f, w * 0.12f, h * 0.10f, 2.1f, -1f, gl[1].peak))
+                add(orb(w * 0.50f, h * 0.98f, w * 0.62f, h * 0.42f, w * 0.16f, h * 0.08f, 4.2f, 1f, gl[2].peak))
+                if (t.isGlass) {
+                    add(orb(w * 0.28f, h * 0.46f, w * 0.34f, h * 0.26f, w * 0.15f, h * 0.12f, 1.0f, 1f, gl[0].colour.copy(alpha = gl[0].strength * 0.55f)))
+                    add(orb(w * 0.72f, h * 0.64f, w * 0.32f, h * 0.25f, w * 0.14f, h * 0.11f, 3.5f, -1f, gl[1].colour.copy(alpha = gl[1].strength * 0.55f)))
+                    add(orb(w * 0.48f, h * 0.24f, w * 0.28f, h * 0.22f, w * 0.12f, h * 0.10f, 5.1f, 1f, gl[2].colour.copy(alpha = gl[2].strength * 0.60f)))
+                } else {
+                    add(orb(w * 0.35f, h * 0.52f, w * 0.42f, h * 0.30f, w * 0.14f, h * 0.10f, 1.3f, 1f, gl[1].colour.copy(alpha = gl[1].strength * 0.45f)))
+                    add(orb(w * 0.70f, h * 0.72f, w * 0.38f, h * 0.28f, w * 0.12f, h * 0.09f, 3.9f, -1f, gl[0].colour.copy(alpha = gl[0].strength * 0.38f)))
                 }
             }
-            if (wash != null) {
-                drawRect(wash)
+        } else emptyList()
+
+        val prismStreaks = if (t.isGlass) {
+            val streakHi = if (t.isDark) 0.11f else 0.40f
+            val streakTint = if (t.isDark) 0.13f else 0.18f
+            val w1 = (w * 0.34f).coerceAtLeast(1f)
+            val w2 = (w * 0.24f).coerceAtLeast(1f)
+            listOf(
+                PrismStreak(
+                    w * 0.18f, w1, w * 0.06f,
+                    Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.38f to Color.White.copy(alpha = streakHi),
+                        0.68f to gl[0].colour.copy(alpha = streakTint),
+                        1f to Color.Transparent,
+                        startX = 0f, endX = w1,
+                    ),
+                ),
+                PrismStreak(
+                    w * 0.58f, w2, -w * 0.05f,
+                    Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.40f to gl[2].colour.copy(alpha = streakTint * 0.85f),
+                        0.72f to Color.White.copy(alpha = streakHi * 0.75f),
+                        1f to Color.Transparent,
+                        startX = 0f, endX = w2,
+                    ),
+                ),
+            )
+        } else emptyList()
+
+        onDrawBehind {
+            drawRect(t.bg)
+            if (orbs.isNotEmpty()) {
+                val angle = if (calm) 0f else ambientDrift.value * 2f * PI.toFloat()
+                for (o in orbs) {
+                    val theta = angle * o.dir + o.phaseOffset
+                    val cx = o.baseX + if (calm) 0f else o.ampX * cos(theta)
+                    val cy = o.baseY + if (calm) 0f else o.ampY * sin(theta)
+                    translate(cx, cy) {
+                        scale(1f, o.ry / o.rx, pivot = Offset.Zero) {
+                            drawCircle(o.brush, radius = o.rx, center = Offset.Zero)
+                        }
+                    }
+                }
+            }
+            if (prismStreaks.isNotEmpty()) {
+                val angle = if (calm) 0f else ambientDrift.value * 2f * PI.toFloat()
+                val streakShift = if (calm) 0f else sin(angle)
+                val bandHeight = h * 2.2f
+                val bandTop = -h * 0.6f
+                rotate(PRISM_ANGLE_DEG, pivot = Offset(w * 0.5f, h * 0.5f)) {
+                    for (s in prismStreaks) {
+                        translate(left = s.baseX + s.ampX * streakShift) {
+                            drawRect(s.brush, topLeft = Offset(0f, bandTop), size = Size(s.width, bandHeight))
+                        }
+                    }
+                }
+            }
+            if (neonBottomWash != null) {
+                for ((_, washBrush) in neonCornerWashes) drawRect(washBrush)
+                drawRect(neonBottomWash)
+                var col = 0
                 var x = 0f
-                while (x < w) { drawLine(v, Offset(x, 0f), Offset(x, h), hair); x += step }
+                while (x < w) {
+                    val major = col % CYBER_GRID_MAJOR_STEP == 0
+                    drawLine(if (major) majorV else minorV, Offset(x, 0f), Offset(x, h), if (major) majorHair else hair)
+                    x += step
+                    col++
+                }
+                var row = 0
                 var y = 0f
-                while (y < h) { drawLine(hz, Offset(0f, y), Offset(w, y), hair); y += step }
+                while (y < h) {
+                    val major = row % CYBER_GRID_MAJOR_STEP == 0
+                    drawLine(if (major) majorH else minorH, Offset(0f, y), Offset(w, y), if (major) majorHair else hair)
+                    y += step
+                    row++
+                }
             }
         }
     }
@@ -236,11 +367,12 @@ private fun Modifier.heaterBackground(t: HeaterTokens, calm: Boolean): Modifier 
  * screen every 9 s. Both sit BEHIND the content, so text stays crisp.
  */
 @Composable
-private fun ScanlineLayer(colour: Color) {
+private fun ScanlineLayer(colour: Color, dark: Boolean) {
     val d = LocalDensity.current
     val period = with(d) { 4.dp.toPx() }.roundToInt().coerceAtLeast(3)
-    val shader = remember(period) {
-        ImageShader(scanlineBitmap(period, 1, Color.White.copy(alpha = 0.022f)), TileMode.Repeated, TileMode.Repeated)
+    val scanColour = if (dark) Color.White.copy(alpha = 0.022f) else Color(0xFF0F0921).copy(alpha = 0.025f)
+    val shader = remember(period, dark) {
+        ImageShader(scanlineBitmap(period, 1, scanColour), TileMode.Repeated, TileMode.Repeated)
     }
     val brush = remember(shader) { ShaderBrush(shader) }
     val band = with(d) { 48.dp.toPx() }

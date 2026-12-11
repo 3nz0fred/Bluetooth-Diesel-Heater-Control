@@ -78,15 +78,20 @@ class AppConfigTest {
     }
 
     @Test
-    fun `theme_accepts_the_five_themes_only`() {
-        for (t in listOf("system", "light", "dark", "colourful", "neon")) {
+    fun `theme_accepts_the_nine_themes_only`() {
+        for (t in listOf(
+            "system", "light", "dark",
+            "colourful", "colourful_light",
+            "neon", "neon_light",
+            "glass", "glass_light",
+        )) {
             val cfg = AppConfig.load(null)
             cfg.set("theme", s(t))
             assertEquals(t, cfg.theme)
         }
         val cfg = AppConfig.load(null)
         cfg.set("theme", s("neon"))
-        for (bad in listOf(s("purple"), s("Neon"), s(""), n(5), b(true), JsonNull)) {
+        for (bad in listOf(s("purple"), s("Neon"), s("Colourful_Light"), s(""), n(5), b(true), JsonNull)) {
             cfg.set("theme", bad)
             assertEquals("neon", cfg.theme)
         }

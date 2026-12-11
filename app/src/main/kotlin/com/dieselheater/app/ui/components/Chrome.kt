@@ -42,7 +42,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dieselheater.app.ui.theme.HeaterTokens
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
+import com.dieselheater.app.ui.theme.liftToLegible
 
 /**
  * EMERGENCY STOP. One tap (a stop must never be harder to do than a start): solid red with a white
@@ -123,7 +125,11 @@ private fun NavEntry(icon: NavIcon, label: String, on: Boolean, onClick: () -> U
     ) {
         Canvas(Modifier.size(20.dp)) {
             val k = size.width / 24f
-            val colour = if (on) (if (t.isNeon) t.neonGlow else t.accent) else t.muted
+            val colour = if (on) {
+                if (t.isNeon) {
+                    if (t.isDark) t.neonGlow else liftToLegible(t.neonGlow, t.backdrops, Color(0xFF0F0921), 3.0)
+                } else t.accent
+            } else t.muted
             scale(k, k, pivot = Offset.Zero) {
                 if (on && t.isNeon) drawPath(path, colour.copy(alpha = 0.3f), style = NavGlowStroke)
                 drawPath(path, colour, style = NavStroke)
@@ -142,6 +148,13 @@ private fun NavEntry(icon: NavIcon, label: String, on: Boolean, onClick: () -> U
     }
 }
 
+private fun navBackground(t: HeaterTokens): Color = when {
+    t.isNeon -> if (t.isDark) Color(0xE605020C) else Color(0xE6F2F4FC)
+    t.isGlass -> if (t.isDark) Color(0xCC0D1728) else Color(0xD9EAF1FA)
+    t.isColourful && !t.isDark -> Color(0xE8F6F1FF)
+    else -> t.surface
+}
+
 /** Bottom navigation (mockup `.nav`): label + 20 dp line icon; the selected one in the accent. */
 @Composable
 fun HeaterNavBar(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
@@ -149,7 +162,7 @@ fun HeaterNavBar(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (I
     val corners = LocalCornerInsets.current
     Row(
         modifier.fillMaxWidth()
-            .background(if (t.isNeon) Color(0xE605020C) else if (t.isGlass) Color(0xCC0D1728) else t.surface)
+            .background(navBackground(t))
             .border(1.dp, t.line)
             .absolutePadding(left = corners.bottomLeft, right = corners.bottomRight)
             .padding(top = 6.dp, bottom = 10.dp),
@@ -166,7 +179,7 @@ fun HeaterNavRail(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (
     val corners = LocalCornerInsets.current
     Column(
         modifier.fillMaxHeight()
-            .background(if (t.isNeon) Color(0xE605020C) else if (t.isGlass) Color(0xCC0D1728) else t.surface)
+            .background(navBackground(t))
             .border(1.dp, t.line)
             .padding(start = 4.dp, end = 4.dp, top = 12.dp + corners.railTop, bottom = 12.dp + corners.railBottom),
         horizontalAlignment = Alignment.CenterHorizontally,

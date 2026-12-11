@@ -46,7 +46,7 @@ fun Sparks(modifier: Modifier = Modifier, originY: Float = 0.5f, intensity: Floa
     val calm = LocalCalm.current
     if (calm) return
     val t = LocalHeaterTokens.current
-    val light = !t.isDark && !t.isNeon && !t.isColourful
+    val light = !t.isDark
     val hot = if (t.isNeon) t.neonAccent else if (light) Color(0xFFFF9A1F) else Color(0xFFFFD36A)
     val cool = if (t.isNeon) t.neonGlow else if (t.isColourful) Color(0xFFFF2D8A) else if (light) Color(0xFFD62F1F) else Color(0xFFFF4D2D)
     val inten = androidx.compose.runtime.rememberUpdatedState(intensity.coerceIn(0f, 1f))
@@ -94,7 +94,7 @@ fun HeatShimmer(modifier: Modifier = Modifier, intensity: Float = 0.6f, clock: S
     val calm = LocalCalm.current
     if (calm) return
     val t = LocalHeaterTokens.current
-    val light = !t.isDark && !t.isNeon && !t.isColourful
+    val light = !t.isDark
     val warm = if (t.isNeon) t.neonGlow else if (t.isColourful) Color(0xFFFF4DA6) else Color(0xFFFF8A2B)
     val gain = if (light) 0.5f else if (t.isNeon) 0.6f else 1f
     val brush = remember(warm) {

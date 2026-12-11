@@ -2,6 +2,15 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-11
+
+### Added
+- **9-Theme System with Dark & Light Editions:** Expanded themes to **System**, Dark editions (**Dark**, **Colourful**, **Neon**, **Glass**), and Light editions (**Light**, **Colourful Light**, **Neon Light**, **Glass Light**), with drifting aurora/bokeh orbits, diagonal crystal prism streaks, luminous Glass specular bevels & sheen sweeps, crystal dial lens rim, delicate **Colourful Light** pastel-white cast, and full WCAG AA `4.5:1` `ContrastTest` coverage across all 9 themes and 10 Neon Dark/Light presets.
+- **UI Parity with Windows:** Added low-voltage / high-CO / low-fuel warning highlights on `ReadingTile`, per-mode help text on Dashboard, 4-step `ShutdownSequence` in `ProgramCard`, and collapsible **Diagnostics facts** panel on the Log screen.
+
+### Fixed
+- **Tank Volume & Settings Sync:** Changing Heater Settings `tank_volume` or Fuel `setTank` now updates `fuelLeftL` cleanly (scaling full tanks or preserving unmodified burn while keeping manual overrides), `setRates` recalculates `rateLph` immediately, and `HeaterViewModel` refreshes `last_device` live on connect.
+
 ## [2.4.0] - 2026-12-11
 
 ### Added
