@@ -18,9 +18,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dieselheater.app.ui.components.ActionKind
@@ -102,12 +104,20 @@ private fun Switcher(current: GalleryTheme, onPick: (GalleryTheme) -> Unit) {
 
 @Composable
 private fun DashboardParts() {
+    val t = LocalHeaterTokens.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         StatusHeader("BYD-E04E7A", "Connected · AA66", onEStop = {})
-        Dial(
-            room = 21.4, target = 22.0, range = 8..36, mode = "temperature",
-            levelRange = 1..10, level = 7, phase = "running",
-            modifier = Modifier.padding(horizontal = 24.dp),
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Dial(
+                room = 21.4, target = 22.0, range = 8..36, mode = "temperature",
+                levelRange = 1..10, level = 7, phase = "running",
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+        }
+        Text(
+            "Heating to 22°",
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 13.sp, textAlign = TextAlign.Center),
         )
         PhaseTracker("running")
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
