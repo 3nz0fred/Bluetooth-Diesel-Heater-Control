@@ -258,4 +258,33 @@ class UsageTrackerTest {
         assertEquals(1.0, t.snapshot().factor)
         Json.encodeToString(t.snapshot())
     }
+
+    @Test
+    fun `fuel_profiles_weight_and_soot`() {
+        val t = UsageTracker(null, "f")
+        t.setTank(20.0)
+        t.setFuelType("hvo")
+        t.update(run(10), 0.0)
+        t.update(run(10), 10.0)
+        val s = t.snapshot()
+        assertEquals("hvo", s.fuelType)
+        assertEquals(0.541, s.rateLph!!, 0.002)
+        assertEquals(15.6, s.tankWeightKg, 0.05)
+        assertTrue(s.fuelWeightKg < s.tankWeightKg)
+
+        t.setFuelType("diesel")
+        for (sec in 25..310 step 15) {
+            t.update(run(2), sec.toDouble())
+        }
+        val sootDiesel = t.snapshot().sootPct
+        assertTrue(sootDiesel > 0.0)
+
+        for (sec in 325..385 step 15) {
+            t.update(run(10), sec.toDouble(), burnOffActive = true)
+        }
+        assertTrue(t.snapshot().sootPct < sootDiesel)
+
+        t.resetSoot()
+        assertEquals(0.0, t.snapshot().sootPct)
+    }
 }

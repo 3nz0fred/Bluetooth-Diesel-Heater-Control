@@ -40,7 +40,9 @@ class AppConfigTest {
             "burn_off_on_stop" to b(true), "low_fuel_pct" to n(2), "fan_only_opt_in" to s("yes"),
         ))
         assertFalse("style" in cfg.toMap())                // the style setting is gone on Android
-        assertEquals(30, cfg.burnOffMinutes)               // clamped to 1-30
+        assertEquals(45, cfg.burnOffMinutes)               // 1-60 allowed
+        cfg.setConfig(mapOf("burn_off_minutes" to s("90")))
+        assertEquals(60, cfg.burnOffMinutes)               // clamped to 1-60
         assertEquals(0, cfg.turboMinutes)                  // 0 = until changed
         assertTrue(cfg.burnOffOnStop)
         assertEquals(5, cfg.lowFuelPct)                    // clamped to 5-50

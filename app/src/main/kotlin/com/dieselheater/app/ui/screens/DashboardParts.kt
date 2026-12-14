@@ -47,11 +47,14 @@ import com.dieselheater.app.ui.DialMath
 import com.dieselheater.app.ui.HeaterViewModel
 import com.dieselheater.app.ui.bool
 import com.dieselheater.app.ui.components.ActionKind
+import com.dieselheater.app.ui.components.AnimatedFuelTank
+import com.dieselheater.app.ui.components.AnimatedSootGauge
 import com.dieselheater.app.ui.components.HoldButton
 import com.dieselheater.app.ui.components.Panel
 import com.dieselheater.app.ui.components.ProgramCard
 import com.dieselheater.app.ui.components.ReadingTile
 import com.dieselheater.app.ui.components.TapButton
+import com.dieselheater.core.usage.FUEL_PROFILES
 import com.dieselheater.app.ui.int
 import com.dieselheater.app.ui.isOn
 import com.dieselheater.app.ui.controllable
@@ -72,6 +75,7 @@ internal fun ControlsSection(vm: HeaterViewModel, snap: Snapshot) {
         ModeSection(vm, snap)
         MoreReadings(snap)
         FuelCard(vm, snap)
+        SootCard(vm, snap)
     }
 }
 
@@ -415,27 +419,46 @@ private fun LevelPicker(vm: HeaterViewModel, snap: Snapshot, live: Boolean) {
 private fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
     val t = LocalHeaterTokens.current
     val u = snap.usage ?: return
+    val s = snap.state
+    val on = isOn(s)
+    val isTurbo = snap.program?.program == "turbo"
+    val lvl = if (!on) 0 else (s?.gear?.takeIf { it != 0 } ?: s?.setLevel?.takeIf { it != 0 } ?: 5)
+    val fp = FUEL_PROFILES[u.fuelType] ?: FUEL_PROFILES.getValue("diesel")
     var sheet by rememberSaveable { mutableStateOf(false) }
     Panel(Modifier.fillMaxWidth(), border = if (u.low) t.dangerText else null) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "FUEL LEFT (ESTIMATE)",
-                    style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp, letterSpacing = 0.6.sp),
-                )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AnimatedFuelTank(
+                pct = u.fuelPct,
+                level = lvl,
+                isTurbo = isTurbo,
+                fuelType = u.fuelType,
+                low = u.low,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        "FUEL TANK",
+                        style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp, letterSpacing = 0.6.sp),
+                    )
+                    Text(
+                        fp.label,
+                        style = TextStyle(color = t.accentText, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
+                    )
+                }
                 Text(
                     "%.1f L  ·  %d %% of %s L".format(u.fuelLeftL, Math.round(u.fuelPct), if (u.tankL == Math.floor(u.tankL)) u.tankL.toInt().toString() else "%.1f".format(u.tankL)),
                     style = TextStyle(color = if (u.low) t.dangerText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                )
+                Text(
+                    "%.1f kg  ·  %s".format(u.fuelWeightKg, if (on && u.hoursLeft != null) "${fmtHours(u.hoursLeft)} left" else "Standby"),
+                    style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
                 )
                 u.rateLph?.let {
                     Text("Using about %.2f L/h".format(it), style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
                 }
                 if (u.low) Text("Fuel is low: refill soon.", style = TextStyle(color = t.dangerText, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp))
+                TapButton("Refilled", Modifier.fillMaxWidth().padding(top = 4.dp).testTag("refilled_button"), kind = ActionKind.Burn) { sheet = true }
             }
-            TapButton("Refilled", Modifier.width(110.dp).testTag("refilled_button"), kind = ActionKind.Burn) { sheet = true }
-        }
-        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(5.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(t.line)) {
-            Box(Modifier.fillMaxWidth((u.fuelPct / 100.0).coerceIn(0.0, 1.0).toFloat()).height(5.dp).background(if (u.low) t.dangerText else t.accent))
         }
     }
     if (sheet) {
@@ -456,6 +479,54 @@ private fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
                     vm.refill(litres.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 })
                 }
                 TapButton("Cancel", Modifier.fillMaxWidth(), kind = ActionKind.Burn) { sheet = false }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SootCard(vm: HeaterViewModel, snap: Snapshot) {
+    val t = LocalHeaterTokens.current
+    val u = snap.usage ?: return
+    val prog = snap.program?.program
+    val burn = prog == "burn_off" || prog == "shutdown" || snap.state?.phase == "cleaning"
+    val sp = Math.round(u.sootPct).toInt()
+    val fp = FUEL_PROFILES[u.fuelType] ?: FUEL_PROFILES.getValue("diesel")
+    val status = when {
+        burn -> "Burning off"
+        u.sootDue -> "Burn-off due"
+        sp >= 40 -> "Moderate"
+        sp >= 15 -> "Light"
+        else -> "Clean"
+    }
+    Panel(Modifier.fillMaxWidth(), border = if (u.sootDue && !burn) t.dangerText else null) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AnimatedSootGauge(sootPct = u.sootPct, burningOff = burn)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        "SOOT BUILDUP (ESTIMATE)",
+                        style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp, letterSpacing = 0.6.sp),
+                    )
+                    Text(
+                        status,
+                        style = TextStyle(color = if (u.sootDue && !burn) t.dangerText else t.accentText, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                    )
+                }
+                Text(
+                    "$sp %  ·  ${fp.label} (${"%.2f".format(fp.sootFactor)}×)",
+                    style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 14.sp),
+                )
+                Text(
+                    if (burn) "High-heat burn-off clearing carbon deposits."
+                    else if (u.sootDue) "Run a Burn-off to keep the glow-plug screen clean."
+                    else "Low levels build soot; L8–L10 or Burn-off clears it.",
+                    style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TapButton("Burn off", Modifier.weight(1f), enabled = snap.controllable && !burn, kind = ActionKind.Burn) { vm.burnOff() }
+                    TapButton("Cleaned", Modifier.weight(1f), kind = ActionKind.Turbo) { vm.resetSoot() }
+                }
             }
         }
     }

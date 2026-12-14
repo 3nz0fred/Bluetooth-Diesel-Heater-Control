@@ -39,13 +39,18 @@ class UsageVectorTest {
             val where = "$name step[$i] $op"
             val args = step.getValue("args").jsonObject
             when (op) {
-                "update" -> t.update(json.decodeFromJsonElement<HeaterState>(args.getValue("state")),
-                    args.getValue("now").jsonPrimitive.double)
+                "update" -> t.update(
+                    json.decodeFromJsonElement<HeaterState>(args.getValue("state")),
+                    args.getValue("now").jsonPrimitive.double,
+                    burnOffActive = args["burn_off_active"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.boolean ?: false,
+                )
                 "refill" -> t.refill(dbl(args["litres_added"]))
                 "set_tank" -> t.setTank(args.getValue("litres").jsonPrimitive.double)
                 "set_fuel_left" -> t.setFuelLeft(args.getValue("litres").jsonPrimitive.double)
                 "set_rates" -> t.setRates(args.getValue("lph_min").jsonPrimitive.double,
                     args.getValue("lph_max").jsonPrimitive.double)
+                "set_fuel_type" -> t.setFuelType(args.getValue("fuel_type").jsonPrimitive.content)
+                "reset_soot" -> t.resetSoot()
                 "reset_total" -> t.resetTotal()
                 "save" -> t.save()
                 "snapshot" -> {}

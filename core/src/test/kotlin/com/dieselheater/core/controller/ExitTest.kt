@@ -39,7 +39,7 @@ class ExitTest {
     fun `exit_while_connected_finishes_then_disconnects`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, t) = connectedWithStore(r, store)
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         val mark = t.writes.size
         assertEquals(ExitOutcome.DONE, c.exit())
         assertEquals(1, t.count(build(4, 8), from = mark))                 // on_exit: the setting goes back first
@@ -56,7 +56,7 @@ class ExitTest {
         val store = MemoryProgramStore()
         val (c, t) = connectedWithStore(r, store)
         val t0 = testScheduler.currentTime
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         until(t0, 5 * 60_000L)
         t.failConnect = outOfRange
         t.onDisconnect!!()
@@ -84,7 +84,7 @@ class ExitTest {
     fun `abandon_exit_disconnects_and_clears`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, t) = connectedWithStore(r, store)
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         t.failConnect = outOfRange
         t.onDisconnect!!()
         assertTrue(waitFor { c.snap().link == "reconnecting" })
@@ -106,7 +106,7 @@ class ExitTest {
     fun `clean_exit_leaves_nothing_saved`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, _) = connectedWithStore(r, store)
-        assertTrue(c.burnOffNow(5.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         assertNotNull(store.saved)
         assertEquals(ExitOutcome.DONE, c.exit())
         assertNull(store.saved)
@@ -116,7 +116,7 @@ class ExitTest {
         val leftover = MemoryProgramStore()
         run {
             val (a, _) = connectedWithStore(r, leftover)
-            assertTrue(a.turbo(15.0).ok)
+            assertTrue(a.turbo(0.0).ok)
             leftover.frozen = true                                          // that process dies
             a.shutdown()
             leftover.frozen = false
@@ -139,7 +139,7 @@ class ExitTest {
         val c = r.controller({ addr -> if (addr == "B") b else a }, cfg, programStore = store)
         c.connect(ADDR)
         assertTrue(waitFor { c.snap().fresh })
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         delay(2_000)
         a.writeDelayMs = 2_000                                              // a slow link: the restore takes a while
         val mark = a.writes.size
@@ -179,7 +179,7 @@ class ExitTest {
     fun `a_user_connect_cancels_a_pending_exit`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, t) = connectedWithStore(r, store)
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         t.failConnect = outOfRange
         t.onDisconnect!!()
         assertTrue(waitFor { c.snap().link == "reconnecting" })
@@ -197,7 +197,7 @@ class ExitTest {
     fun `shutdown_with_an_ending_owed_leaves_it_to_resume`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, t) = connectedWithStore(r, store)
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         t.failConnect = outOfRange
         t.onDisconnect!!()
         assertTrue(waitFor { c.snap().link == "reconnecting" })
@@ -213,7 +213,7 @@ class ExitTest {
         // connected, but the heater hasn't confirmed the restore: that ending is still owed
         val store3 = MemoryProgramStore()
         val (c3, t3) = connectedWithStore(r, store3)
-        assertTrue(c3.turbo(15.0).ok)
+        assertTrue(c3.turbo(0.0).ok)
         t3.sample = AA55_L10                                                // in turbo at level 10, and it stays there
         delay(2_000)
         c3.shutdown()
@@ -225,7 +225,7 @@ class ExitTest {
     fun `connected_exit_waits_until_the_heater_confirms_the_restore`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, t) = connectedWithStore(r, store)
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         t.sample = AA55_L10                                                 // running the turbo at level 10
         delay(2_000)
         val mark = t.writes.size
@@ -246,7 +246,7 @@ class ExitTest {
     fun `connected_exit_is_done_when_the_heater_confirms_within_a_moment`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, t) = connectedWithStore(r, store)
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         t.sample = AA55_L10
         delay(2_000)
         val exiting = async { c.exit() }
@@ -264,7 +264,7 @@ class ExitTest {
         val (c, t) = connectedWithStore(r, store)
         val seen = mutableListOf<Snapshot>()
         backgroundScope.launch { c.snapshot.collect { seen += it } }        // what the service sees
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         t.sample = AA55_L10                                                 // and the heater never takes the restore
         delay(2_000)
         val mark = t.writes.size
@@ -296,7 +296,7 @@ class ExitTest {
     fun `exit_when_the_link_drops_while_finishing_waits_for_the_heater`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, t) = connectedWithStore(r, store)
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         t.sample = AA55_L10                                                 // the heater runs the turbo at level 10
         delay(2_000)
         t.writeDelayMs = 1_000
@@ -325,7 +325,7 @@ class ExitTest {
     fun `leave_now_sends_the_ending_once_and_keeps_it_saved_when_it_was_not_confirmed`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, t) = connectedWithStore(r, store)
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         t.sample = AA55_L10                                                 // the heater does not take the restore
         delay(2_000)
         val mark = t.writes.size
@@ -364,7 +364,7 @@ class ExitTest {
     fun `leave_now_out_of_range_keeps_the_programme_saved`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, t) = connectedWithStore(r, store)
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         t.failConnect = outOfRange
         t.onDisconnect!!()
         assertTrue(waitFor { c.snap().link == "reconnecting" })
@@ -381,7 +381,7 @@ class ExitTest {
     fun `leave_now_with_the_ending_confirmed_clears_the_saved_programme`() = ctest { r ->
         val store = MemoryProgramStore()
         val (c, _) = connectedWithStore(r, store)
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         delay(2_000)
         assertTrue(c.disconnectKeepingEnding().ok)
         assertEquals("idle", c.snap().link)

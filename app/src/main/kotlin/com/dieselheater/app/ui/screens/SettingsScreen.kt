@@ -552,13 +552,20 @@ private fun ProgrammeSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>
     val turbo = cfg.int("turbo_minutes", 30)
     SettingsPanel("Programmes") {
         Note("Burn-off runs the heater at full power to clear soot. Keep the app open while it runs: if Android stops the app, it puts the heater back to your setting (or stops it, for a shutdown) when it returns.")
-        SettingRow("Burn-off length") {
+        SettingRow("Burn-off length (1–60 min)") {
             Stepper(
                 "$minutes min",
                 { vm.saveConfig(mapOf("burn_off_minutes" to JsonPrimitive(minutes - 1))) },
                 { vm.saveConfig(mapOf("burn_off_minutes" to JsonPrimitive(minutes + 1))) },
-                "burn_minutes", "the burn-off length", canMinus = minutes > 1, canPlus = minutes < 30,
+                "burn_minutes", "the burn-off length", canMinus = minutes > 1, canPlus = minutes < 60,
             )
+        }
+        SettingRow("Custom burn-off minutes", help = "Enter 1 to 60 minutes directly.", stacked = true) {
+            CommitField("$minutes", "Burn-off minutes (1–60)", "burn_custom_field") { s ->
+                val v = parseNumber(s)?.toInt()
+                if (v == null || v !in 1..60) vm.message("Burn-off length must be between 1 and 60 minutes.", error = true)
+                else vm.saveConfig(mapOf("burn_off_minutes" to JsonPrimitive(v)))
+            }
         }
         SettingRow("Burn off after each start", help = "Once the heater is fully lit, full power for the set time, then back to your setting.") {
             SettingSwitch(cfg.bool("burn_off_on_start"), { vm.saveConfig(mapOf("burn_off_on_start" to JsonPrimitive(it))) }, "burn_on_start", "Burn off after each start")
@@ -572,6 +579,11 @@ private fun ProgrammeSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>
                 turbo.takeIf { it in listOf(15, 30, 60, 0) },
                 "turbo_",
             ) { vm.saveConfig(mapOf("turbo_minutes" to JsonPrimitive(it))) }
+            CommitField(if (turbo > 0) "$turbo" else "", "Custom turbo minutes (1–240)", "turbo_custom_field", Modifier.padding(top = 6.dp)) { s ->
+                val v = parseNumber(s)?.toInt()
+                if (v == null || v !in 1..240) vm.message("Turbo duration must be between 1 and 240 minutes.", error = true)
+                else vm.saveConfig(mapOf("turbo_minutes" to JsonPrimitive(v)))
+            }
         }
     }
 }
@@ -606,12 +618,28 @@ private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, J
                     else vm.run("set the fuel left") { it.setFuelLeft(v) }
                 }
             }
-            SettingRow("Tank size", help = "Litres.", stacked = true) {
+            SettingRow("Tank size", help = "Any custom capacity from 0.5 to 200 litres.", stacked = true) {
                 CommitField(litres(u.tankL), "Tank size (litres)", "tank_field") { s ->
                     val v = parseNumber(s)
                     if (v == null || v <= 0) vm.message("The tank size must be a number of litres.", error = true)
                     else vm.run("set the tank size") { it.setTank(v) }
                 }
+            }
+            SettingRow("Fuel type", help = "Adjusts runtime estimate, fuel weight (kg), and soot profile.", stacked = true) {
+                ChoiceChips(
+                    listOf(
+                        "diesel" to "Diesel",
+                        "red_diesel" to "Red Diesel",
+                        "winter_diesel" to "Winter",
+                        "kerosene" to "Kerosene",
+                        "hvo" to "HVO",
+                    ),
+                    u.fuelType,
+                    "fuel_type_",
+                ) { vm.setFuelType(it) }
+            }
+            SettingRow("Soot buildup (estimate)", help = "%d %% · chamber & glow screen".format(Math.round(u.sootPct).toInt())) {
+                TapButton("Cleaned", Modifier.width(96.dp).testTag("reset_soot"), kind = ActionKind.Turbo) { vm.resetSoot() }
             }
             SettingRow("Fuel use (litres per hour)", help = "At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.", stacked = true) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

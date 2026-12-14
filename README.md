@@ -85,12 +85,12 @@ Pick from **9 themes** in Settings: **System** (follows your phone's light or da
 | Control | What it does |
 |---|---|
 | **Emergency stop** (red, always on the Heater screen and in the notification) | Cuts the fuel at once: cancels every programme and queued command, and keeps sending stop until the heater confirms. The fan keeps running to cool it down. No heater offers a hard stop over Bluetooth, and cutting power while hot risks overheating. One tap, no confirmation. |
-| **Turbo** | Full power (level 10) for 15, 30 or 60 minutes, or until you change the setting, then back to your previous setting. Hold to start if the heater is off. |
-| **Burn off soot** | Full power for 1 to 30 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). Hold to start if the heater is off. |
+| **Turbo** | Full power (level 10) for 15, 30, 60 min, a custom duration (1–240 min), or until you change the setting, then back to your previous setting. Hold to start if the heater is off. |
+| **Burn off soot** | Full power for 1 to 60 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). Hold to start if the heater is off. |
 | **Stop / shutdown sequence** | Burn-off (if enabled), fuel off, fan cool-down with approximate progress, then standby. Your previous level or target is put back so the next start isn't at full power. |
 | **Fan only** | Supported on `ABBA`; experimental opt-in in Settings ("Try fan-only on this heater") for `AA` and `CBFF` boards. |
 | **Fuel pump priming** | Supported on HeatGenie / Boygu (standby-only, fault-free safety gate with live countdown and Stop priming). |
-| **Heating time, fuel left, time left** | Estimates from heat output while the app is connected (0.16 to 0.52 L/h by level, adjustable). Tap **Refilled** (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
+| **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). Tap **Refilled** (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
 
 On heaters without a Bluetooth priming command, use the heater's own panel.
 
@@ -105,7 +105,7 @@ target, whether the heater is in range, and any programme countdown. It has **St
 - **Alerts (vibrate):** a fault code appears, fuel is low, supply voltage is low, CO is high, a programme finishes or fails, or an emergency stop is confirmed or fails. Each one alerts once per occurrence.
 - **Notifications** (Settings): one switch for all alerts, or a switch each for connection, faults and low voltage, fuel, and programme results. Carbon monoxide and emergency-stop results are always shown. The ongoing status notification can be made minimal, and a button opens Android's own notification settings.
 - **"Why did my turbo end?"** If a turbo or burn-off was cut short (the link dropped, or you left the app with the background connection off), the app puts your previous setting back when it can and explains why in a pop-up with **OK**, **Don't show this again** and **Open settings**. Settings > **Reset hints** brings it back.
-- **Swiping the app away** from Recents finishes safely, like closing the Windows app: a running programme is ended and the heater is stopped (a shutdown burn-off is skipped). If an ending is still owed and the heater is out of range, the app stays running and the notification says "Finishing turbo when the heater is back in range". Tap **Abandon** on that notification to drop it.
+- **Swiping the app away** from Recents: a timed **Turbo** or **Burn-off** stays persisted on wall-clock time without throttling the heater down, so reconnecting later computes the exact remaining delta (or restores immediately if elapsed). Untimed programmes, shutdowns, and emergency stops still finish safely as before.
 - **Android stopping the app:** if the phone kills the app, the saved programme resumes when it restarts, with a notice such as "The phone stopped the app — resumed turbo". Saved programmes older than 12 hours are discarded.
 
 ## Supported heater protocols

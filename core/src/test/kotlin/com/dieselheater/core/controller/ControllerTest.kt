@@ -319,7 +319,7 @@ class ControllerTest {
     @Test
     fun `test_disconnect_finishes_programmes_safely`() = ctest { r ->
         val (c, t) = connected(r)
-        c.turbo(30.0)
+        c.turbo(0.0)                                       // untimed "until changed" still restores on disconnect
         val n = t.writes.size
         c.disconnect()
         assertTrue(t.wrote(build(4, 8), from = n))       // back to the level it had before turbo

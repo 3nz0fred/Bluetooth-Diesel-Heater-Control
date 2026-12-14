@@ -312,8 +312,14 @@ class HeaterController(
         requests += 1                               // connects queued before this are void
         wanted = null
         val job = scope.async {
-            doDisconnect()
-            if (keptSaved) clearSaved()             // the user's own disconnect: a failed ending kept earlier is not retried
+            if (hasTimedProgramme() && !demo) {
+                persistTimedProgramme()
+                usage?.save()
+                doDisconnectWithoutEnding()
+            } else {
+                doDisconnect()
+                if (keptSaved) clearSaved()             // the user's own disconnect: a failed ending kept earlier is not retried
+            }
         }
         val failure = awaitDetached(job, 10.0, "Disconnecting")
         if (failure == null) CmdResult(true) else CmdResult(false, desc(failure))
@@ -409,7 +415,7 @@ class HeaterController(
     }
 
     suspend fun burnOffNow(minutes: Double? = null): CmdResult = onLoop {
-        if (minutes != null && (!minutes.isFinite() || minutes < 1.0 || minutes > 30.0)) {
+        if (minutes != null && (!minutes.isFinite() || minutes < 1.0 || minutes > 60.0)) {
             return@onLoop CmdResult(false, "Invalid burn-off duration.")
         }
         programCall({ s, now -> programs.startBurnOff(s, now, minutes) }, "burn-off")
@@ -496,6 +502,22 @@ class HeaterController(
     }
 
     suspend fun resetRunTotal(): CmdResult = onLoop { usageCall { it.resetTotal() } }
+
+    suspend fun setFuelType(type: String): CmdResult = onLoop {
+        if (type !in setOf("diesel", "red_diesel", "winter_diesel", "kerosene", "hvo")) {
+            return@onLoop CmdResult(false, "Unknown fuel type.")
+        }
+        config.set("fuel_type", kotlinx.serialization.json.JsonPrimitive(type))
+        try { saveConfig?.invoke(config) } catch (_: Exception) {}
+        usage?.let { u ->
+            u.setFuelType(type)
+            proto?.state?.let { u.refreshRate(it) }
+        }
+        publish()
+        CmdResult(true)
+    }
+
+    suspend fun resetSoot(): CmdResult = onLoop { usageCall { it.resetSoot() } }
 
     /** Push changed app settings into the live protocol / trackers. */
     suspend fun applyOptions() = onLoop { applyOptionsNow() }
@@ -622,6 +644,10 @@ class HeaterController(
         // R16: the saving process's monotonic clock had another origin; time the app was dead counts
         val away = maxOf(0.0, wall() - saved.savedAtWall)
         var engine = saved.engine.shifted((mono.now() - saved.savedAtMono) - away)
+        val act = engine.active
+        if (act != null && act.endsAt == null && act.durationS != null && away >= 15.0) {
+            engine = engine.copy(active = act.copy(endsAt = act.startedAt + act.durationS))
+        }
         val f = engine.finishing
         if (f != null && f.state == "failed") {
             // the heater never confirmed this ending: try it again, from the first status
@@ -694,11 +720,17 @@ class HeaterController(
         requests += 1                               // connects queued before this are void
         wanted = null
         val job = scope.async {
-            if (link == "connected") finishPrograms()
-            exitPending = false
-            if (owesEnding()) leaveKeepingSaved() else {
-                doDisconnect()
-                clearSaved()
+            if (hasTimedProgramme() && !demo) {
+                persistTimedProgramme()
+                usage?.save()
+                doDisconnectWithoutEnding()
+            } else {
+                if (link == "connected") finishPrograms()
+                exitPending = false
+                if (owesEnding()) leaveKeepingSaved() else {
+                    doDisconnect()
+                    clearSaved()
+                }
             }
         }
         val failure = awaitDetached(job, 10.0, "Disconnecting")
@@ -827,7 +859,11 @@ class HeaterController(
     private fun applyOptionsNow() {
         (proto as? AaProtocol)?.allowVentilation = config.fanOnlyOptIn
         (proto as? CbffProtocol)?.allowVentilation = config.fanOnlyOptIn
-        usage?.lowPct = config.lowFuelPct.toDouble()
+        usage?.let { u ->
+            u.lowPct = config.lowFuelPct.toDouble()
+            u.setFuelType(config.fuelType)
+            proto?.state?.let { u.refreshRate(it) }
+        }
         publish()
     }
 
@@ -1028,8 +1064,20 @@ class HeaterController(
         lastHeaterTankIdx = null
         if (!same || usage == null) {               // same heater (e.g. new PIN): programmes carry on
             programs = ProgramEngine { config }
+            if (!demo) {
+                val saved = try { programStore?.load() } catch (_: Exception) { null }
+                if (saved != null && saved.address == address && wall() - saved.savedAtWall <= RESUME_MAX_AGE_S) {
+                    val away = maxOf(0.0, wall() - saved.savedAtWall)
+                    var engine = saved.engine.shifted((mono.now() - saved.savedAtMono) - away)
+                    val act = engine.active
+                    if (act != null && act.endsAt == null && act.durationS != null && away >= 15.0) {
+                        engine = engine.copy(active = act.copy(endsAt = act.startedAt + act.durationS))
+                    }
+                    programs.loadState(engine)
+                }
+            }
             usage = UsageTracker(if (demo) null else usageStoreFor?.invoke(address), address,
-                lowPct = config.lowFuelPct.toDouble())
+                lowPct = config.lowFuelPct.toDouble()).also { it.setFuelType(config.fuelType) }
         }
         userDisconnect = false
         val t = transportFactory(address)
@@ -1268,7 +1316,9 @@ class HeaterController(
                 val m = mono.now()
                 lastProgress = m
                 usage?.let { u ->
-                    u.update(p.state, m)
+                    val act = programs.saveState().active
+                    val burnOffActive = act != null && act.kind in setOf("burn_off", "shutdown")
+                    u.update(p.state, m, burnOffActive = burnOffActive)
                     val idx = p.state.settings["tank_volume"]
                     if (idx != null && idx in 1..10) {
                         if (lastHeaterTankIdx == null) {
@@ -1770,7 +1820,61 @@ class HeaterController(
         }
     }
 
+    private fun hasTimedProgramme(): Boolean {
+        val act = programs.saveState().active
+        return act != null && act.kind in setOf("turbo", "burn_off") &&
+            act.durationS != null && !programs.emergencyActive()
+    }
+
+    private fun persistTimedProgramme() {
+        val dev = device ?: return
+        val store = programStore ?: return
+        val saved = SavedProgramme(
+            version = SavedProgramme.VERSION,
+            address = dev.address,
+            name = dev.name,
+            savedAtWall = wall(),
+            savedAtMono = mono.now(),
+            engine = programs.saveState(),
+            exitRequested = false,
+        )
+        try { store.save(saved) } catch (_: Exception) {}
+        persisted = Persisted(dev, saved.engine, false)
+        persistedKnown = true
+    }
+
+    private suspend fun doDisconnectWithoutEnding() = connectGate.withLock {
+        persistFrozen = true
+        try {
+            gen += 1
+            cancelConnect()
+            keepAwake(false)
+            teardown()
+            link = "idle"
+            proto = null
+            device = null
+            demo = false
+            statusAt = null
+            fresh = false
+            lastHeaterTankIdx = null
+            exitPending = false
+            info("Disconnected (timed programme kept running on heater)")
+        } finally {
+            persistFrozen = false
+            persistedKnown = false
+            persisted = null
+            keptSaved = true
+        }
+    }
+
     private suspend fun doExit(): ExitOutcome {
+        if (hasTimedProgramme() && !demo) {
+            persistTimedProgramme()
+            usage?.save()
+            wanted = null
+            doDisconnectWithoutEnding()
+            return ExitOutcome.DONE
+        }
         requests += 1                               // connects queued before this are void
         // finish what can be finished now (on_exit), before anything that can wait or time out
         if (link == "connected") {

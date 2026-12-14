@@ -395,7 +395,7 @@ def _wrap_engine_op(cls, name) -> None:
 
 
 # -- usage tracker ----------------------------------------------------------------
-USAGE_OPS = ("update", "refill", "set_tank", "set_fuel_left", "set_rates", "reset_total",
+USAGE_OPS = ("update", "refill", "set_tank", "set_fuel_left", "set_rates", "set_fuel_type", "reset_soot", "reset_total",
              "save", "snapshot")
 
 
@@ -468,12 +468,12 @@ def _install_detect(detect) -> None:
     o_gatt, o_classify, o_probe = detect.families_for_gatt, detect.classify, detect.probe_frames
 
     @functools.wraps(o_gatt)
-    def families_for_gatt(chars):
+    def families_for_gatt(chars, *args, **kwargs):
         if _depth() > 0 or not _allowed("detect"):
-            return o_gatt(chars)
+            return o_gatt(chars, *args, **kwargs)
         e = {"chars": {str(k): sorted(v) for k, v in chars.items()}}
         with _nested():
-            out = o_gatt(chars)
+            out = o_gatt(chars, *args, **kwargs)
         e["out"] = enc(out)
         with _lock:
             REG["detect"]["gatt"].append(e)

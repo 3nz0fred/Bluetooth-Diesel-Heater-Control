@@ -612,6 +612,18 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         }) { it.refill(litres) }
     }
 
+    fun setFuelType(type: String) {
+        viewModelScope.launch {
+            run("set the fuel type") { it.setFuelType(type) }
+        }
+    }
+
+    fun resetSoot() {
+        viewModelScope.launch {
+            run("reset the soot estimate") { it.resetSoot() }
+        }
+    }
+
     // ---------------------------------------------------------------- settings
     fun saveConfig(patch: Map<String, JsonElement>) {
         viewModelScope.launch { saveConfigNow(patch) }

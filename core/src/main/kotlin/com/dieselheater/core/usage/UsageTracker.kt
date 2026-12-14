@@ -11,6 +11,24 @@ import java.math.RoundingMode
 private const val MAX_GAP_S = 15.0
 private const val SAVE_EVERY_S = 30.0
 private const val MIN_CALIBRATION_L = 1.0
+private const val SOOT_DUE_PCT = 75.0
+
+data class FuelProfile(
+    val id: String,
+    val label: String,
+    val densityKgL: Double,
+    val mjL: Double,
+    val rateFactor: Double,
+    val sootFactor: Double,
+)
+
+val FUEL_PROFILES: Map<String, FuelProfile> = linkedMapOf(
+    "diesel" to FuelProfile("diesel", "Standard Diesel", 0.835, 35.8, 1.00, 1.00),
+    "red_diesel" to FuelProfile("red_diesel", "Red Diesel", 0.840, 35.8, 1.00, 1.05),
+    "winter_diesel" to FuelProfile("winter_diesel", "Winter Diesel", 0.815, 35.0, 1.02, 0.70),
+    "kerosene" to FuelProfile("kerosene", "Kerosene / Paraffin", 0.800, 35.3, 1.015, 0.25),
+    "hvo" to FuelProfile("hvo", "HVO (Renewable)", 0.780, 34.4, 1.04, 0.10),
+)
 
 /** Python's `max(lo, min(hi, v))`, argument order included: a NaN `v` yields `hi` (comparisons are false). */
 private fun clamp(v: Double, lo: Double, hi: Double): Double {
@@ -36,6 +54,11 @@ data class UsageSnapshot(
     @SerialName("lph_max") val lphMax: Double,
     val factor: Double,
     val low: Boolean,
+    @SerialName("fuel_type") val fuelType: String = "diesel",
+    @SerialName("fuel_weight_kg") val fuelWeightKg: Double = 0.0,
+    @SerialName("tank_weight_kg") val tankWeightKg: Double = 0.0,
+    @SerialName("soot_pct") val sootPct: Double = 0.0,
+    @SerialName("soot_due") val sootDue: Boolean = false,
 )
 
 /** Run-time tracking and fuel estimation (the heater has no fuel sensor). Port of `usage.py`. */
@@ -53,6 +76,8 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
     var lphMax = LPH_MAX_DEFAULT; private set
     var factor = 1.0; private set
     var usedSinceRefill = 0.0; private set
+    var fuelType = "diesel"; private set
+    var sootPct = 0.0; private set
     var rateLph: Double? = null; private set
     private var lastNow: Double? = null
     private var lastSave: Double? = null
@@ -88,6 +113,9 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         lphMax = clamp(num("lph_max") ?: LPH_MAX_DEFAULT, 0.05, 2.0)
         factor = clamp(num("factor") ?: 1.0, 0.5, 2.0)
         usedSinceRefill = maxOf(0.0, num("used_since_refill") ?: 0.0)
+        val ft = (rec["fuel_type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        fuelType = if (ft != null && ft in FUEL_PROFILES) ft else "diesel"
+        sootPct = clamp(num("soot_pct") ?: 0.0, 0.0, 100.0)
     }
 
     fun save() {
@@ -102,6 +130,8 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
                 "lph_max" to JsonPrimitive(lphMax),
                 "factor" to JsonPrimitive(factor),
                 "used_since_refill" to JsonPrimitive(usedSinceRefill),
+                "fuel_type" to JsonPrimitive(fuelType),
+                "soot_pct" to JsonPrimitive(sootPct),
             ))
             st.write(JsonObject(data))
         } catch (e: IOException) {
@@ -110,10 +140,13 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
     }
 
     // updates -------------------------------------------------------------
-    private fun rateFor(level: Int): Double = (lphMin + (lphMax - lphMin) * (level - 1) / 9) * factor
+    private fun profile(): FuelProfile = FUEL_PROFILES[fuelType] ?: FUEL_PROFILES.getValue("diesel")
+
+    private fun rateFor(level: Int): Double =
+        (lphMin + (lphMax - lphMin) * (level - 1) / 9) * factor * profile().rateFactor
 
     /** [now] is a monotonic or wall clock reading in seconds (only differences matter). */
-    fun update(s: HeaterState, now: Double) {
+    fun update(s: HeaterState, now: Double, burnOffActive: Boolean = false) {
         var dt = lastNow?.let { now - it } ?: 0.0
         if (dt < 0 || dt > MAX_GAP_S) dt = 0.0
         lastNow = now
@@ -136,6 +169,17 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
             val burned = rate * dt / 3600.0
             fuelLeftL = maxOf(0.0, fuelLeftL!! - burned)
             usedSinceRefill += burned
+            if (s.mode != "ventilation") {
+                val deltaSoot = when {
+                    burnOffActive -> -180.0 * dt / 3600.0
+                    level <= 4 -> 4.0 * profile().sootFactor * dt / 3600.0
+                    level <= 7 -> 1.4 * profile().sootFactor * dt / 3600.0
+                    else -> -2.5 * dt / 3600.0
+                }
+                sootPct = clamp(sootPct + deltaSoot, 0.0, 100.0)
+            }
+        } else if (s.phase == "cleaning" && dt > 0) {
+            sootPct = clamp(sootPct - 180.0 * dt / 3600.0, 0.0, 100.0)
         }
 
         if (lastSave == null || now - lastSave!! >= SAVE_EVERY_S) {
@@ -202,11 +246,25 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         save()
     }
 
+    fun setFuelType(type: String) {
+        if (type in FUEL_PROFILES && fuelType != type) {
+            fuelType = type
+            save()
+        }
+    }
+
+    fun resetSoot() {
+        sootPct = 0.0
+        save()
+    }
+
     fun snapshot(): UsageSnapshot {
         val tank = tankL ?: 5.0
         val fuel = fuelLeftL ?: tank
         val pct = if (tank > 0) pyRound(clamp(fuel / tank * 100.0, 0.0, 100.0), 1) else 0.0
         val rate = rateLph
+        val prof = profile()
+        val soot = pyRound(sootPct, 1)
         return UsageSnapshot(
             sessionRunS = sessionRunS,
             totalRunS = totalRunS,
@@ -219,6 +277,11 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
             lphMax = lphMax,
             factor = factor,
             low = pct <= lowPct,
+            fuelType = fuelType,
+            fuelWeightKg = pyRound(fuel * prof.densityKgL, 2),
+            tankWeightKg = pyRound(tank * prof.densityKgL, 2),
+            sootPct = soot,
+            sootDue = soot >= SOOT_DUE_PCT,
         )
     }
 }

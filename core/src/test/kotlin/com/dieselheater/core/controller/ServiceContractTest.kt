@@ -27,7 +27,7 @@ class ServiceContractTest {
 
     /** A turbo whose restore the heater never takes: exit gives up and leaves the failed ending saved. */
     private suspend fun TestScope.failedEndingExit(c: HeaterController, t: FakeTransport) {
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         t.sample = AA55_L10
         delay(2_000)
         assertEquals(ExitOutcome.WAITING_FOR_HEATER, c.exit())

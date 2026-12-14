@@ -20,8 +20,9 @@ private val BOOLS = setOf(
     "notify_alerts", "notify_status", "notify_link", "notify_faults", "notify_fuel", "notify_programme",
 )
 private val LEAVE_MODES = setOf("finish", "disconnect")
+private val FUEL_TYPES = setOf("diesel", "red_diesel", "winter_diesel", "kerosene", "hvo")
 private val INT_RANGES = mapOf(
-    "burn_off_minutes" to (1 to 30), "turbo_minutes" to (0 to 240), "low_fuel_pct" to (5 to 50),
+    "burn_off_minutes" to (1 to 60), "turbo_minutes" to (0 to 240), "low_fuel_pct" to (5 to 50),
 )
 private val TEXT_KEYS = setOf("mac_override", "last_device", "last_device_name", "hints_dismissed")
 
@@ -77,6 +78,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             "burn_off_on_stop" to JsonPrimitive(false),
             "turbo_minutes" to JsonPrimitive(30), // 0 = until changed
             "low_fuel_pct" to JsonPrimitive(15),
+            "fuel_type" to JsonPrimitive("diesel"), // diesel | red_diesel | winter_diesel | kerosene | hvo
             "neon_glow" to JsonPrimitive("#ff2bd6"),
             "neon_accent" to JsonPrimitive("#00f0ff"),
             "calm_visuals" to JsonPrimitive(false),
@@ -103,6 +105,8 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             when {
                 key == "theme" ->
                     return if (p != null && p.isString && p.content in THEMES) value else current
+                key == "fuel_type" ->
+                    return if (p != null && p.isString && p.content in FUEL_TYPES) value else current
                 key == "background_leave_mode" ->
                     return if (p != null && p.isString && p.content in LEAVE_MODES) value else current
                 key == "neon_glow" || key == "neon_accent" ->
@@ -172,6 +176,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     val burnOffOnStop get() = flag("burn_off_on_stop")
     val turboMinutes get() = (effective("turbo_minutes") as JsonPrimitive).int
     val lowFuelPct get() = (effective("low_fuel_pct") as JsonPrimitive).int
+    val fuelType get() = str("fuel_type")
     val neonGlow get() = str("neon_glow")
     val neonAccent get() = str("neon_accent")
     val calmVisuals get() = flag("calm_visuals")

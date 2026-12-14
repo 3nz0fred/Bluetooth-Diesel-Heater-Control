@@ -148,7 +148,7 @@ class ProgramResumeTest {
         val store = MemoryProgramStore()
         val (a, ta) = connectedWithStore(r, store)
         val t0 = testScheduler.currentTime
-        assertTrue(a.turbo(15.0).ok)
+        assertTrue(a.turbo(0.0).ok)
         until(t0, 5 * 60_000L)
         ta.failConnect = outOfRange
         ta.onDisconnect!!()
@@ -254,7 +254,7 @@ class ProgramResumeTest {
         assertTrue(waitFor { store.saved == null })
         assertNull(store.writes.last())
 
-        assertTrue(c.turbo(15.0).ok)
+        assertTrue(c.turbo(0.0).ok)
         assertNotNull(store.saved)
         c.disconnect()                                                      // the user left: nothing to resume
         assertNull(store.saved)
@@ -335,5 +335,33 @@ class ProgramResumeTest {
         // a plain idle controller has no programme to show
         val idle = r.controller({ r.fake() }, cfg)
         assertNull(idle.snap().program)
+    }
+
+    @Test
+    fun `timed_turbo_survives_swipe_and_disconnect_with_wall_clock_delta`() = ctest { r ->
+        val store = MemoryProgramStore()
+        val (a, ta) = connectedWithStore(r, store)
+        val t0 = testScheduler.currentTime
+        assertTrue(a.turbo(15.0).ok)
+        val n = ta.writes.size
+        assertEquals(ExitOutcome.DONE, a.exit())                            // swipe away: does NOT throttle down
+        assertFalse(ta.wrote(build(4, 8), from = n))
+        assertNotNull(store.saved)
+
+        // 11 minutes pass on wall clock while disconnected; reconnect manually -> 4 min left
+        until(t0, 11 * 60_000L)
+        val b = r.fake()
+        val cb = r.controller({ b }, cfg, programStore = store)
+        cb.connect(ADDR)
+        assertTrue(waitFor { cb.snap().fresh })
+        val prog = cb.snap().program!!
+        assertEquals("turbo", prog.program)
+        assertTrue(prog.remainingS!! in 225.0..255.0, "expected ~240s left, got ${prog.remainingS}")
+
+        // Disconnect via disconnect() also preserves timed turbo and computes delta
+        val dn = b.writes.size
+        assertTrue(cb.disconnect().ok)
+        assertFalse(b.wrote(build(4, 8), from = dn))
+        assertNotNull(store.saved)
     }
 }
