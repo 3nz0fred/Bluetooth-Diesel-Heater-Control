@@ -2,6 +2,11 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.6.2] - 2026-12-15
+
+### Changed
+- **Unified Tank Size Setting:** Merged duplicate Heater `Fuel tank volume` and Fuel `Tank size` into one **Tank size** control under **Fuel and run time** with preset chips (`5 L`–`50 L`) plus custom `0.5–200 L` input that automatically syncs `tank_volume` to the heater when supported.
+
 ## [2.6.0] - 2026-12-14
 
 ### Added

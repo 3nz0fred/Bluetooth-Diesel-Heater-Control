@@ -166,10 +166,11 @@ private fun HeaterSettings(vm: HeaterViewModel, snap: Snapshot) {
     val caps = snap.caps
     val state = snap.state
     SettingsPanel("Heater") {
+        val specs = caps?.settings?.filter { it.key != "tank_volume" }.orEmpty()
         when {
             caps == null || state == null || snap.link != "connected" -> Note("Connect to a heater to change its settings.")
-            caps.settings.isEmpty() -> Note("This heater does not expose any settings over Bluetooth.")
-            else -> caps.settings.forEach { spec -> HeaterSettingRow(vm, spec, state.settings[spec.key], snap.live) }
+            specs.isEmpty() -> Note("This heater does not expose any settings over Bluetooth.")
+            else -> specs.forEach { spec -> HeaterSettingRow(vm, spec, state.settings[spec.key], snap.live) }
         }
     }
 }
@@ -618,11 +619,16 @@ private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, J
                     else vm.run("set the fuel left") { it.setFuelLeft(v) }
                 }
             }
-            SettingRow("Tank size", help = "Any custom capacity from 0.5 to 200 litres.", stacked = true) {
-                CommitField(litres(u.tankL), "Tank size (litres)", "tank_field") { s ->
+            SettingRow("Tank size", help = "Choose a preset or enter any custom capacity from 0.5 to 200 L. Syncs with the heater when supported.", stacked = true) {
+                ChoiceChips(
+                    listOf(5.0 to "5 L", 10.0 to "10 L", 15.0 to "15 L", 20.0 to "20 L", 25.0 to "25 L", 30.0 to "30 L", 40.0 to "40 L", 50.0 to "50 L"),
+                    listOf(5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0).firstOrNull { Math.abs(it - u.tankL) < 0.05 },
+                    "tank_preset_",
+                ) { vm.setTank(it) }
+                CommitField(litres(u.tankL), "Custom tank size (0.5–200 L)", "tank_field", Modifier.padding(top = 6.dp)) { s ->
                     val v = parseNumber(s)
-                    if (v == null || v <= 0) vm.message("The tank size must be a number of litres.", error = true)
-                    else vm.run("set the tank size") { it.setTank(v) }
+                    if (v == null || v < 0.5 || v > 200.0) vm.message("Tank size must be between 0.5 and 200 litres.", error = true)
+                    else vm.setTank(v)
                 }
             }
             SettingRow("Fuel type", help = "Adjusts runtime estimate, fuel weight (kg), and soot profile.", stacked = true) {

@@ -618,6 +618,28 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setTank(litres: Double) {
+        if (!litres.isFinite() || litres < 0.5 || litres > 200.0) {
+            message("Tank size must be between 0.5 and 200 litres.", error = true)
+            return
+        }
+        viewModelScope.launch {
+            val r = call { it.setTank(litres) }
+            if (!r.ok) {
+                message("Couldn't set the tank size: ${r.error ?: "no response"}", error = true)
+                return@launch
+            }
+            val snap = snapshot.value
+            val hasHeaterTank = snap.caps?.settings?.any { it.key == "tank_volume" } == true
+            if (snap.controllable && hasHeaterTank && litres in 5.0..50.0 && Math.abs(litres % 5.0) < 1e-6) {
+                val idx = Math.round(litres / 5.0).toInt()
+                if (snap.state?.settings?.get("tank_volume") != idx) {
+                    call { it.setSetting("tank_volume", idx) }
+                }
+            }
+        }
+    }
+
     fun resetSoot() {
         viewModelScope.launch {
             run("reset the soot estimate") { it.resetSoot() }
