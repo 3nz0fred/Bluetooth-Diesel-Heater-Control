@@ -15,8 +15,8 @@ android {
         applicationId = "com.dieselheater.app"
         minSdk = 31
         targetSdk = 37
-        versionCode = 14
-        versionName = "2.6.2"
+        versionCode = 15
+        versionName = "2.6.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

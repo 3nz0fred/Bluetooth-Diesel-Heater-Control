@@ -77,6 +77,13 @@ class HeatGenieProtocol(
 ) : Protocol() {
     override val serviceUuid: String = uuid16(0x181A)
 
+    var pumpActive: Boolean = false
+        private set
+    var fanActive: Boolean = false
+        private set
+    var glowPlugActive: Boolean = false
+        private set
+
     init {
         family = "HEATGENIE"
         writeUuid = ""
@@ -91,7 +98,7 @@ class HeatGenieProtocol(
 
     override fun frameLength(head: ByteArray): Int? {
         if (head.size < 8 || head.u(0) != FRAME_PREFIX) return null
-        if (head.u(1) == 0 && (head.u(2) == 0x41 || head.u(2) == 0x46) && heatGenieCrc16(head, 8) == 0) return 8
+        if (head.u(1) == 0 && head.u(2) in setOf(0x41, 0x42, 0x46) && heatGenieCrc16(head, 8) == 0) return 8
         if (head.u(1) != 9 || head.u(7) != STATUS_TYPE) return null
         if (head.size >= 50 && heatGenieCrc16(head, 50) == 0) return 50
         return 52
@@ -140,16 +147,22 @@ class HeatGenieProtocol(
         }
     }
 
+    fun cmdPrimeSetup(): ByteArray =
+        buildHeatGenie(CMD_MANUAL_PUMP, PRIMING_SECONDS, nextNonce().mod(255), 0)
+
+    fun cmdPrimeStart(): ByteArray =
+        buildHeatGenie(CMD_BUTTON, BTN_PUMP_ON, nextNonce().mod(255), 0)
+
+    fun cmdPrimeStop(): ByteArray =
+        buildHeatGenie(CMD_BUTTON, BTN_PUMP_OFF, nextNonce().mod(255), 0)
+
+    fun cmdPrimeExit(): ByteArray =
+        buildHeatGenie(CMD_BUTTON, BTN_OFF, nextNonce().mod(255), 0)
+
     override fun cmdPrime(start: Boolean): List<ByteArray> = if (start) {
-        listOf(
-            buildHeatGenie(CMD_MANUAL_PUMP, PRIMING_SECONDS, nextNonce().mod(255), 0),
-            buildHeatGenie(CMD_BUTTON, BTN_PUMP_ON, nextNonce().mod(255), 0),
-        )
+        listOf(cmdPrimeSetup(), cmdPrimeStart())
     } else {
-        listOf(
-            buildHeatGenie(CMD_BUTTON, BTN_PUMP_OFF, nextNonce().mod(255), 0),
-            buildHeatGenie(CMD_BUTTON, BTN_OFF, nextNonce().mod(255), 0),
-        )
+        listOf(cmdPrimeStop(), cmdPrimeExit())
     }
 
     override fun capabilities(): Capabilities = Capabilities(
@@ -190,6 +203,9 @@ class HeatGenieProtocol(
         s.primingRemainingS = if (rawState == 7) f.u16le(regOff + 12) else null
 
         val flags = f.u(regOff + 1)
+        pumpActive = (flags and 0x03) != 0
+        fanActive = (flags and 0x04) != 0
+        glowPlugActive = (flags and 0x08) != 0
         val unitF = (flags and 0x10) != 0
         s.tempUnit = if (unitF) "F" else "C"
         s.mode = when ((flags shr 5) and 0x03) {

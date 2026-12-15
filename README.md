@@ -16,7 +16,7 @@ An open-source **Android Bluetooth Low Energy (BLE) controller** for **2 kW, 5 k
 - **Looking for Windows?** See the companion [Bluetooth Diesel Heater Control for Windows](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows).
 
 <p align="center">
-<img src="docs/screenshots/v25-glass.png" alt="Bluetooth Diesel Heater Control for Android v2.6.2 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and emergency stop" width="280">
+<img src="docs/screenshots/v25-glass.png" alt="Bluetooth Diesel Heater Control for Android v2.6.3 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and emergency stop" width="280">
 </p>
 
 <p align="center">
@@ -88,8 +88,8 @@ Pick from **9 themes** in Settings: **System** (follows your phone's light or da
 | **Turbo** | Full power (level 10) for 15, 30, 60 min, a custom duration (1–240 min), or until you change the setting, then back to your previous setting. Hold to start if the heater is off. |
 | **Burn off soot** | Full power for 1 to 60 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). Hold to start if the heater is off. |
 | **Stop / shutdown sequence** | Burn-off (if enabled), fuel off, fan cool-down with approximate progress, then standby. Your previous level or target is put back so the next start isn't at full power. |
-| **Fan only** | Supported on `ABBA`; experimental opt-in in Settings ("Try fan-only on this heater") for `AA` and `CBFF` boards. |
-| **Fuel pump priming** | Supported on HeatGenie / Boygu (standby-only, fault-free safety gate with live countdown and Stop priming). |
+| **Fan only** | Supported on `ABBA`; experimental opt-in in Settings ("Try fan-only on this heater") for `AA` and `CBFF` boards. Not exposed over Bluetooth on HeatGenie / Boygu, Sunster Neo, or Hcalory. |
+| **Fuel pump priming** | Supported on HeatGenie / Boygu via a confirmed two-stage handshake (standby-only, fault-free safety gate with live countdown and Stop priming). |
 | **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). Tap **Refilled** (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
 
 On heaters without a Bluetooth priming command, use the heater's own panel.

@@ -327,9 +327,10 @@ private fun ModeSection(vm: HeaterViewModel, snap: Snapshot) {
                 }
             }
             if (pendingMode != null) Hint("Sending")
-            when (mode) {
-                "temperature" -> TargetStepper(vm, snap, unit, live)
-                "level" -> LevelPicker(vm, snap, live)
+            when {
+                mode == "temperature" -> TargetStepper(vm, snap, unit, live)
+                mode == "level" || (mode == "ventilation" && snap.family in setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF")) ->
+                    LevelPicker(vm, snap, live)
                 else -> {}
             }
             modeHelp(mode)?.let { Hint(it) }

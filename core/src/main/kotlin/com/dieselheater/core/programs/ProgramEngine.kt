@@ -144,7 +144,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
                       then0: String, reason: String, restore0: Action? = null): List<Action> {
         if (s.phase == "priming") throw IllegalArgumentException("Stop priming the fuel pump first.")
         if (s.phase == "ventilation") throw IllegalArgumentException("Switch fan-only off first.")
-        if (s.phase == "cooldown") throw IllegalArgumentException("The heater is cooling down. Start it again once it has finished.")
+        if (s.phase == "cooldown" || s.phase == "shutting_down") throw IllegalArgumentException("The heater is cooling down. Start it again once it has finished.")
         val current = active
         if (current != null && current.kind == "shutdown") {
             throw IllegalArgumentException("The heater is shutting down. Press Stop now, or wait for it to finish.")

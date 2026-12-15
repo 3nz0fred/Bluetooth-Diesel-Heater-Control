@@ -16,7 +16,7 @@ class DetectVectorTest {
         DynamicTest.dynamicTest("gatt#$i") {
             val o = e.jsonObject
             val chars = o.getValue("chars").jsonObject.mapValues { (_, a) -> a.jsonArray.map { it.jsonPrimitive.content }.toSet() }
-            val out = Detect.familiesForGatt(chars).map {
+            val out = Detect.candidates(chars).map {
                 JsonArray(listOf(JsonPrimitive(it.family), JsonPrimitive(it.writeUuid), JsonPrimitive(it.notifyUuid)))
             }
             assertJsonEquals(o.getValue("out"), JsonArray(out), "gatt#$i")

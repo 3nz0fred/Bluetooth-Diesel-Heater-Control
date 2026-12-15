@@ -25,8 +25,6 @@ class HeaterState(
     @SerialName("error_text") var errorText: String? = null,
     @SerialName("co_ppm") var coPpm: Double? = null,
     @SerialName("remaining_min") var remainingMin: Int? = null,
-    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     @SerialName("priming_remaining_s") var primingRemainingS: Int? = null,
     var settings: MutableMap<String, Int> = mutableMapOf(),
     var info: MutableMap<String, String> = mutableMapOf(),

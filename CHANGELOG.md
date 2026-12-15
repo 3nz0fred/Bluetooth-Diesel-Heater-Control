@@ -2,6 +2,13 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.6.3] - 2026-12-15
+
+### Fixed
+- **HeatGenie / Boygu Fuel Pump Priming:** Confirmed two-stage priming handshake (`0x62` setup → wait for `0x57` manual pump state + countdown → `0x61 0x0B` start + confirm `pumpActive`, clean `0x61 0x0C` → `0x61 0x02` stop/exit), `0x42` 8-byte ACK framing, and component flag decoding (`pumpActive`, `fanActive`, `glowPlugActive`).
+- **Fan-Only Mode Handling & Settings Availability:** Preserved `"ventilation"` mode in `AaProtocol` and `CbffProtocol` `cmdLevel()`, exposed `LevelPicker` during `"ventilation"` on `AA*`/`CBFF`, and disabled **Try fan-only on this heater** in Settings with clear help text on protocols without a Bluetooth fan-only command (`HEATGENIE`, `NEO`, `HCALORY`, `ABBA`).
+- **Shutdown Safety Parity:** Added `shutting_down` phase guard alongside `cooldown` in `ProgramEngine` and refreshed cross-platform golden test vectors.
+
 ## [2.6.2] - 2026-12-15
 
 ### Changed

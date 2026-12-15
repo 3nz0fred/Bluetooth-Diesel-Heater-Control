@@ -16,6 +16,7 @@ import com.dieselheater.core.programs.ProgramEngine
 import com.dieselheater.core.protocols.AaProtocol
 import com.dieselheater.core.protocols.CbffProtocol
 import com.dieselheater.core.protocols.Detect
+import com.dieselheater.core.protocols.HeatGenieProtocol
 import com.dieselheater.core.protocols.Reassembler
 import com.dieselheater.core.usage.UsageStore
 import com.dieselheater.core.usage.UsageTracker
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -272,6 +274,7 @@ class HeaterController(
     val history: StateFlow<List<HistoryPoint>> = _history.asStateFlow()
     private val _log = MutableStateFlow<List<LogEntry>>(emptyList())
     val log: StateFlow<List<LogEntry>> = _log.asStateFlow()
+    private val statusSeqFlow = MutableStateFlow(0L)
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, e ->
         addLog("error", note = "Internal error: ${desc(e)}")
@@ -387,6 +390,12 @@ class HeaterController(
             if (p.state.powerOn == true || p.state.phase !in setOf("off", "standby")) {
                 return@onLoop CmdResult(false, "Fuel pump priming is only allowed when the heater is in standby.")
             }
+            if (p is HeatGenieProtocol && (p.pumpActive || p.fanActive || p.glowPlugActive)) {
+                return@onLoop CmdResult(false, "Wait until the heater fan, glow plug, and pump are off before priming.")
+            }
+        }
+        if (p is HeatGenieProtocol) {
+            return@onLoop runHeatGeniePrime(p, start)
         }
         command({ it.cmdPrime(start) }, if (start) "prime pump" else "stop priming", detached = !start)
     }
@@ -1313,6 +1322,7 @@ class HeaterController(
                 val now = wall()
                 statusAt = now
                 fresh = true
+                statusSeqFlow.value = statusSeqFlow.value + 1L
                 val m = mono.now()
                 lastProgress = m
                 usage?.let { u ->
@@ -1650,6 +1660,81 @@ class HeaterController(
             }
         } finally {
             cmdJobs -= job
+        }
+    }
+
+    private suspend fun waitHeatGenieStatus(p: HeatGenieProtocol, startSeq: Long, predicate: (HeatGenieProtocol) -> Boolean): Boolean {
+        return withTimeoutOrNull(5_000L) {
+            statusSeqFlow.first { seq ->
+                seq > startSeq && proto === p && link == "connected" && predicate(p)
+            }
+            true
+        } ?: false
+    }
+
+    private suspend fun runHeatGeniePrime(p: HeatGenieProtocol, start: Boolean): CmdResult {
+        val epoch = emergencyEpoch
+        val timeoutS = config.double("command_timeout_s") ?: COMMAND_TIMEOUT_S
+        val label = if (start) "prime pump" else "stop priming"
+        val job = scope.async {
+            val innerJob = currentCoroutineContext()[Job]!!
+            cmdJobs += innerJob
+            try {
+                cmdLock.withLock {
+                    if (epoch != emergencyEpoch) throw IllegalStateException(CANCELLED_BY_EMERGENCY)
+                    if (start) {
+                        val seq1 = statusSeqFlow.value
+                        write(p.writeUuid, p.cmdPrimeSetup(), "prime pump setup")
+                        val ready = waitHeatGenieStatus(p, seq1) { pr ->
+                            pr.state.phaseRaw == 7 &&
+                                (pr.state.errorCode ?: 0) == 0 &&
+                                !pr.fanActive && !pr.glowPlugActive && !pr.pumpActive &&
+                                (pr.state.primingRemainingS ?: 0) in 1..20
+                        }
+                        if (!ready) throw IllegalStateException("The heater didn't enter fuel priming mode.")
+                        val seq2 = statusSeqFlow.value
+                        write(p.writeUuid, p.cmdPrimeStart(), "prime pump start")
+                        val started = waitHeatGenieStatus(p, seq2) { pr ->
+                            pr.state.phaseRaw == 7 && pr.pumpActive
+                        }
+                        if (!started) {
+                            if (p.state.phaseRaw == 7) {
+                                try { write(p.writeUuid, p.cmdPrimeExit(), "prime pump exit") } catch (_: Exception) {}
+                            }
+                            throw IllegalStateException("The heater entered priming mode but didn't start the fuel pump.")
+                        }
+                    } else {
+                        if (p.state.phaseRaw == 7 && p.pumpActive) {
+                            val seq1 = statusSeqFlow.value
+                            write(p.writeUuid, p.cmdPrimeStop(), "stop priming")
+                            waitHeatGenieStatus(p, seq1) { pr -> pr.state.phaseRaw != 7 || !pr.pumpActive }
+                        }
+                        if (p.state.phaseRaw == 7) {
+                            val seq2 = statusSeqFlow.value
+                            write(p.writeUuid, p.cmdPrimeExit(), "exit priming")
+                            waitHeatGenieStatus(p, seq2) { pr -> pr.state.phaseRaw != 7 }
+                        }
+                    }
+                }
+            } finally {
+                cmdJobs -= innerJob
+            }
+        }
+        return try {
+            if (withTimeoutOrNull(ms(timeoutS)) { job.await(); true } == null) {
+                job.cancel()
+                addLog("error", note = "$label: $COMMAND_TIMED_OUT")
+                CmdResult(false, COMMAND_TIMED_OUT)
+            } else {
+                CmdResult(true)
+            }
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            CmdResult(false, CANCELLED_BY_EMERGENCY)
+        } catch (e: Exception) {
+            val msg = desc(e)
+            addLog("error", note = "$label failed: $msg")
+            CmdResult(false, msg)
         }
     }
 

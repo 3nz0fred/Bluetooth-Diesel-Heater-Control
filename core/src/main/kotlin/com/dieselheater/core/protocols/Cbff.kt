@@ -175,7 +175,8 @@ class CbffProtocol(
 
     override fun cmdLevel(n: Int): List<ByteArray> {
         val (lo, hi) = levelRange()
-        return run(on(), "level", clamp(n, lo, hi))
+        val mode = if (state.mode == "ventilation") "ventilation" else "level"
+        return run(on(), mode, clamp(n, lo, hi))
     }
 
     override fun cmdTemp(c: Double): List<ByteArray> {

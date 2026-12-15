@@ -132,7 +132,7 @@ fun SettingsScreen(vm: HeaterViewModel, wide: Boolean) {
                     ProgrammeSettings(vm, cfg)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ConnectionSettings(vm, cfg)
+                    ConnectionSettings(vm, cfg, snap)
                     NotificationSettings(vm, cfg)
                     FuelSettings(vm, snap, cfg)
                     BatterySettings()
@@ -144,7 +144,7 @@ fun SettingsScreen(vm: HeaterViewModel, wide: Boolean) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeaterSettings(vm, snap)
                 AppearanceSettings(vm, cfg)
-                ConnectionSettings(vm, cfg)
+                ConnectionSettings(vm, cfg, snap)
                 NotificationSettings(vm, cfg)
                 ProgrammeSettings(vm, cfg)
                 FuelSettings(vm, snap, cfg)
@@ -427,8 +427,15 @@ private fun ColourSwatch(name: String, colour: Color, on: Boolean, tag: String, 
 const val LEAVE_DISCONNECT_WARNING = "The heater keeps running at its current level — for example full power during turbo — until you open the app again; then the app finishes the programme."
 
 @Composable
-private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>) {
+private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>, snap: Snapshot) {
     val poll = cfg.double("poll_interval_s", 1.0)
+    val fam = if (snap.link == "connected") snap.family else null
+    val fanEnabled = fam == null || fam in setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF")
+    val fanHelp = when {
+        fam == "ABBA" -> "This heater already supports Fan only natively."
+        fam != null && !fanEnabled -> "Not available over Bluetooth on this heater protocol (AirHeaterBLE / Sunster V2.1 boards only)."
+        else -> "Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch."
+    }
     SettingsPanel("This app") {
         SettingRow("Reconnect on launch", help = "Connects to the last heater when the app opens.") {
             SettingSwitch(cfg.bool("auto_connect"), { vm.saveConfig(mapOf("auto_connect" to JsonPrimitive(it))) }, "app_auto_connect", "Reconnect on launch")
@@ -480,9 +487,9 @@ private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement
         }
         SettingRow(
             "Try fan-only on this heater", experimental = true,
-            help = "Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch.",
+            help = fanHelp,
         ) {
-            SettingSwitch(cfg.bool("fan_only_opt_in"), { vm.saveConfig(mapOf("fan_only_opt_in" to JsonPrimitive(it))) }, "app_fan_only", "Try fan-only")
+            SettingSwitch(cfg.bool("fan_only_opt_in"), { vm.saveConfig(mapOf("fan_only_opt_in" to JsonPrimitive(it))) }, "app_fan_only", "Try fan-only", enabled = fanEnabled)
         }
         SettingRow(
             "Reset hints", stacked = true,

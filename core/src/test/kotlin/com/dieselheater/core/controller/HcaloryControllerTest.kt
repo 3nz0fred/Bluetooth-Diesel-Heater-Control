@@ -32,7 +32,9 @@ private class Bd39Transport(scope: CoroutineScope) : FakeTransport(scope) {
 }
 
 private class HeatGenieLiveTransport(scope: CoroutineScope) : FakeTransport(scope) {
-    var rawState: Int = 0
+    var rawState: Int = 5
+    var flags: Int = 0x20
+    var remS: Int = 0
     override fun chars(): Map<String, Set<String>> = mapOf(
         "aaaa" to setOf("write"),
         "bbbb" to setOf("notify"),
@@ -44,7 +46,9 @@ private class HeatGenieLiveTransport(scope: CoroutineScope) : FakeTransport(scop
         val f = ByteArray(50)
         f[0] = 0xAA.toByte(); f[1] = 0x09; f[7] = 0xF2.toByte()
         f[8] = rawState.toByte()
+        f[9] = flags.toByte()
         f[8 + 2] = 126; f[8 + 3] = 0
+        f[8 + 12] = (remS and 0xFF).toByte(); f[8 + 13] = ((remS ushr 8) and 0xFF).toByte()
         f[8 + 16] = 0xF8.toByte(); f[8 + 17] = 0x7F.toByte()
         f[8 + 18] = 0xF8.toByte(); f[8 + 19] = 0x7F.toByte()
         f[8 + 32] = 4; f[8 + 33] = 20
@@ -57,8 +61,19 @@ private class HeatGenieLiveTransport(scope: CoroutineScope) : FakeTransport(scop
     override suspend fun write(uuid: String, data: ByteArray) {
         writes += data.copyOf()
         if (data.contentEquals(buildHeatGenie(0x65, 2, 20, 30))) reply(status())
-        else if (data.size == 8 && (data[2].toInt() and 0xFF) == 0x62) rawState = 7
-        else if (data.size == 8 && (data[2].toInt() and 0xFF) == 0x61 && (data[3].toInt() and 0xFF) == 2) rawState = 0
+        else if (data.size == 8 && (data[2].toInt() and 0xFF) == 0x62) {
+            rawState = 7; remS = 20
+            reply(status())
+        } else if (data.size == 8 && (data[2].toInt() and 0xFF) == 0x61 && (data[3].toInt() and 0xFF) == 11) {
+            flags = 0x21
+            reply(status())
+        } else if (data.size == 8 && (data[2].toInt() and 0xFF) == 0x61 && (data[3].toInt() and 0xFF) == 12) {
+            flags = 0x20
+            reply(status())
+        } else if (data.size == 8 && (data[2].toInt() and 0xFF) == 0x61 && (data[3].toInt() and 0xFF) == 2) {
+            rawState = 5; remS = 0; flags = 0x20
+            reply(status())
+        }
     }
 }
 

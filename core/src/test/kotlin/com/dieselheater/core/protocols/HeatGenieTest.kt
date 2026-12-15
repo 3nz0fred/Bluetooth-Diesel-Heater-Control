@@ -203,4 +203,45 @@ class HeatGenieTest {
         assertTrue(p.parse(statusFrame(rawState = 0)))
         assertNull(p.state.primingRemainingS)
     }
+
+    @Test
+    fun `accepts 0x42 manual pump ack and decodes component flags`() {
+        val p = HeatGenieProtocol(nextNonce = { 3 })
+        val ack42 = byteArrayOf(0xAA.toByte(), 0x00, 0x42, 0x14, 0x03, 0x00, 0x2E, 0x2E)
+        assertEquals(8, p.frameLength(ack42))
+
+        val f = statusFrame(size = 52, rawState = 7)
+        f[9] = 0x21.toByte()
+        val crc = heatGenieCrc16(f, 50)
+        f[50] = ((crc ushr 8) and 0xFF).toByte()
+        f[51] = (crc and 0xFF).toByte()
+        assertTrue(p.parse(f))
+        assertTrue(p.pumpActive)
+        assertFalse(p.fanActive)
+        assertFalse(p.glowPlugActive)
+    }
+
+    @Test
+    fun `aa and cbff cmdLevel preserve ventilation mode`() {
+        val aa = AaProtocol(allowVentilation = true)
+        val aaFrame = ByteArray(48)
+        aaFrame[0] = 0xAA.toByte(); aaFrame[1] = 0x66; aaFrame[3] = 1; aaFrame[5] = 6; aaFrame[8] = 3; aaFrame[9] = 5
+        assertTrue(aa.parse(xorPassword(aaFrame)))
+        val aaCmds = aa.cmdLevel(7)
+        assertEquals(2, aaCmds.size)
+        assertEquals(aa.cmdMode("ventilation").single().hex(), aaCmds[0].hex())
+        assertEquals(CMD_VALUE, aaCmds[1][4].toInt() and 0xFF)
+        assertEquals(7, aaCmds[1][5].toInt() and 0xFF)
+
+        val cbff = CbffProtocol(allowVentilation = true)
+        val cbffFrame = ByteArray(47)
+        cbffFrame[0] = 0xCB.toByte(); cbffFrame[1] = 0xFF.toByte()
+        cbffFrame[10] = 2; cbffFrame[11] = 3; cbffFrame[12] = 5
+        val sum = cbffFrame.take(46).sumOf { it.toInt() and 0xFF } and 0xFF
+        cbffFrame[46] = sum.toByte()
+        assertTrue(cbff.parse(cbffFrame))
+        val cbffCmd = cbff.cmdLevel(8).single()
+        assertEquals(3, cbffCmd[8].toInt() and 0xFF)
+        assertEquals(8, cbffCmd[9].toInt() and 0xFF)
+    }
 }
