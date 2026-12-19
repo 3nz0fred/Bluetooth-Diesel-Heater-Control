@@ -98,7 +98,7 @@ class HeatGenieProtocol(
 
     override fun frameLength(head: ByteArray): Int? {
         if (head.size < 8 || head.u(0) != FRAME_PREFIX) return null
-        if (head.u(1) == 0 && head.u(2) in setOf(0x41, 0x42, 0x46) && heatGenieCrc16(head, 8) == 0) return 8
+        if (head.u(1) == 0 && head.u(2) in 0x40..0x4F && heatGenieCrc16(head, 8) == 0) return 8
         if (head.u(1) != 9 || head.u(7) != STATUS_TYPE) return null
         if (head.size >= 50 && heatGenieCrc16(head, 50) == 0) return 50
         return 52

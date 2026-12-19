@@ -92,10 +92,13 @@ object Detect {
             val lower = chars.entries.associate { (k, v) -> k.lowercase() to v }
             val scopedKeys = serviceChars[ENV_SENSING]?.map { it.lowercase() }?.toSet().orEmpty()
             val pool = if (scopedKeys.isNotEmpty()) lower.filterKeys { it in scopedKeys } else lower
-            val writeChar = pool.entries.firstOrNull { (_, props) -> props.any { it in WRITES } }?.key
-            val notifyChar = pool.entries.firstOrNull { (_, props) -> "notify" in props || "indicate" in props }?.key
-            if (writeChar != null && notifyChar != null) {
-                base += Candidate("HEATGENIE", writeChar, notifyChar)
+            val writes = pool.entries.filter { (_, props) -> props.any { it in WRITES } }.map { it.key }
+            val notifies = pool.entries.filter { (_, props) -> "notify" in props }.map { it.key } +
+                pool.entries.filter { (_, props) -> "notify" !in props && "indicate" in props }.map { it.key }
+            for (w in writes) {
+                for (n in notifies) {
+                    base += Candidate("HEATGENIE", w, n)
+                }
             }
         }
         return base

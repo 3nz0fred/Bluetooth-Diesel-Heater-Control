@@ -2,6 +2,15 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.6.4] - 2026-12-19
+
+### Changed
+- **New App & Adaptive Launcher Icon:** Replaced the icon with a detailed layered neon-ribbon flame flanked by dual cyan Bluetooth signal arcs (`branding/icon-512.png`, `branding/icon.ico`, full-bleed `drawable-nodpi/ic_launcher_foreground.png`, matching `#070C20` → `#16122B` → `#260F39` gradient background, and updated Android 13+ monochrome themed icon).
+
+### Fixed
+- **HeatGenie / Boygu Connection & Priming Reliability:** Widened 8-byte ACK framing to `0x40..0x4F`, enumerated all `(write, notify/indicate)` pairs in `0x181A` (preferring `notify` over `indicate`), added 2-attempt probe retry, raised `Reassembler` `staleAfterS` to `0.8 s`, and added active `0.5 s` status polling + Stage 1 exit cleanup during priming.
+- **CBFF Standby Ventilation:** `cmdMode("ventilation")` from standby now sends power-on (`true`) instead of power-off. Refreshed cross-platform golden test vectors.
+
 ## [2.6.3] - 2026-12-15
 
 ### Fixed

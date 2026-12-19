@@ -243,5 +243,32 @@ class HeatGenieTest {
         val cbffCmd = cbff.cmdLevel(8).single()
         assertEquals(3, cbffCmd[8].toInt() and 0xFF)
         assertEquals(8, cbffCmd[9].toInt() and 0xFF)
+
+        // Switching to ventilation from standby must send power-on (CMD2 = 1)
+        val cbffStandby = cbffFrame.copyOf()
+        cbffStandby[10] = 0
+        cbffStandby[46] = (cbffStandby.take(46).sumOf { it.toInt() and 0xFF } and 0xFF).toByte()
+        assertTrue(cbff.parse(cbffStandby))
+        val ventFromStandby = cbff.cmdMode("ventilation").single()
+        assertEquals(1, ventFromStandby[7].toInt() and 0xFF)
+        assertEquals(3, ventFromStandby[8].toInt() and 0xFF)
+    }
+
+    @Test
+    fun `accepts 0x45 ack and prefers notify over indicate in 181a`() {
+        val p = HeatGenieProtocol()
+        val ack45 = buildHeatGenie(0x45, 2, 20, 30)
+        assertEquals(8, p.frameLength(ack45))
+
+        val env = uuid16(0x181A)
+        val chars = mapOf(
+            "00002a6e-0000-1000-8000-00805f9b34fb" to setOf("indicate"),
+            "0000fff2-0000-1000-8000-00805f9b34fb" to setOf("write-without-response"),
+            "0000fff1-0000-1000-8000-00805f9b34fb" to setOf("notify"),
+        )
+        val svcChars = mapOf(env to chars.keys)
+        val hg = Detect.candidates(chars, services = setOf(env), serviceChars = svcChars).filter { it.family == "HEATGENIE" }
+        assertEquals(2, hg.size)
+        assertEquals("0000fff1-0000-1000-8000-00805f9b34fb", hg[0].notifyUuid)
     }
 }

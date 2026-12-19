@@ -11,6 +11,7 @@ class CbffVectorTest {
         CbffProtocol(
             pin = ctor.getValue("pin").jsonPrimitive.int,
             mac = ctor["mac"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content,
+            allowVentilation = ctor["allow_ventilation"]?.jsonPrimitive?.boolean ?: false,
             clock = clocks.wall,
             mono = clocks.mono,
         )

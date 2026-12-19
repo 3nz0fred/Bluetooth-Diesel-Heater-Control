@@ -1037,6 +1037,7 @@ class HeaterController(
         isCompleteOnStale = { buf ->
             buf.size == 46 && (buf[0].toInt() and 0xFF) == 0xCB && (buf[1].toInt() and 0xFF) == 0xFF
         },
+        staleAfterS = if (proto?.family == "HEATGENIE") 0.8 else 0.3,
     )
 
     /**
@@ -1253,25 +1254,38 @@ class HeaterController(
                         guarded(WRITE_TIMEOUT_S, "Start notify") { t.startNotify(c.notifyUuid) }
                         notifying += c.notifyUuid
                     }
-                    for (frame in Detect.probeFrames(c.family, config, mac)) {
-                        write(c.writeUuid, frame, "probe ${c.family}")
-                        delay(ms(FRAME_GAP_S))
-                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {                // this layout didn't work: try the next family
                     addLog("error", note = "Probe for ${c.family} failed: ${desc(e)}")
                     continue
                 }
-                val match = withTimeoutOrNull(ms(DETECT_WAIT_S)) {
-                    var hit: ByteArray? = null
-                    while (hit == null) {
-                        val frame = q.receive()
-                        val kind = Detect.classify(frame, mac)
-                        if (kind == c.family || (c.family == "CBFF" && kind == "CBFF-locked")) hit = frame
+                val attempts = if (c.family == "HEATGENIE") 2 else 1
+                var match: ByteArray? = null
+                for (attempt in 0 until attempts) {
+                    try {
+                        for (frame in Detect.probeFrames(c.family, config, mac)) {
+                            write(c.writeUuid, frame, "probe ${c.family}")
+                            delay(ms(FRAME_GAP_S))
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        addLog("error", note = "Probe for ${c.family} failed: ${desc(e)}")
+                        break
                     }
-                    hit
-                } ?: continue
+                    match = withTimeoutOrNull(ms(DETECT_WAIT_S)) {
+                        var hit: ByteArray? = null
+                        while (hit == null) {
+                            val frame = q.receive()
+                            val kind = Detect.classify(frame, mac)
+                            if (kind == c.family || (c.family == "CBFF" && kind == "CBFF-locked")) hit = frame
+                        }
+                        hit
+                    }
+                    if (match != null) break
+                }
+                if (match == null) continue
                 val p = Detect.make(c.family, config, mac, c.writeUuid to c.notifyUuid)
                 // Hand the match and everything queued behind it to the codec (e.g. Neo's settings
                 // reply carries the altitude), then route later frames straight to it via onFrame.
@@ -1663,13 +1677,31 @@ class HeaterController(
         }
     }
 
-    private suspend fun waitHeatGenieStatus(p: HeatGenieProtocol, startSeq: Long, predicate: (HeatGenieProtocol) -> Boolean): Boolean {
-        return withTimeoutOrNull(5_000L) {
-            statusSeqFlow.first { seq ->
-                seq > startSeq && proto === p && link == "connected" && predicate(p)
+    private suspend fun waitHeatGenieStatus(
+        p: HeatGenieProtocol,
+        startSeq: Long,
+        pollActive: Boolean = false,
+        predicate: (HeatGenieProtocol) -> Boolean,
+    ): Boolean {
+        val poller = if (pollActive) {
+            scope.launch {
+                while (true) {
+                    delay(500L)
+                    if (proto !== p || link != "connected") break
+                    try { write(p.writeUuid, p.statusRequest(), "prime status poll") } catch (_: Exception) {}
+                }
             }
-            true
-        } ?: false
+        } else null
+        return try {
+            withTimeoutOrNull(5_000L) {
+                statusSeqFlow.first { seq ->
+                    seq > startSeq && proto === p && link == "connected" && predicate(p)
+                }
+                true
+            } ?: false
+        } finally {
+            poller?.cancel()
+        }
     }
 
     private suspend fun runHeatGeniePrime(p: HeatGenieProtocol, start: Boolean): CmdResult {
@@ -1685,16 +1717,21 @@ class HeaterController(
                     if (start) {
                         val seq1 = statusSeqFlow.value
                         write(p.writeUuid, p.cmdPrimeSetup(), "prime pump setup")
-                        val ready = waitHeatGenieStatus(p, seq1) { pr ->
+                        val ready = waitHeatGenieStatus(p, seq1, pollActive = true) { pr ->
                             pr.state.phaseRaw == 7 &&
                                 (pr.state.errorCode ?: 0) == 0 &&
                                 !pr.fanActive && !pr.glowPlugActive && !pr.pumpActive &&
-                                (pr.state.primingRemainingS ?: 0) in 1..20
+                                (pr.state.primingRemainingS ?: 0) > 0
                         }
-                        if (!ready) throw IllegalStateException("The heater didn't enter fuel priming mode.")
+                        if (!ready) {
+                            if (p.state.phaseRaw == 7) {
+                                try { write(p.writeUuid, p.cmdPrimeExit(), "prime pump exit") } catch (_: Exception) {}
+                            }
+                            throw IllegalStateException("The heater didn't enter fuel priming mode.")
+                        }
                         val seq2 = statusSeqFlow.value
                         write(p.writeUuid, p.cmdPrimeStart(), "prime pump start")
-                        val started = waitHeatGenieStatus(p, seq2) { pr ->
+                        val started = waitHeatGenieStatus(p, seq2, pollActive = true) { pr ->
                             pr.state.phaseRaw == 7 && pr.pumpActive
                         }
                         if (!started) {

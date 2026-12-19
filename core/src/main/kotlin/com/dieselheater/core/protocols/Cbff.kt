@@ -170,7 +170,8 @@ class CbffProtocol(
 
     override fun cmdMode(mode: String): List<ByteArray> {
         if (mode !in CBFF_MODE_CODES) throw IllegalArgumentException("Unsupported mode $mode")
-        return run(on(), mode, paramFor(mode))
+        val power = if (mode == "ventilation") true else on()
+        return run(power, mode, paramFor(mode))
     }
 
     override fun cmdLevel(n: Int): List<ByteArray> {
