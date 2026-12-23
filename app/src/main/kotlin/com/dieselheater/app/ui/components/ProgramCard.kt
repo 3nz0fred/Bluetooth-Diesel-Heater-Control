@@ -96,22 +96,19 @@ fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, cooling: B
                     val s = Size(size.width - sw, size.height - sw)
                     drawArc(t.line, 0f, 360f, false, Offset(inset, inset), s, style = trackStroke)
                     if (frac != null) {
-                        if (t.isNeon) {
-                            drawArc(t.accent.copy(alpha = 0.18f), -90f, 360f * frac, false, Offset(inset, inset), s, style = glowStroke)
-                        }
                         drawArc(t.accent, -90f, 360f * frac, false, Offset(inset, inset), s, style = capStroke)
                     }
                 }
                 Text(
                     if (cooling) status.cooldown?.let { "${(it * 100).toInt()}%" } ?: "…" else left?.let { clock(it) } ?: "--:--",
-                    style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = if (t.isNeon) 11.sp else 13.sp),
+                    style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 13.sp),
                     textAlign = TextAlign.Center,
                 )
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (t.isNeon) title.uppercase() else title,
-                    style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = if (t.isNeon) 13.sp else 15.sp, letterSpacing = if (t.isNeon) 1.sp else 0.sp),
+                    title,
+                    style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 0.sp),
                 )
                 if (cooling && status.program == null) Text("Fuel is off. The fan runs until the heat exchanger is cool.", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
                 if (sub.isNotEmpty()) Text(sub, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))

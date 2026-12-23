@@ -101,6 +101,9 @@ scheduled; pick the ones that are worth it.
 - **Accessibility pass:** TalkBack labels for every control, large-text layouts.
 - **Desktop parity:** *(Shipped in v2.5.0)* The Windows app now matches Android's 9 themes (including Glass Dark/Light), animations, programmes, diagnostics facts, and integrated GitHub Releases updater. Moving both apps to a shared Kotlin core (Compose for Desktop) remains an optional long-term idea.
 
+## Done in 3.0.1
+- Live glass heater, theme engine (four modes, ten colours, glass or flat), Calm mode with a still drawing, and a switch for fuel and soot tracking, the same on Windows and Android. Both apps run the same shaders: edit `heater_app/web/scene.js` or `looks.js` in the Windows repository, then run `node tools/gen_looks.js` here.
+
 ## Done in 2.1.0 – 2.5.0
 - Native support for **Hcalory MVP1 / W1** (`0E04`) and **HeatGenie / Boygu** (`AA F2`, including `0x62` fuel pump priming and E01–E16 fault bitmask).
 - BLE scan hints ("likely a heater") for all supported and recognised-only heater families.

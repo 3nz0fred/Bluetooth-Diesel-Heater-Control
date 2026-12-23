@@ -74,7 +74,12 @@ class ResumedProgrammeTest {
     @Test
     fun emergency_stop_is_queued_from_the_connect_screen() {
         rule.onNodeWithContentDescription("Emergency stop").performClick()
-        rule.waitUntil(10_000) { vm.snapshot.value.program?.emergency == "sending" }
+        try {
+            rule.waitUntil(10_000) { vm.snapshot.value.program?.emergency == "sending" }
+        } catch (e: Throwable) {
+            val s = vm.snapshot.value
+            throw AssertionError("link=${s.link} program=${s.program} error=${s.error}; log: " + vm.log.value.takeLast(12).joinToString(" | ") { it.note }, e)
+        }
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Emergency stop armed", substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
 

@@ -70,9 +70,9 @@ fun InfoScreen(vm: HeaterViewModel, wide: Boolean) {
     val snap by vm.snapshot.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Text(
-            if (t.isNeon) "INFO" else "Info",
+            "Info",
             Modifier.padding(bottom = 8.dp),
-            style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = if (t.isNeon) 1.6.sp else 0.sp),
+            style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = 0.sp),
         )
         if (wide) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -226,7 +226,7 @@ private fun openLink(ctx: Context, vm: HeaterViewModel, url: String) {
     }
 }
 
-private val FontLicences = listOf("OFL-inter.txt" to "Inter", "OFL-rajdhani.txt" to "Rajdhani", "OFL-orbitron.txt" to "Orbitron")
+private val FontLicences = listOf("OFL-inter.txt" to "Inter")
 
 /** THIRD_PARTY_NOTICES (copied into the assets at build time) and the font licence texts, in one scrollable sheet. */
 @Composable

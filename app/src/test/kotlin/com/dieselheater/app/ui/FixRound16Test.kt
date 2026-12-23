@@ -20,16 +20,13 @@ class FixRound16Test {
     }
 
     @Test
-    fun neon_preview_cleared_after_its_own_save() {
-        val a = Color(0xFFFF0000) to Color(0xFF00FF00)
-        assertNull(neonPreviewAfterSave(a, a))
+    fun colour_preview_cleared_after_its_own_save() {
+        assertNull(previewAfterSave(Color.Red, Color.Red))
     }
 
     @Test
-    fun neon_preview_kept_when_a_newer_drag_is_running() {
-        val saved = Color(0xFFFF0000) to Color(0xFF00FF00)
-        val newer = Color(0xFF123456) to Color(0xFF00FF00)
-        assertEquals(newer, neonPreviewAfterSave(newer, saved))
-        assertNull(neonPreviewAfterSave(null, saved))
+    fun colour_preview_kept_when_a_newer_drag_is_running() {
+        assertEquals(Color.Green, previewAfterSave(Color.Green, Color.Red))
+        assertNull(previewAfterSave(null, Color.Red))
     }
 }

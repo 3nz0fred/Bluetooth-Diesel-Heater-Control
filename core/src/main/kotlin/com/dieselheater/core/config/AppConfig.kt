@@ -13,7 +13,21 @@ private val THEMES = setOf(
     "neon", "neon_light",
     "glass", "glass_light",
 )
+private val LOOK = mapOf(
+    "look_mode" to setOf("system", "light", "dark", "black"),
+    "look_colour" to setOf("ember", "amber", "sunset", "forest", "ocean", "colourful", "slate", "mono", "high-contrast", "custom"),
+    "look_surface" to setOf("glass", "flat"),
+)
+/** What each theme of version 2.6 and earlier becomes: mode, colour, surface. */
+private val OLD_THEMES = mapOf(
+    "system" to listOf("system", "slate", "flat"), "light" to listOf("light", "slate", "flat"),
+    "dark" to listOf("dark", "slate", "flat"), "colourful" to listOf("dark", "colourful", "flat"),
+    "colourful_light" to listOf("light", "colourful", "flat"), "neon" to listOf("black", "custom", "glass"),
+    "neon_light" to listOf("light", "custom", "glass"), "glass" to listOf("dark", "ember", "glass"),
+    "glass_light" to listOf("light", "ember", "glass"),
+)
 private val BOOLS = setOf(
+    "track_fuel_soot",
     "auto_connect", "fan_only_opt_in",
     "burn_off_on_start", "burn_off_on_stop",
     "calm_visuals", "battery_prompt_shown", "background_connection", "diagnostics_log", "update_check",
@@ -64,7 +78,12 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     companion object {
         /** Defaults in the order they are written to the settings file (Python order, `style` dropped). */
         val DEFAULTS: Map<String, JsonElement> = linkedMapOf(
-            "theme" to JsonPrimitive("system"), // system | light | dark | colourful | colourful_light | neon | neon_light | glass | glass_light
+            "theme" to JsonPrimitive("glass"),       // legacy (2.6 and earlier): see OLD_THEMES
+            "look_mode" to JsonPrimitive("dark"),     // system | light | dark | black
+            "look_colour" to JsonPrimitive("ember"),  // a colour theme, or "custom" for look_custom
+            "look_surface" to JsonPrimitive("glass"), // glass | flat
+            "look_custom" to JsonPrimitive("#ff8a3d"),
+            "track_fuel_soot" to JsonPrimitive(true), // false: the tank shows full and the burner clean, nothing is estimated
             "pin" to JsonPrimitive(1234),
             "neo_password" to JsonPrimitive(100000000),
             "mac_override" to JsonPrimitive(""),
@@ -105,11 +124,13 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             when {
                 key == "theme" ->
                     return if (p != null && p.isString && p.content in THEMES) value else current
+                key in LOOK ->
+                    return if (p != null && p.isString && p.content in LOOK.getValue(key)) value else current
                 key == "fuel_type" ->
                     return if (p != null && p.isString && p.content in FUEL_TYPES) value else current
                 key == "background_leave_mode" ->
                     return if (p != null && p.isString && p.content in LEAVE_MODES) value else current
-                key == "neon_glow" || key == "neon_accent" ->
+                key == "neon_glow" || key == "neon_accent" || key == "look_custom" ->
                     return if (p != null && p.isString && HEX_RE.matches(p.content)) value else current
                 key == "pin" || key == "neo_password" -> {
                     val v = wholeNumber(value) ?: return current
@@ -142,6 +163,13 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
                     val def = DEFAULTS[k] ?: continue
                     cfg.values[k] = coerce(k, v, def)
                 }
+                if ("theme" in data && "look_mode" !in data) {
+                    val (mode, colour, surface) = OLD_THEMES.getValue(cfg.theme)
+                    cfg.values["look_mode"] = JsonPrimitive(mode)
+                    cfg.values["look_colour"] = JsonPrimitive(colour)
+                    cfg.values["look_surface"] = JsonPrimitive(surface)
+                    if (colour == "custom") cfg.values["look_custom"] = JsonPrimitive(cfg.neonAccent)
+                }
             } catch (e: Exception) {
                 // corrupt file: defaults
             }
@@ -163,6 +191,11 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     private fun flag(key: String) = (effective(key) as JsonPrimitive).boolean
 
     val theme get() = str("theme")
+    val lookMode get() = str("look_mode")
+    val lookColour get() = str("look_colour")
+    val lookSurface get() = str("look_surface")
+    val lookCustom get() = str("look_custom")
+    val trackFuelSoot get() = flag("track_fuel_soot")
     val pin get() = (effective("pin") as JsonPrimitive).int
     val neoPassword get() = (effective("neo_password") as JsonPrimitive).long
     val macOverride get() = str("mac_override")

@@ -72,7 +72,7 @@ class EndToEndTest {
 
     @After
     fun tearDown() {
-        runBlocking { vm.saveConfigNow(mapOf("theme" to JsonPrimitive("dark"))) }
+        runBlocking { vm.saveConfigNow(mapOf("look_colour" to JsonPrimitive("ember"))) }
         cleanUp(vm)
     }
 
@@ -144,15 +144,13 @@ class EndToEndTest {
         rule.waitUntil(120_000) { phase() == "standby" }
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Hold to start", ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
 
-        // 4. start again, switch to Neon (Acid) through Settings
+        // 4. start again, switch to the Ocean colours through Settings
         hold("power_button")
         rule.waitUntil(60_000) { phase() in listOf("self_test", "ignition", "running") }
         rule.onNodeWithTag("tab_settings").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Appearance", ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("theme_neon").performScrollTo().performClick()
-        rule.waitUntil(10_000) { vm.config.value.string("theme") == "neon" }
-        rule.onNodeWithTag("preset_Acid").performScrollTo().performClick()
-        rule.waitUntil(10_000) { vm.config.value.string("neon_glow") == "#b6ff00" && vm.config.value.string("neon_accent") == "#ff00a0" }
+        rule.onNodeWithTag("look_colour_ocean").performScrollTo().performClick()
+        rule.waitUntil(10_000) { vm.config.value.string("look_colour") == "ocean" }
         rule.onNodeWithTag("tab_heater").performClick()
 
         // 5. the ongoing notification: Stop and Emergency stop, never a Start (the heater is on)

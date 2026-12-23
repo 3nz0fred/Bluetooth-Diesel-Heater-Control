@@ -59,6 +59,8 @@ data class UsageSnapshot(
     @SerialName("tank_weight_kg") val tankWeightKg: Double = 0.0,
     @SerialName("soot_pct") val sootPct: Double = 0.0,
     @SerialName("soot_due") val sootDue: Boolean = false,
+    /** False when the user turned the estimates off: the tank shows full and the burner clean. */
+    val tracking: Boolean = true,
 )
 
 /** Run-time tracking and fuel estimation (the heater has no fuel sensor). Port of `usage.py`. */
@@ -79,6 +81,8 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
     var fuelType = "diesel"; private set
     var sootPct = 0.0; private set
     var rateLph: Double? = null; private set
+    /** False: no fuel or soot estimate; the saved one waits unchanged. */
+    var tracking = true
     private var lastNow: Double? = null
     private var lastSave: Double? = null
 
@@ -166,19 +170,8 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         if (s.phase == "running" && dt > 0) {
             totalRunS += dt
             sessionRunS += dt
-            val burned = rate * dt / 3600.0
-            fuelLeftL = maxOf(0.0, fuelLeftL!! - burned)
-            usedSinceRefill += burned
-            if (s.mode != "ventilation") {
-                val deltaSoot = when {
-                    burnOffActive -> -180.0 * dt / 3600.0
-                    level <= 4 -> 4.0 * profile().sootFactor * dt / 3600.0
-                    level <= 7 -> 1.4 * profile().sootFactor * dt / 3600.0
-                    else -> -2.5 * dt / 3600.0
-                }
-                sootPct = clamp(sootPct + deltaSoot, 0.0, 100.0)
-            }
-        } else if (s.phase == "cleaning" && dt > 0) {
+            if (tracking) burn(s, level, rate, dt, burnOffActive)
+        } else if (s.phase == "cleaning" && dt > 0 && tracking) {
             sootPct = clamp(sootPct - 180.0 * dt / 3600.0, 0.0, 100.0)
         }
 
@@ -186,6 +179,20 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
             lastSave = now
             save()
         }
+    }
+
+    private fun burn(s: HeaterState, level: Int, rate: Double, dt: Double, burnOffActive: Boolean) {
+        val burned = rate * dt / 3600.0
+        fuelLeftL = maxOf(0.0, fuelLeftL!! - burned)
+        usedSinceRefill += burned
+        if (s.mode == "ventilation") return
+        val deltaSoot = when {
+            burnOffActive -> -180.0 * dt / 3600.0
+            level <= 4 -> 4.0 * profile().sootFactor * dt / 3600.0
+            level <= 7 -> 1.4 * profile().sootFactor * dt / 3600.0
+            else -> -2.5 * dt / 3600.0
+        }
+        sootPct = clamp(sootPct + deltaSoot, 0.0, 100.0)
     }
 
     // user actions --------------------------------------------------------
@@ -260,11 +267,11 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
 
     fun snapshot(): UsageSnapshot {
         val tank = tankL ?: 5.0
-        val fuel = fuelLeftL ?: tank
-        val pct = if (tank > 0) pyRound(clamp(fuel / tank * 100.0, 0.0, 100.0), 1) else 0.0
-        val rate = rateLph
+        val fuel = if (tracking) fuelLeftL ?: tank else tank
+        val pct = if (!tracking) 100.0 else if (tank > 0) pyRound(clamp(fuel / tank * 100.0, 0.0, 100.0), 1) else 0.0
+        val rate = if (tracking) rateLph else null
         val prof = profile()
-        val soot = pyRound(sootPct, 1)
+        val soot = if (tracking) pyRound(sootPct, 1) else 0.0
         return UsageSnapshot(
             sessionRunS = sessionRunS,
             totalRunS = totalRunS,
@@ -276,12 +283,13 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
             lphMin = lphMin,
             lphMax = lphMax,
             factor = factor,
-            low = pct <= lowPct,
+            low = tracking && pct <= lowPct,
             fuelType = fuelType,
             fuelWeightKg = pyRound(fuel * prof.densityKgL, 2),
             tankWeightKg = pyRound(tank * prof.densityKgL, 2),
             sootPct = soot,
             sootDue = soot >= SOOT_DUE_PCT,
+            tracking = tracking,
         )
     }
 }

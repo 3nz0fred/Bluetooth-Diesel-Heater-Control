@@ -25,8 +25,6 @@ The Apache-2.0 licence text is at <https://www.apache.org/licenses/LICENSE-2.0.t
 | Font | Source | Licence | Licence text in the app |
 |---|---|---|---|
 | Inter (`inter_var.ttf`) | <https://github.com/rsms/inter> | SIL Open Font License 1.1 | `app/src/main/assets/licenses/OFL-inter.txt` |
-| Rajdhani (`rajdhani_*.ttf`) | Indian Type Foundry, (c) 2014 | SIL Open Font License 1.1 | `app/src/main/assets/licenses/OFL-rajdhani.txt` |
-| Orbitron (`orbitron_var.ttf`) | The Orbitron Project Authors, (c) 2018 | SIL Open Font License 1.1 | `app/src/main/assets/licenses/OFL-orbitron.txt` |
 
 Copyright holders are as stated in each licence file. The SIL OFL 1.1 text is at <https://openfontlicense.org>.
 

@@ -57,9 +57,13 @@ import com.dieselheater.app.ui.screens.LogScreen
 import com.dieselheater.app.ui.screens.SettingsScreen
 import com.dieselheater.app.ui.theme.HeaterTheme
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
-import com.dieselheater.app.ui.theme.NeonPreset
-import com.dieselheater.app.ui.theme.ThemeChoice
-import com.dieselheater.app.ui.theme.parseHexColor
+import com.dieselheater.app.ui.theme.lookOf
+import com.dieselheater.app.ui.components.ColourMath
+import com.dieselheater.app.ui.scene.LocalScene
+import com.dieselheater.app.ui.scene.ProvideScene
+import com.dieselheater.app.ui.screens.LiveDashboard
+import com.dieselheater.app.ui.theme.LocalCalm
+import androidx.compose.foundation.isSystemInDarkTheme
 
 /** Window width classes (Material): compact < 600 dp, medium < 840 dp, expanded from there. */
 enum class WidthClass {
@@ -76,21 +80,24 @@ enum class WidthClass {
 private val Tabs = listOf(NavIcon.Heater to "Heater", NavIcon.History to "History", NavIcon.Settings to "Settings", NavIcon.Log to "Log", NavIcon.Info to "Info")
 
 /**
- * The whole app UI: the theme from the settings (`theme`, `neon_glow`, `neon_accent`, `calm_visuals`), the backdrop and
+ * The whole app UI: the look from the settings (`look_mode`, `look_colour`, `look_surface`, `look_custom`, `calm_visuals`), the backdrop and
  * the [AppScaffold]. [widthOverrideDp] pretends the window has that width (tests, previews); [forceCalm] stops
  * every decorative animation (tests that must go idle).
  */
 @Composable
 fun HeaterRoot(vm: HeaterViewModel, widthOverrideDp: Int? = null, forceCalm: Boolean = false) {
     val cfg by vm.config.collectAsState()
-    val choice = ThemeChoice.fromConfig(cfg.string("theme", "system"))
-    val preview = vm.neonPreview                                  // the colours being picked, before they are saved
-    val glow = preview?.first ?: parseHexColor(cfg.string("neon_glow"), NeonPreset.Synthwave.glow)
-    val accent = preview?.second ?: parseHexColor(cfg.string("neon_accent"), NeonPreset.Synthwave.accent)
-    HeaterTheme(choice = choice, neonGlow = glow, neonAccent = accent, calm = forceCalm || cfg.bool("calm_visuals")) {
+    val picking = vm.lookPreview                                  // the colour being picked, before it is saved
+    val look = lookOf(
+        cfg.string("look_mode", "dark"), if (picking != null) "custom" else cfg.string("look_colour", "ember"), cfg.string("look_surface", "glass"),
+        picking?.let(ColourMath::toHex) ?: cfg.string("look_custom", "#ff8a3d"), isSystemInDarkTheme(),
+    )
+    HeaterTheme(look, calm = forceCalm || cfg.bool("calm_visuals")) {
         SystemBars()
-        HeaterBackdrop {
-            AppScaffold(vm, widthOverrideDp)
+        ProvideScene(enabled = !LocalCalm.current) {
+            HeaterBackdrop {
+                AppScaffold(vm, widthOverrideDp)
+            }
         }
     }
 }
@@ -180,7 +187,11 @@ fun AppScaffold(vm: HeaterViewModel, widthOverrideDp: Int? = null) {
 private fun HeaterTab(vm: HeaterViewModel, width: WidthClass) {
     val snap by vm.snapshot.collectAsState()
     val showing = snap.state != null && snap.statusAge != null && snap.link in setOf("connected", "reconnecting")
-    if (showing) DashboardScreen(vm, twoPane = width.wide) else ConnectScreen(vm)
+    when {
+        !showing -> ConnectScreen(vm)
+        LocalScene.current != null -> LiveDashboard(vm, twoPane = width.wide)
+        else -> DashboardScreen(vm, twoPane = width.wide)
+    }
 }
 
 /**

@@ -44,7 +44,10 @@ const val SYSTEM_FLOW_GRACE_MS = 60_000L
 /** The app itself opened a system screen (file picker, share sheet, settings) at [flowAt]: a stop within the grace is not leaving. */
 fun leaveIgnored(flowAt: Long?, now: Long): Boolean = flowAt != null && now - flowAt <= SYSTEM_FLOW_GRACE_MS
 
-/** Leaving the app now finishes a turbo or burn-off (puts the previous level/target back): the hint explains why. */
+/**
+ * Leaving the app now finishes a turbo or burn-off (puts the previous level/target back): the hint explains why.
+ * A timed one is not finished: the heater is left running it, and the app puts the setting back when it is opened again.
+ */
 fun leaveEndsProgramme(stayConnected: Boolean, leaveMode: String, s: Snapshot): Boolean =
     backgroundAction(stayConnected, leaveMode, s) == BackgroundAction.EXIT_FINISH &&
-        (s.program?.program == "turbo" || s.program?.program == "burn_off")
+        (s.program?.program == "turbo" || s.program?.program == "burn_off") && s.program?.remainingS == null

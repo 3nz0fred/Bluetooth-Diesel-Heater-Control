@@ -23,6 +23,9 @@ import com.dieselheater.app.ui.HeaterRoot
 import com.dieselheater.app.ui.HeaterViewModel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,11 +46,12 @@ class DashboardTest {
 
     private lateinit var vm: HeaterViewModel
     private var widthDp by mutableStateOf<Int?>(null)
+    private var calm by mutableStateOf(true)
 
     @Before
     fun setUp() {
         vm = newViewModel()
-        rule.setContent { HeaterRoot(vm, widthOverrideDp = widthDp, forceCalm = true) }
+        rule.setContent { HeaterRoot(vm, widthOverrideDp = widthDp, forceCalm = calm) }
         runBlocking { vm.startDemoNow() }
         rule.waitUntil(30_000) { vm.snapshot.value.let { it.link == "connected" && it.state != null && it.fresh } }
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Emergency stop").fetchSemanticsNodes().isNotEmpty() }
@@ -139,7 +143,7 @@ class DashboardTest {
     fun theme_change_while_pending_sends_nothing() {
         // the theme changes in the middle of a hold: the hold neither cancels nor repeats, so one frame goes out
         hold("power_button") {
-            runBlocking { vm.saveConfigNow(mapOf("theme" to JsonPrimitive("neon"))) }
+            runBlocking { vm.saveConfigNow(mapOf("look_colour" to JsonPrimitive("ocean"))) }
             rule.mainClock.advanceTimeByFrame()
         }
         rule.waitUntil(15_000) { phase() != "standby" }
@@ -147,13 +151,15 @@ class DashboardTest {
         assertEquals(1, powerFrames())
         // and a theme change on its own sends no frame at all
         val frames = commandFrames()
-        runBlocking { vm.saveConfigNow(mapOf("theme" to JsonPrimitive("dark"))) }
+        runBlocking { vm.saveConfigNow(mapOf("look_colour" to JsonPrimitive("ember"))) }
         Thread.sleep(1_000)
         assertEquals(frames, commandFrames())
     }
 
     @Test
     fun dial_is_centred_on_wide_screens() {
+        widthDp = 400                                    // one pane, also when the test device is a foldable
+        rule.waitForIdle()
         val dial = rule.onNodeWithTag("dial").getBoundsInRoot()
         val root = rule.onRoot().getBoundsInRoot()
         val dialCentre = (dial.left.value + dial.right.value) / 2f
@@ -161,8 +167,35 @@ class DashboardTest {
         assertEquals(rootCentre, dialCentre, 1f)
     }
 
+    /** What TalkBack is given: the picture must not cover the controls that lie over it. */
+    @Test
+    fun screen_readers_reach_the_controls_over_the_live_picture() {
+        calm = false
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        rule.waitUntil(15_000) { device.hasObject(By.descStartsWith("Live picture")) }
+        for (what in listOf(By.textContains("old to start"), By.textContains("Turbo"), By.descStartsWith("Room temperature"), By.text("Thermostat"), By.desc("Emergency stop"))) {
+            try {
+                rule.waitUntil(3_000) { device.hasObject(what) }
+            } catch (e: Throwable) {
+                throw AssertionError("not reachable: $what", e)
+            }
+        }
+    }
+
+    @Test
+    fun start_button_is_on_screen_without_scrolling() {
+        widthDp = 400
+        rule.waitForIdle()
+        val button = rule.onNodeWithTag("power_button").getBoundsInRoot()
+        val nav = rule.onNodeWithTag("nav_bar").getBoundsInRoot()
+        assertTrue("start button ends at ${button.bottom}, the tab bar starts at ${nav.top}", button.bottom <= nav.top)
+        assertTrue("start button is ${button.bottom - button.top} tall", (button.bottom - button.top).value >= 44f)
+    }
+
     @Test
     fun two_pane_on_expanded_width() {
+        widthDp = 400
+        rule.waitForIdle()
         rule.onNodeWithTag("dashboard_one_pane").assertExists()
         rule.onNodeWithTag("nav_bar").assertExists()
         widthDp = 900
@@ -175,12 +208,12 @@ class DashboardTest {
     fun theme_change_after_release_while_command_pending_sends_one_frame() {
         hold("power_button")
         // released, the start is still pending: the theme changes now and nothing more is sent
-        runBlocking { vm.saveConfigNow(mapOf("theme" to JsonPrimitive("colourful"))) }
+        runBlocking { vm.saveConfigNow(mapOf("look_colour" to JsonPrimitive("colourful"))) }
         rule.waitForIdle()
         rule.waitUntil(15_000) { phase() != "standby" }
         Thread.sleep(1_000)
         assertEquals(1, powerFrames())
-        runBlocking { vm.saveConfigNow(mapOf("theme" to JsonPrimitive("dark"))) }
+        runBlocking { vm.saveConfigNow(mapOf("look_colour" to JsonPrimitive("ember"))) }
     }
 
     @Test

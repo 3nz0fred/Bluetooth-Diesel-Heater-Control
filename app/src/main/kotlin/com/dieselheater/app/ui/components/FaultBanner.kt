@@ -34,21 +34,20 @@ import androidx.compose.ui.unit.sp
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
 
 /**
- * The heater's fault: a solid red band, white (Neon: red-on-black outline, glowing) label >= 4.5:1,
+ * The heater's fault: a solid red band, white label >= 4.5:1,
  * with a warning triangle so it does not rely on colour alone. Announced to screen readers. It is drawn
  * above the scanline layer, which sits behind all content, so no effect can cover it.
  */
 @Composable
 fun FaultBanner(code: Int?, text: String, modifier: Modifier = Modifier) {
     val t = LocalHeaterTokens.current
-    val shape = if (t.isNeon) CutCornerShape(topStart = NeonCut, topEnd = 0.dp, bottomEnd = NeonCut, bottomStart = 0.dp) else RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(14.dp)
     val title = if (code != null) "Fault E-%02d".format(code) else "Fault"
     Row(
         modifier
             .fillMaxWidth()
             .clip(shape)
             .background(t.dangerFill)
-            .border(if (t.isNeon) 1.5.dp else 0.dp, if (t.isNeon) t.dangerText else androidx.compose.ui.graphics.Color.Transparent, shape)
             .semantics(mergeDescendants = true) {
                 liveRegion = LiveRegionMode.Assertive
                 contentDescription = "$title. $text"
@@ -79,7 +78,6 @@ fun FaultBanner(code: Int?, text: String, modifier: Modifier = Modifier) {
                 title,
                 style = TextStyle(
                     color = t.onDanger, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                    shadow = if (t.isNeon) Shadow(t.dangerText, Offset.Zero, 10f) else null,
                 ),
             )
             Text(text, style = TextStyle(color = t.onDanger, fontFamily = t.fonts.body, fontSize = 13.sp))

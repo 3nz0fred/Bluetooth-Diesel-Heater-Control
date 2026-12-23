@@ -1,5 +1,8 @@
 package com.dieselheater.app.ui.screens
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.LocalConfiguration
+import com.dieselheater.app.ui.scene.LocalScene
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -173,11 +176,14 @@ fun ConnectScreen(vm: HeaterViewModel) {
     ) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             StopTryingDialog(confirmStop, { confirmStop = null }, { confirmStop = null; vm.disconnect() })
+            // the heater itself, at rest, where the screen has room to spare for it
+            val scene = LocalScene.current
+            if (scene != null && LocalConfiguration.current.screenHeightDp > 640) HeaterWindow(scene, Modifier.fillMaxWidth().height(200.dp))
             val (title, text) = connectTexts(snap)
             Text(
                 title,
                 style = TextStyle(
-                    color = if (t.isNeon) t.accentText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold,
+                    color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold,
                     fontSize = 20.sp,
                 ),
             )

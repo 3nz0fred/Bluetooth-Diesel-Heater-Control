@@ -57,12 +57,12 @@ internal fun SettingsPanel(title: String, modifier: Modifier = Modifier, content
     val t = LocalHeaterTokens.current
     Panel(modifier.fillMaxWidth()) {
         Text(
-            if (t.isNeon) title.uppercase() else title,
+            title,
             Modifier.padding(bottom = 4.dp),
             style = TextStyle(
-                color = if (t.isNeon) t.accentText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold,
-                fontSize = if (t.isNeon) 13.sp else 16.sp, letterSpacing = if (t.isNeon) 1.4.sp else 0.sp,
-                shadow = if (t.isNeon) Shadow(t.neonAccent, Offset.Zero, 12f) else null,
+                color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold,
+                fontSize = 16.sp, letterSpacing = 0.sp,
+                shadow = null,
             ),
         )
         content()

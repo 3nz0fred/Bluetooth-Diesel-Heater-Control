@@ -63,16 +63,16 @@ class FileStoresTest {
     fun `config_file_round_trips_and_missing_gives_defaults`() {
         val file = File(File(dir, "nested"), "settings.json")
         val cfg = ConfigFile(file)
-        assertEquals("system", cfg.load().theme)
+        assertEquals("dark", cfg.load().lookMode)
         val c = cfg.load()
-        c.set("theme", JsonPrimitive("neon"))
+        c.set("look_mode", JsonPrimitive("black"))
         c.set("pin", JsonPrimitive(4321))
         cfg.save(c)
         val back = ConfigFile(file).load()
-        assertEquals("neon", back.theme)
+        assertEquals("black", back.lookMode)
         assertEquals(4321, back.pin)
         file.writeText("[1, 2")                                              // damaged: defaults, never a crash
-        assertEquals("system", cfg.load().theme)
+        assertEquals("dark", cfg.load().lookMode)
     }
 
     @Test

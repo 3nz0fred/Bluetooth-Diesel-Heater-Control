@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.sp
 import com.dieselheater.app.ui.DialMath
 import com.dieselheater.app.ui.HeaterViewModel
 import com.dieselheater.app.ui.components.Panel
-import com.dieselheater.app.ui.components.neonGlow
 import com.dieselheater.app.ui.theme.HeaterTokens
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.core.controller.HistoryPoint
@@ -191,7 +190,7 @@ private val Ranges = listOf(5 to "5 min", 15 to "15 min", 60 to "1 hour")
 
 /**
  * The History tab: room temperature with its target, heat exchanger temperature and supply voltage over the last 5, 15
- * or 60 minutes, drawn on three stacked canvases (no chart library). Neon strokes glow. Touch or drag a chart for the
+ * or 60 minutes, drawn on three stacked canvases (no chart library). Touch or drag a chart for the
  * readings at that moment. The newest reading is the right edge, so a heater that went quiet leaves its last picture.
  */
 @Composable
@@ -206,18 +205,18 @@ fun HistoryScreen(vm: HeaterViewModel, wide: Boolean) {
     val deg = if (DialMath.isF(unit)) "°F" else "°C"
     fun disp(c: Double?): Double? = c?.let { DialMath.toDisplay(it, unit) }
 
-    val room = Series("Room", t.neonGlow.takeIf { t.isNeon } ?: t.accent, { disp(it.cabin) }, deg, 1, width = 2.5f, fill = true, heat = !t.isNeon)
-    val target = Series("Target", if (t.isNeon) t.neonAccent else t.accentText, { disp(it.target) }, deg, 0, dashed = true, width = 1.5f)
-    val exch = Series("Heat exchanger", if (t.isNeon) t.accentText else t.accent2, { disp(it.case) }, deg, 0)
-    val volt = Series("Supply voltage", if (t.isNeon) t.neonAccent else t.cold, { it.voltage }, "V", 1)
+    val room = Series("Room", t.accent, { disp(it.cabin) }, deg, 1, width = 2.5f, fill = true, heat = true)
+    val target = Series("Target", t.accentText, { disp(it.target) }, deg, 0, dashed = true, width = 1.5f)
+    val exch = Series("Heat exchanger", t.accent2, { disp(it.case) }, deg, 0)
+    val volt = Series("Supply voltage", t.cold, { it.voltage }, "V", 1)
     val hasData = points.any { it.t >= nowT - range * 60 }
     val h = if (wide) 1.25f else 1f
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
-                if (t.isNeon) "HISTORY" else "History",
-                style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = if (t.isNeon) 1.6.sp else 0.sp),
+                "History",
+                style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = 0.sp),
             )
             RangePicker(range) { range = it; selT = null }
         }
@@ -298,6 +297,25 @@ private class PaneModel(
     val dash: PathEffect,
 )
 
+/** Room and target over the last 15 minutes, for the dashboard. */
+@Composable
+internal fun RoomTrend(vm: HeaterViewModel, unit: String) {
+    val t = LocalHeaterTokens.current
+    val points by vm.history.collectAsState()
+    var selT by remember { mutableStateOf<Double?>(null) }
+    val deg = if (DialMath.isF(unit)) "°F" else "°C"
+    fun disp(c: Double?): Double? = c?.let { DialMath.toDisplay(it, unit) }
+    val nowT = points.lastOrNull()?.t ?: return
+    ChartPane(
+        "Last 15 minutes",
+        listOf(
+            Series("Room", t.accent, { disp(it.cabin) }, deg, 1, width = 2.5f, fill = true, heat = true),
+            Series("Target", t.accentText, { disp(it.target) }, deg, 0, dashed = true, width = 1.5f),
+        ),
+        points, 15, nowT, 130.dp, minSpan = 4.0, selT = selT, onSelect = { selT = it }, tag = "chart_dashboard",
+    )
+}
+
 @Composable
 private fun ChartPane(
     title: String,
@@ -320,8 +338,8 @@ private fun ChartPane(
     Panel(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (t.isNeon) title.uppercase() else title,
-                style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = if (t.isNeon) 0.8.sp else 0.sp),
+                title,
+                style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.sp),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 series.forEach { s ->
@@ -418,7 +436,7 @@ private fun DrawScope.buildPane(
             }
         } else null
         val sw = s.width.dp.toPx()
-        val widths = if (t.isNeon) listOf(sw * 4.2f, sw * 2.6f, sw * 1.6f, sw) else listOf(sw)
+        val widths = listOf(sw)
         SeriesLine(
             path, area, segs.filter { it.size == 1 }.map { it[0] },
             widths.map { Stroke(it, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = if (s.dashed) dash else null) }, s,
@@ -442,10 +460,8 @@ private fun DrawScope.drawPane(t: HeaterTokens, m: PaneModel, points: List<Histo
         clipRect(-4f, -4f, m.w + 4f, m.h + 4f) {
             for (line in m.lines) {
                 val s = line.series
-                line.area?.let { drawPath(it, s.colour.copy(alpha = if (t.isNeon) 0.10f else 0.13f)) }
-                if (t.isNeon) {
-                    line.strokes.forEachIndexed { i, st -> drawPath(line.path, s.colour.copy(alpha = GlowAlphas[i]), style = st) }
-                } else if (s.heat) {
+                line.area?.let { drawPath(it, s.colour.copy(alpha = 0.13f)) }
+                if (s.heat) {
                     drawPath(line.path, Brush.verticalGradient(t.arcStops.reversed(), startY = 0f, endY = m.h), style = line.strokes[0])
                 } else {
                     drawPath(line.path, s.colour, style = line.strokes[0])
@@ -468,7 +484,6 @@ private fun DrawScope.drawPane(t: HeaterTokens, m: PaneModel, points: List<Histo
     }
 }
 
-private val GlowAlphas = floatArrayOf(0.10f, 0.18f, 0.35f, 1f)
 
 private fun trim(v: Double): String {
     val r = Math.round(v * 100) / 100.0

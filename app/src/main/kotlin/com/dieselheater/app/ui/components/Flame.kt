@@ -101,20 +101,11 @@ private class FlamePaths {
 
 /** Per-theme colours of the live flame. */
 private class FlameLook(t: HeaterTokens) {
-    val neon = t.isNeon
     val light = !t.isDark
     val top: Color; val mid: Color; val bottom: Color
     val bloom: Color; val bloomAlpha: Float; val outline: Color?
     init {
         when {
-            t.isNeon -> {
-                top = t.neonAccent; mid = t.neonGlow; bottom = t.neonGlow
-                bloom = t.neonGlow; bloomAlpha = 0.30f; outline = null
-            }
-            t.isColourful -> {
-                top = Color(0xFFFFEB70); mid = Color(0xFFFF7A59); bottom = Color(0xFFFF2D8A)
-                bloom = Color(0xFFFF4DA6); bloomAlpha = 0.50f; outline = null
-            }
             light -> {
                 top = Color(0xFFFFC21A); mid = Color(0xFFF26B1D); bottom = Color(0xFFD62F1F)
                 bloom = Color(0xFFFF8A3D); bloomAlpha = 0.16f; outline = Color(0xFFA3221A)
@@ -146,7 +137,6 @@ private val HotWhite = Color(0xFFFFF6D6)
 /**
  * The burning flame: three noise-swayed tongues, a hot core, a heat gradient and a soft bloom, taller and
  * faster with [intensity] (0..1, the heater level). Light: crisp with a thin outline. Dark: warm glow.
- * Colourful: vivid pink -> yellow with a halo. Neon: electric outline tongues with glow and a scan flicker.
  * Calm: a static, simplified flame icon: no motion, no glow.
  */
 @Composable
@@ -167,7 +157,6 @@ fun Flame(
     val inten = animateFloatAsState(intensity.coerceIn(0f, 1f), tween(700), label = "flameLevel")
     val heat = remember(look) { Brush.verticalGradient(0f to look.top, 0.45f to look.mid, 1f to look.bottom, startY = 6f, endY = 46f) }
     val bloomBrush = remember(look) { Brush.radialGradient(listOf(look.bloom, Color.Transparent), center = Offset(20f, 32f), radius = 34f) }
-    val glow = remember { GlowStyle(baseWidth = 1.4f, spread = 3.6f, cap = StrokeCap.Round) }
     val thin = remember { Stroke(1.2f, join = StrokeJoin.Round) }
     Canvas(modifier.size(size * (40f / 48f), size).graphicsLayer {}) {
         val k = this.size.height / 48f
@@ -188,18 +177,7 @@ fun Flame(
             scratch.mid.tongue(20f, baseY, 5.4f + 1.5f * lv, tall * 0.62f * (1f + 0.08f * wob(tt, 7.1f, 10f, 15f, 4f)), lean * 0.55f)
             scratch.core.tongue(20f, baseY + 0.5f, 2.9f + 0.8f * lv, tall * 0.34f * (1f + 0.1f * wob(tt, 8.1f, 12f, 17f, 6f)), lean * 0.25f)
 
-            if (look.neon) {
-                // electric outlines in the neon colours, a filled hot core, scan flicker
-                val dip = if (fract(tt * 0.37f) > 0.96f) 0.55f else 1f
-                val g = look.mid
-                glowLayers(glow, enabled = true) { s, a -> drawPath(scratch.left, g.copy(alpha = a * 0.7f * dip), style = s) }
-                glowLayers(glow, enabled = true) { s, a -> drawPath(scratch.right, g.copy(alpha = a * 0.7f * dip), style = s) }
-                glowLayers(glow, enabled = true) { s, a -> drawPath(scratch.main, g.copy(alpha = a * dip), style = s) }
-                drawPath(scratch.mid, look.top.copy(alpha = 0.9f * dip), style = thin)
-                drawPath(scratch.core, look.top.copy(alpha = 0.95f * dip))
-                val y = baseY - fract(tt * 0.55f) * tall
-                drawLine(look.top.copy(alpha = 0.55f), Offset(10f, y), Offset(30f, y), 0.8f)
-            } else {
+            run {
                 drawPath(scratch.left, heat, alpha = 0.85f)
                 drawPath(scratch.right, heat, alpha = 0.85f)
                 drawPath(scratch.main, heat, alpha = 0.95f)
@@ -211,7 +189,7 @@ fun Flame(
     }
 }
 
-/** Calm flame: the plain mockup icon, flat fill (Neon: a plain outline), no glow, no motion. */
+/** Calm flame: the plain mockup icon, flat fill, no glow, no motion. */
 @Composable
 private fun StaticFlame(modifier: Modifier, size: Dp, t: HeaterTokens) {
     val paths = remember { FlamePaths() }
@@ -220,13 +198,8 @@ private fun StaticFlame(modifier: Modifier, size: Dp, t: HeaterTokens) {
     Canvas(modifier.size(size * (40f / 48f), size).graphicsLayer {}) {
         val k = this.size.height / 48f
         scale(k, k, pivot = Offset.Zero) {
-            if (t.isNeon) {
-                drawPath(paths.outer, t.neonGlow, style = stroke)
-                drawPath(paths.inner, t.neonGlow)
-            } else {
-                drawPath(paths.outer, brush)
-                drawPath(paths.inner, HotWhite.copy(alpha = 0.85f))
-            }
+            drawPath(paths.outer, brush)
+            drawPath(paths.inner, HotWhite.copy(alpha = 0.85f))
         }
     }
 }
@@ -247,8 +220,8 @@ private val PlugSparkSin = FloatArray(PLUG_SPARKS) { sin(Math.toRadians((-160.0 
 fun GlowPlug(modifier: Modifier = Modifier, size: Dp = 36.dp, clock: State<Float> = rememberAnimClock(LocalCalm.current)) {
     val t = LocalHeaterTokens.current
     val calm = LocalCalm.current
-    val hot = if (t.isNeon) t.neonGlow else Color(0xFFFF7A2B)
-    val white = if (t.isNeon) t.neonAccent else HotWhite
+    val hot = Color(0xFFFF7A2B)
+    val white = HotWhite
     val halo = remember(hot) { Brush.radialGradient(listOf(hot, Color.Transparent), center = Offset.Zero, radius = 1f) }
     Canvas(modifier.size(size * (30f / 36f), size).graphicsLayer {}) {
         val w = this.size.width
@@ -309,10 +282,9 @@ fun SpinningFan(modifier: Modifier = Modifier, size: Dp = 36.dp, clock: State<Fl
             close()
         }
     }
-    val glow = remember { GlowStyle(baseWidth = 1.2f, spread = 3.2f) }
     Canvas(modifier.size(size).graphicsLayer {}) {
         val r = this.size.minDimension / 2f * 0.95f
-        val colour = if (t.isNeon) t.neonAccent else t.cold
+        val colour = t.cold
         val centre = Offset(this.size.width / 2f, this.size.height / 2f)
         val angle = if (calm) 0f else clock.value * 450f
         if (!calm) {
@@ -334,7 +306,6 @@ fun SpinningFan(modifier: Modifier = Modifier, size: Dp = 36.dp, clock: State<Fl
                 rotate(i * 90f, pivot = centre) {
                     translate(centre.x, centre.y) {
                         scale(r, r, pivot = Offset.Zero) {
-                            if (t.isNeon && !calm) glowLayers(glow, enabled = true) { _, a -> drawPath(blade, colour.copy(alpha = a * 0.4f)) }
                             drawPath(blade, colour.copy(alpha = 0.92f))
                         }
                     }

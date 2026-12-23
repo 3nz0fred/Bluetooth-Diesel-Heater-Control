@@ -1,5 +1,9 @@
 package com.dieselheater.app.ui.screens
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.isSystemInDarkTheme
 import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -90,14 +94,9 @@ import com.dieselheater.core.hints.HINTS_DISMISSED_KEY
 import com.dieselheater.app.ui.theme.HeaterPalettes
 import com.dieselheater.app.ui.theme.HeaterTokens
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
-import com.dieselheater.app.ui.theme.NeonPreset
-import com.dieselheater.app.ui.theme.ThemeChoice
-import com.dieselheater.app.ui.theme.colourfulGlows
-import com.dieselheater.app.ui.theme.colourfulLightGlows
-import com.dieselheater.app.ui.theme.glassGlows
-import com.dieselheater.app.ui.theme.glassLightGlows
-import com.dieselheater.app.ui.theme.over
+import com.dieselheater.app.ui.theme.lookOf
 import com.dieselheater.app.ui.theme.parseHexColor
+import com.dieselheater.core.looks.Looks
 import com.dieselheater.core.controller.CmdResult
 import com.dieselheater.core.controller.Snapshot
 import com.dieselheater.core.model.SettingSpec
@@ -108,8 +107,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 
 /**
- * The Settings tab: the heater's own settings (from what the heater says it has), then this app's: appearance (themes
- * with live previews, Neon colours, calm visuals), connection, programmes, fuel, battery and the advanced details.
+ * The Settings tab: the heater's own settings (from what the heater says it has), then this app's: appearance (light or
+ * dark, colour theme, panels, calm mode), connection, programmes, fuel, battery and the advanced details.
  * Everything is saved at once (through the view model, never on the main thread); a change the heater has to confirm
  * shows "Saving" until its status carries the value.
  */
@@ -120,9 +119,9 @@ fun SettingsScreen(vm: HeaterViewModel, wide: Boolean) {
     val cfg by vm.config.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Text(
-            if (t.isNeon) "SETTINGS" else "Settings",
+            "Settings",
             Modifier.padding(bottom = 8.dp),
-            style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = if (t.isNeon) 1.6.sp else 0.sp),
+            style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp),
         )
         if (wide) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -269,161 +268,76 @@ private fun TimeDialog(title: String, minutes: Int, onPick: (Int) -> Unit, onDis
 
 // ------------------------------------------------------------------------------------------------ appearance
 
-private val ThemeNames = listOf(
-    ThemeChoice.SYSTEM to "System",
-    ThemeChoice.LIGHT to "Light",
-    ThemeChoice.DARK to "Dark",
-    ThemeChoice.COLOURFUL to "Colourful",
-    ThemeChoice.COLOURFUL_LIGHT to "Colourful light",
-    ThemeChoice.NEON to "Neon",
-    ThemeChoice.NEON_LIGHT to "Neon light",
-    ThemeChoice.GLASS to "Glass",
-    ThemeChoice.GLASS_LIGHT to "Glass light",
-)
+private val Modes = listOf("system" to "System", "light" to "Light", "dark" to "Dark", "black" to "Black")
+private val Surfaces = listOf("glass" to "Glass", "flat" to "Flat")
 
+/** The look: light or dark, a colour theme on top of it, and how the panels are drawn. Every combination is kept readable by [Looks]. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppearanceSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>) {
     val t = LocalHeaterTokens.current
-    val theme = ThemeChoice.fromConfig(cfg.string("theme", "system"))
-    val glow = vm.neonPreview?.first ?: parseHexColor(cfg.string("neon_glow"), NeonPreset.Synthwave.glow)
-    val accent = vm.neonPreview?.second ?: parseHexColor(cfg.string("neon_accent"), NeonPreset.Synthwave.accent)
+    val mode = cfg.string("look_mode", "dark")
+    val colour = cfg.string("look_colour", "ember")
+    val surface = cfg.string("look_surface", "glass")
+    val custom = vm.lookPreview ?: parseHexColor(cfg.string("look_custom", "#ff8a3d"), Color(0xFFFF8A3D))
+    val systemDark = isSystemInDarkTheme()
+    DisposableEffect(Unit) { onDispose { vm.discardLookPreview() } }
     SettingsPanel("Appearance") {
-        Text("Theme", Modifier.padding(top = 4.dp, bottom = 6.dp), style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeNames.forEach { (choice, name) ->
-                ThemeTile(choice, name, glow, accent, selected = choice == theme) {
-                    vm.saveConfig(mapOf("theme" to JsonPrimitive(choice.configKey)))
+        ChoiceChips(Modes, mode, "look_mode_") { vm.saveConfig(mapOf("look_mode" to JsonPrimitive(it))) }
+        FlowRow(
+            Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            (Looks.THEMES.map { it.key to it.name } + ("custom" to "Custom")).forEach { (key, name) ->
+                val p = remember(key, mode, surface, systemDark, if (key == "custom") custom else null) {
+                    HeaterPalettes.of(lookOf(mode, key, surface, ColourMath.toHex(custom), systemDark))
                 }
+                ColourTile(name, p, key == colour, "look_colour_$key") { vm.saveConfig(mapOf("look_colour" to JsonPrimitive(key))) }
             }
         }
-        if (theme == ThemeChoice.NEON || theme == ThemeChoice.NEON_LIGHT) NeonColours(vm, glow, accent)
-        SettingRow("Calm visuals", help = "Stops the moving glow, flame and glitch effects. The colours stay.") {
-            SettingSwitch(cfg.bool("calm_visuals"), { vm.saveConfig(mapOf("calm_visuals" to JsonPrimitive(it))) }, "calm_switch", "Calm visuals")
+        if (colour == "custom") ColourPicker(custom, vm::previewLook, vm::saveLook, Modifier.padding(bottom = 8.dp))
+        TapButton("Surprise me", Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("look_surprise"), kind = ActionKind.Burn) {
+            vm.saveLook(parseHexColor(Looks.hex(Looks.random(Math::random)), t.accent))
+        }
+        ChoiceChips(Surfaces, surface, "look_surface_") { vm.saveConfig(mapOf("look_surface" to JsonPrimitive(it))) }
+        val readings = remember(t) { Looks.check(t.palette) }
+        val low = readings.filter { it.ratio < it.need }
+        Note(
+            if (low.isEmpty()) "Easy to read. Text contrast is at least %.1f:1 in this look.".format(java.util.Locale.ROOT, Math.floor(readings.first().ratio * 10) / 10)
+            else "Hard to read: " + low.joinToString { it.label.lowercase() },
+        )
+        SettingRow("Calm mode", help = "The classic dial with a still drawing of the heater. Nothing moves, and it uses the least power.") {
+            SettingSwitch(cfg.bool("calm_visuals"), { vm.saveConfig(mapOf("calm_visuals" to JsonPrimitive(it))) }, "calm_switch", "Calm mode")
         }
     }
 }
 
-/** A theme choice with a miniature of what it looks like (the real palettes, the current Neon colours). */
+/** A colour theme, shown in its own colours for the current mode. */
 @Composable
-private fun ThemeTile(choice: ThemeChoice, name: String, glow: Color, accent: Color, selected: Boolean, onClick: () -> Unit) {
+private fun ColourTile(name: String, p: HeaterTokens, selected: Boolean, tag: String, onClick: () -> Unit) {
     val t = LocalHeaterTokens.current
     val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.width(96.dp).clip(shape)
-            .border(if (selected) 2.dp else 1.dp, if (selected) t.accent else t.line, shape)
-            .semantics { role = Role.RadioButton; this.selected = selected; contentDescription = "$name theme" }
-            .clickable(onClick = onClick).padding(5.dp).testTag("theme_${choice.configKey}"),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.width(76.dp).clip(shape).border(if (selected) 2.dp else 1.dp, if (selected) t.accentText else t.line, shape)
+            .clickable(role = Role.RadioButton, onClick = onClick).testTag(tag)
+            .semantics(mergeDescendants = true) { this.selected = selected }.padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ThemePreview(choice, glow, accent, Modifier.fillMaxWidth().size(width = 86.dp, height = 58.dp).clip(RoundedCornerShape(8.dp)))
+        Canvas(Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(8.dp))) {
+            drawRect(Brush.linearGradient(listOf(p.glow, p.bg)))
+            drawRoundRect(p.raised, Offset(size.width * 0.12f, size.height * 0.52f), Size(size.width * 0.76f, size.height * 0.3f), CornerRadius(6f, 6f))
+            drawCircle(p.accent, size.height * 0.17f, Offset(size.width * 0.3f, size.height * 0.28f))
+            drawCircle(p.accent2, size.height * 0.1f, Offset(size.width * 0.6f, size.height * 0.28f))
+        }
         Text(
-            name,
-            style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+            name, Modifier.padding(top = 4.dp, bottom = 2.dp), maxLines = 1,
+            style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal, fontSize = 11.sp, letterSpacing = (-0.2).sp),
         )
-    }
-}
-
-@Composable
-private fun ThemePreview(choice: ThemeChoice, glow: Color, accent: Color, modifier: Modifier) {
-    Canvas(modifier) {
-        when (choice) {
-            ThemeChoice.SYSTEM -> {
-                clipRect(0f, 0f, size.width / 2f, size.height) { miniature(HeaterPalettes.dark, 0.5f) }
-                clipRect(size.width / 2f, 0f, size.width, size.height) { miniature(HeaterPalettes.light, 0.5f) }
-            }
-            else -> miniature(HeaterPalettes.forChoice(choice, false, glow, accent), 1f)
-        }
-    }
-}
-
-/** A tiny dashboard: backdrop, a card, a dial arc in the theme's heat colours and two text bars. */
-private fun DrawScope.miniature(tk: HeaterTokens, @Suppress("UNUSED_PARAMETER") share: Float) {
-    val w = size.width
-    val h = size.height
-    drawRect(tk.bg)
-    if (tk.isColourful || tk.isGlass) {
-        val gl = when {
-            tk.isGlass && tk.isDark -> glassGlows
-            tk.isGlass -> glassLightGlows
-            tk.isDark -> colourfulGlows
-            else -> colourfulLightGlows
-        }
-        drawCircle(gl[0].peak, w * 0.5f, Offset(w * 0.1f, h * 0.05f))
-        drawCircle(gl[1].peak, w * 0.4f, Offset(w * 0.95f, h * 0.5f))
-        drawCircle(gl[2].peak, w * 0.45f, Offset(w * 0.5f, h * 1.05f))
-    }
-    // the card
-    drawRoundRect(tk.surface.over(tk.bg), Offset(w * 0.08f, h * 0.62f), Size(w * 0.84f, h * 0.28f), androidx.compose.ui.geometry.CornerRadius(5f))
-    drawRoundRect(tk.line, Offset(w * 0.08f, h * 0.62f), Size(w * 0.84f, h * 0.28f), androidx.compose.ui.geometry.CornerRadius(5f), style = Stroke(1f))
-    drawRoundRect(tk.text, Offset(w * 0.16f, h * 0.70f), Size(w * 0.30f, h * 0.05f), androidx.compose.ui.geometry.CornerRadius(3f))
-    drawRoundRect(tk.muted, Offset(w * 0.16f, h * 0.79f), Size(w * 0.5f, h * 0.04f), androidx.compose.ui.geometry.CornerRadius(3f))
-    // the dial
-    val d = h * 0.46f
-    val tl = Offset(w / 2f - d / 2f, h * 0.08f)
-    val ring = Stroke(h * 0.085f, cap = StrokeCap.Round)
-    drawArc(tk.line, 135f, 270f, false, tl, Size(d, d), style = ring)
-    if (tk.isNeon) drawArc(tk.neonGlow.copy(alpha = 0.3f), 135f, 190f, false, tl, Size(d, d), style = Stroke(h * 0.16f, cap = StrokeCap.Round))
-    val stops = tk.arcStops
-    val brush = androidx.compose.ui.graphics.Brush.sweepGradient(
-        listOf(stops.first(), stops[stops.size / 2], stops.last(), stops.last()), Offset(w / 2f, h * 0.08f + d / 2f),
-    )
-    drawArc(brush, 135f, 190f, false, tl, Size(d, d), style = ring)
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NeonColours(vm: HeaterViewModel, glow: Color, accent: Color) {
-    val t = LocalHeaterTokens.current
-    var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    DisposableEffect(Unit) { onDispose { vm.discardNeonPreview() } }
-    Text("Neon colours", Modifier.padding(top = 12.dp, bottom = 6.dp), style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        NeonPreset.entries.forEach { p ->
-            val on = ColourMath.toHex(p.glow) == ColourMath.toHex(glow) && ColourMath.toHex(p.accent) == ColourMath.toHex(accent)
-            val shape = RoundedCornerShape(10.dp)
-            Row(
-                Modifier.heightIn(min = 44.dp).clip(shape).border(if (on) 2.dp else 1.dp, if (on) t.accent else t.line, shape)
-                    .semantics { role = Role.RadioButton; this.selected = on }
-                    .clickable { vm.saveNeon(p.glow, p.accent) }
-                    .padding(horizontal = 10.dp).testTag("preset_${p.name}"),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Box(Modifier.size(16.dp).clip(CircleShape).background(p.glow))
-                Box(Modifier.size(16.dp).clip(CircleShape).background(p.accent))
-                Text(p.name, style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal))
-            }
-        }
-    }
-    Text("Custom", Modifier.padding(top = 10.dp, bottom = 6.dp), style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ColourSwatch("Glow", glow, editing == "glow", "colour_glow") { editing = if (editing == "glow") null else "glow" }
-        ColourSwatch("Accent", accent, editing == "accent", "colour_accent") { editing = if (editing == "accent") null else "accent" }
-    }
-    when (editing) {
-        "glow" -> ColourPicker(glow, { vm.previewNeon(it, accent) }, { vm.saveNeon(it, accent) }, Modifier.padding(top = 8.dp))
-        "accent" -> ColourPicker(accent, { vm.previewNeon(glow, it) }, { vm.saveNeon(glow, it) }, Modifier.padding(top = 8.dp))
-        else -> {}
-    }
-}
-
-@Composable
-private fun ColourSwatch(name: String, colour: Color, on: Boolean, tag: String, onClick: () -> Unit) {
-    val t = LocalHeaterTokens.current
-    val shape = RoundedCornerShape(10.dp)
-    Row(
-        Modifier.heightIn(min = 44.dp).clip(shape).border(if (on) 2.dp else 1.dp, if (on) t.accent else t.line, shape)
-            .semantics(mergeDescendants = true) { role = Role.Button; this.selected = on; contentDescription = "$name colour ${ColourMath.toHex(colour)}" }
-            .clickable(onClick = onClick).padding(horizontal = 10.dp).testTag(tag),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(Modifier.size(22.dp).clip(CircleShape).background(colour).border(1.dp, t.line, CircleShape))
-        Text("$name  ${ColourMath.toHex(colour)}", style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontSize = 13.sp))
     }
 }
 
 // ------------------------------------------------------------------------------------------------ connection and programmes
 
+const val LEAVE_FINISH_HELP = "A shutdown, or a turbo with no end time, is finished first. A timed turbo or burn-off is not: the heater stays at full power until you open the app again, even if the time has run out."
 const val LEAVE_DISCONNECT_WARNING = "The heater keeps running at its current level — for example full power during turbo — until you open the app again; then the app finishes the programme."
 
 @Composable
@@ -468,7 +382,7 @@ private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement
             val mode = cfg.string("background_leave_mode", "finish")
             SettingRow(
                 "If a programme is running when you leave", stacked = true,
-                help = if (mode == "disconnect") LEAVE_DISCONNECT_WARNING else "Turbo, burn-off and shutdown are finished first; the app stays connected until that is done.",
+                help = if (mode == "disconnect") LEAVE_DISCONNECT_WARNING else LEAVE_FINISH_HELP,
                 warn = mode == "disconnect",
             ) {
                 ChoiceChips(
@@ -604,26 +518,35 @@ private fun litres(v: Double): String = if (v == Math.floor(v)) v.toInt().toStri
 private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, JsonElement>) {
     val t = LocalHeaterTokens.current
     val u = snap.usage
+    val tracking = cfg.bool("track_fuel_soot", true)
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     SettingsPanel("Fuel and run time") {
+        SettingRow(
+            "Track fuel and soot",
+            help = "Off: the tank stays full and the burner clean, nothing is estimated and there are no low fuel warnings. Your saved figures are kept for when you turn it back on.",
+        ) {
+            SettingSwitch(tracking, { vm.saveConfig(mapOf("track_fuel_soot" to JsonPrimitive(it))) }, "track_switch", "Track fuel and soot")
+        }
         if (u == null) {
             Note("Connect to a heater to track its fuel and run time.")
         } else {
-            Text(
-                "%.1f L left  ·  %d %% of %s L".format(java.util.Locale.ROOT, u.fuelLeftL, Math.round(u.fuelPct), litres(u.tankL)),
-                Modifier.padding(top = 2.dp),
-                style = TextStyle(color = if (u.low) t.dangerText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp),
-            )
-            Note(
-                "Counted from heat output while the app is connected." +
-                    (if (Math.abs(u.factor - 1) > 0.01) " Calibrated by ${Math.round(u.factor * 100)} % from your refills." else ""),
-            )
-            RefillRow(vm)
-            SettingRow("Set fuel left", help = "Correct the estimate after looking in the tank. Litres.", stacked = true) {
-                CommitField(litres(u.fuelLeftL), "Litres in the tank", "fuel_left_field") { s ->
-                    val v = parseNumber(s)
-                    if (v == null || v < 0) vm.message("Fuel left must be a number of litres.", error = true)
-                    else vm.run("set the fuel left") { it.setFuelLeft(v) }
+            if (tracking) {
+                Text(
+                    "%.1f L left  ·  %d %% of %s L".format(java.util.Locale.ROOT, u.fuelLeftL, Math.round(u.fuelPct), litres(u.tankL)),
+                    Modifier.padding(top = 2.dp),
+                    style = TextStyle(color = if (u.low) t.dangerText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                )
+                Note(
+                    "Counted from heat output while the app is connected." +
+                        (if (Math.abs(u.factor - 1) > 0.01) " Calibrated by ${Math.round(u.factor * 100)} % from your refills." else ""),
+                )
+                RefillRow(vm)
+                SettingRow("Set fuel left", help = "Correct the estimate after looking in the tank. Litres.", stacked = true) {
+                    CommitField(litres(u.fuelLeftL), "Litres in the tank", "fuel_left_field") { s ->
+                        val v = parseNumber(s)
+                        if (v == null || v < 0) vm.message("Fuel left must be a number of litres.", error = true)
+                        else vm.run("set the fuel left") { it.setFuelLeft(v) }
+                    }
                 }
             }
             SettingRow("Tank size", help = "Choose a preset or enter any custom capacity from 0.5 to 200 L. Syncs with the heater when supported.", stacked = true) {
@@ -651,21 +574,23 @@ private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, J
                     "fuel_type_",
                 ) { vm.setFuelType(it) }
             }
-            SettingRow("Soot buildup (estimate)", help = "%d %% · chamber & glow screen".format(Math.round(u.sootPct).toInt())) {
-                TapButton("Cleaned", Modifier.width(96.dp).testTag("reset_soot"), kind = ActionKind.Turbo) { vm.resetSoot() }
-            }
-            SettingRow("Fuel use (litres per hour)", help = "At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.", stacked = true) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    fun save(lo: Double?, hi: Double?) {
-                        if (lo == null || hi == null || lo <= 0 || hi <= 0) vm.message("Fuel use must be numbers of litres per hour.", error = true)
-                        else vm.run("set the fuel use") { it.setRates(lo, hi) }
+            if (tracking) {
+                SettingRow("Soot buildup (estimate)", help = "%d %% · chamber & glow screen".format(Math.round(u.sootPct).toInt())) {
+                    TapButton("Cleaned", Modifier.width(96.dp).testTag("reset_soot"), kind = ActionKind.Turbo) { vm.resetSoot() }
+                }
+                SettingRow("Fuel use (litres per hour)", help = "At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.", stacked = true) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        fun save(lo: Double?, hi: Double?) {
+                            if (lo == null || hi == null || lo <= 0 || hi <= 0) vm.message("Fuel use must be numbers of litres per hour.", error = true)
+                            else vm.run("set the fuel use") { it.setRates(lo, hi) }
+                        }
+                        CommitField("%.2f".format(java.util.Locale.ROOT, u.lphMin), "Level 1", "lph_min_field", Modifier.weight(1f)) { save(parseNumber(it), u.lphMax) }
+                        CommitField("%.2f".format(java.util.Locale.ROOT, u.lphMax), "Level 10", "lph_max_field", Modifier.weight(1f)) { save(u.lphMin, parseNumber(it)) }
                     }
-                    CommitField("%.2f".format(java.util.Locale.ROOT, u.lphMin), "Level 1", "lph_min_field", Modifier.weight(1f)) { save(parseNumber(it), u.lphMax) }
-                    CommitField("%.2f".format(java.util.Locale.ROOT, u.lphMax), "Level 10", "lph_max_field", Modifier.weight(1f)) { save(u.lphMin, parseNumber(it)) }
                 }
             }
         }
-        SettingRow("Low fuel warning at", stacked = true) {
+        if (tracking) SettingRow("Low fuel warning at", stacked = true) {
             val low = cfg.int("low_fuel_pct", 15)
             ChoiceChips(listOf(10 to "10 %", 15 to "15 %", 20 to "20 %", 25 to "25 %"), low.takeIf { it in listOf(10, 15, 20, 25) }, "low_fuel_") {
                 vm.saveConfig(mapOf("low_fuel_pct" to JsonPrimitive(it)))

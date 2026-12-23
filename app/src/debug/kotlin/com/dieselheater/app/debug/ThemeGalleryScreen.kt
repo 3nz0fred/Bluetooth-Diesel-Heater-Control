@@ -38,22 +38,16 @@ import com.dieselheater.app.ui.components.ReadingTile
 import com.dieselheater.app.ui.components.StatusHeader
 import com.dieselheater.app.ui.theme.HeaterTheme
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
-import com.dieselheater.app.ui.theme.NeonPreset
-import com.dieselheater.app.ui.theme.ThemeChoice
+import com.dieselheater.core.looks.Look
+import com.dieselheater.core.looks.Looks
 import com.dieselheater.core.programs.ProgramStatus
 
 /** One entry of the gallery's theme strip. */
-data class GalleryTheme(val label: String, val choice: ThemeChoice, val preset: NeonPreset? = null)
+data class GalleryTheme(val label: String, val look: Look)
 
-val GalleryThemes: List<GalleryTheme> = listOf(
-    GalleryTheme("Light", ThemeChoice.LIGHT),
-    GalleryTheme("Dark", ThemeChoice.DARK),
-    GalleryTheme("Colourful", ThemeChoice.COLOURFUL),
-    GalleryTheme("Colourful Light", ThemeChoice.COLOURFUL_LIGHT),
-    GalleryTheme("Glass", ThemeChoice.GLASS),
-    GalleryTheme("Glass Light", ThemeChoice.GLASS_LIGHT),
-) + NeonPreset.entries.map { GalleryTheme("Neon ${it.name}", ThemeChoice.NEON, it) } +
-    NeonPreset.entries.map { GalleryTheme("Neon Light ${it.name}", ThemeChoice.NEON_LIGHT, it) }
+val GalleryThemes: List<GalleryTheme> = listOf("dark", "light", "black").flatMap { mode ->
+    Looks.THEMES.map { GalleryTheme("${it.name} $mode", Look(mode, it.key, "glass")) }
+}
 
 /**
  * Debug-only: the dashboard parts (header + E-STOP, dial, phase tracker, reading tiles incl. a stale one,
@@ -61,10 +55,9 @@ val GalleryThemes: List<GalleryTheme> = listOf(
  * the debug source set, so it never ships in release builds.
  */
 @Composable
-fun ThemeGalleryScreen(initial: GalleryTheme = GalleryThemes[1], calm: Boolean = false, showSwitcher: Boolean = true) {
+fun ThemeGalleryScreen(initial: GalleryTheme = GalleryThemes[0], calm: Boolean = false, showSwitcher: Boolean = true) {
     var current by remember { mutableStateOf(initial) }
-    val preset = current.preset ?: NeonPreset.Synthwave
-    HeaterTheme(choice = current.choice, neonGlow = preset.glow, neonAccent = preset.accent, calm = calm) {
+    HeaterTheme(current.look, calm) {
         HeaterBackdrop {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 if (showSwitcher) Switcher(current) { current = it }
@@ -106,7 +99,7 @@ private fun Switcher(current: GalleryTheme, onPick: (GalleryTheme) -> Unit) {
 private fun DashboardParts() {
     val t = LocalHeaterTokens.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatusHeader("BYD-E04E7A", "Connected · AA66", onEStop = {})
+        StatusHeader("BYD-000000", "Connected · AA66", onEStop = {})
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Dial(
                 room = 21.4, target = 22.0, range = 8..36, mode = "temperature",

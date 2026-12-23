@@ -13,9 +13,9 @@ import androidx.compose.ui.unit.dp
 const val ENDING_HINT_TITLE = "Why did the heater go back to its previous setting?"
 
 const val ENDING_HINT_BODY =
-    "A turbo or burn-off is timed by this app. If the connection drops, or you leave the app, the app finishes the " +
-        "programme safely as soon as it can. That puts your previous level or target back, so the heater is never left " +
-        "at full power."
+    "Turbo and burn-off are run by this app, not by the heater. The programme ended while the app was away or out of " +
+        "range, so the app put your previous level or target back as soon as it could. Until then the heater stays at " +
+        "full power."
 
 const val ENDING_HINT_HOW =
     "To change this, open Settings and look at \"Stay connected in the background\" and \"If a programme is running when you leave\"."

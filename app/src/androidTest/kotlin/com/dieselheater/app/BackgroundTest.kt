@@ -63,7 +63,7 @@ class BackgroundTest {
     private val recorder = CoroutineScope(Dispatchers.Default)
 
     private val defaults = mapOf(
-        "theme" to JsonPrimitive("dark"),
+        "look_colour" to JsonPrimitive("ember"),
         "background_connection" to JsonPrimitive(true),
         "background_leave_mode" to JsonPrimitive("finish"),
     )
@@ -125,12 +125,12 @@ class BackgroundTest {
         awaitTrue("turbo", 30_000) { vm.snapshot.value.program?.program == "turbo" && vm.snapshot.value.state?.setLevel == 10 }
     }
 
-    /** What a dead process leaves: a turbo with 10 minutes to go for a heater that is not here, picked up again (link reconnecting). */
+    /** What a dead process leaves: a turbo with no end time (a timed one is left running on purpose) for a heater that is not here, picked up again (link reconnecting). */
     private fun resumeOwedTurboOutOfRange() {
         runBlocking { vm.disconnectNow() }
         val mono = SystemMono.now()
         val engine = ProgramEngine { AppConfig.load("{}") }
-        engine.startTurbo(HeaterState(powerOn = true, phase = "running", mode = "level", setLevel = 8), mono, 10.0)
+        engine.startTurbo(HeaterState(powerOn = true, phase = "running", mode = "level", setLevel = 8), mono, null)
         (app as HeaterApp).stores.program.save(
             SavedProgramme(SavedProgramme.VERSION, "AA:BB:CC:DD:EE:99", "Test heater", System.currentTimeMillis() / 1000.0, mono, engine.saveState()),
         )

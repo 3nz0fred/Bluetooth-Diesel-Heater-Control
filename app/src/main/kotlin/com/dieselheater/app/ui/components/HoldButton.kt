@@ -58,9 +58,8 @@ internal fun HeaterTokens.look(kind: ActionKind): ButtonLook = when (kind) {
     ActionKind.Burn -> burn
 }
 
-/** Rounded (16 dp) normally; cut top-left / bottom-right corners (8 dp) in Neon. */
 internal fun HeaterTokens.buttonShape(): Shape =
-    if (isNeon) CutCornerShape(topStart = NeonCut, topEnd = 0.dp, bottomEnd = NeonCut, bottomStart = 0.dp) else RoundedCornerShape(16.dp)
+    RoundedCornerShape(16.dp)
 
 /**
  * A button that fires only after being held for [holdMs] (default 600 ms), so a touch in a pocket can
@@ -93,21 +92,17 @@ fun HoldButton(
     val labelStyle = TextStyle(
         color = look.label,
         fontFamily = t.fonts.display,
-        fontWeight = if (t.isNeon) (if (kind == ActionKind.Main) FontWeight.Black else FontWeight.Bold) else FontWeight.Bold,
-        fontSize = if (t.isNeon) 11.sp else 13.sp,
-        letterSpacing = if (t.isNeon) 1.1.sp else 0.sp,
-        shadow = if (t.isNeon && kind != ActionKind.Main) androidx.compose.ui.graphics.Shadow(look.label, Offset.Zero, 10f) else null,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
     )
     val brush = remember(look.fillA, look.fillB) {
         if (look.fillA == look.fillB) null else Brush.horizontalGradient(listOf(look.fillA, look.fillB))
     }
     val progressTint = look.label.copy(alpha = 0.28f)
-    val glow = if (t.isNeon) look.fillA.takeIf { kind == ActionKind.Main } ?: look.border else Color.Transparent
 
     Box(
         modifier
             .alpha(if (enabled) 1f else DISABLED_ALPHA)           // a refused control must look refused (as TapButton)
-            .neonGlow(glow, 12.dp, shape, enabled = enabled && glow != Color.Transparent)
             .clip(shape)
             .drawBehind {
                 if (brush != null) drawRect(brush) else drawRect(look.fillA)
@@ -157,7 +152,7 @@ fun HoldButton(
             .padding(horizontal = 6.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(if (t.isNeon) label.uppercase() else label, style = labelStyle, textAlign = TextAlign.Center)
+        Text(label, style = labelStyle, textAlign = TextAlign.Center)
     }
 }
 

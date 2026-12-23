@@ -48,11 +48,9 @@ fun TapButton(
     val brush = remember(look.fillA, look.fillB) {
         if (look.fillA == look.fillB) null else Brush.horizontalGradient(listOf(look.fillA, look.fillB))
     }
-    val glow = if (t.isNeon) look.fillA.takeIf { kind == ActionKind.Main } ?: look.border else Color.Transparent
     Box(
         modifier
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
-            .neonGlow(glow, 12.dp, shape, enabled = enabled && glow != Color.Transparent)
             .clip(shape)
             .then(if (brush != null) Modifier.background(brush) else Modifier.background(look.fillA))
             .border(1.dp, if (look.border == Color.Transparent) Color.Transparent else look.border, shape)
@@ -66,15 +64,13 @@ fun TapButton(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            if (t.isNeon) label.uppercase() else label,
+            label,
             style = TextStyle(
                 color = look.label,
                 fontFamily = t.fonts.display,
-                fontWeight = if (t.isNeon) (if (kind == ActionKind.Main) FontWeight.Black else FontWeight.Bold) else FontWeight.Bold,
-                fontSize = if (t.isNeon) 11.sp else 13.sp,
-                letterSpacing = if (t.isNeon) 1.1.sp else 0.sp,
-                shadow = if (t.isNeon && kind != ActionKind.Main) androidx.compose.ui.graphics.Shadow(look.label, androidx.compose.ui.geometry.Offset.Zero, 10f) else null,
-            ),
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                            ),
             textAlign = TextAlign.Center,
         )
     }

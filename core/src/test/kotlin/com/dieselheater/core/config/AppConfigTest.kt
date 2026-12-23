@@ -12,7 +12,7 @@ class AppConfigTest {
     @Test
     fun `test_config_roundtrip`() {
         val cfg = AppConfig.load(null)
-        assertTrue(cfg.pin == 1234 && cfg.theme == "system")
+        assertTrue(cfg.pin == 1234 && cfg.theme == "glass")
         cfg.set("pin", n(4321))
         assertEquals(4321, AppConfig.load(cfg.toJson()).pin)
     }
@@ -26,7 +26,7 @@ class AppConfigTest {
     @Test
     fun `test_load_coerces_hand_edited_values`() {
         var cfg = AppConfig.load("""{"poll_interval_s": "abc", "pin": "12x", "theme": 5, "auto_connect": "yes"}""")
-        assertTrue(cfg.pollIntervalS == 1.0 && cfg.pin == 1234 && cfg.theme == "system")
+        assertTrue(cfg.pollIntervalS == 1.0 && cfg.pin == 1234 && cfg.theme == "glass")
         assertTrue(cfg.autoConnect)
         cfg = AppConfig.load("""{"poll_interval_s": "2", "pin": "0042"}""")
         assertTrue(cfg.pollIntervalS == 2.0 && cfg.pin == 42)
@@ -67,7 +67,7 @@ class AppConfigTest {
     fun `test_set_config_rejects_bad_values`() {
         val cfg = AppConfig.load(null)
         cfg.setConfig(mapOf("pin" to s("abc"), "theme" to s("purple")))
-        assertTrue(cfg.pin == 1234 && cfg.theme == "system")
+        assertTrue(cfg.pin == 1234 && cfg.theme == "glass")
     }
 
     @Test

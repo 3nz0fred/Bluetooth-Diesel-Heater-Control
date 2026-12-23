@@ -878,6 +878,7 @@ class HeaterController(
         usage?.let { u ->
             u.lowPct = config.lowFuelPct.toDouble()
             u.setFuelType(config.fuelType)
+            u.tracking = config.trackFuelSoot
             proto?.state?.let { u.refreshRate(it) }
         }
         publish()
@@ -1096,7 +1097,7 @@ class HeaterController(
                 }
             }
             usage = UsageTracker(if (demo) null else usageStoreFor?.invoke(address), address,
-                lowPct = config.lowFuelPct.toDouble()).also { it.setFuelType(config.fuelType) }
+                lowPct = config.lowFuelPct.toDouble()).also { it.setFuelType(config.fuelType); it.tracking = config.trackFuelSoot }
         }
         userDisconnect = false
         val t = transportFactory(address)
@@ -1221,7 +1222,7 @@ class HeaterController(
         if (!same || usage == null) {
             programs = ProgramEngine { config }
             usage = UsageTracker(if (target.demo) null else usageStoreFor?.invoke(address), address,
-                lowPct = config.lowFuelPct.toDouble())
+                lowPct = config.lowFuelPct.toDouble()).also { it.tracking = config.trackFuelSoot }
         }
         if (engine != null) programs.loadState(engine)
         if (notice != null) this.notice = notice

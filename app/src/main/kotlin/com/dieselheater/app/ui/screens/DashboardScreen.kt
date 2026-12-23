@@ -36,6 +36,7 @@ import com.dieselheater.app.ui.Haptics
 import com.dieselheater.app.ui.components.Dial
 import com.dieselheater.app.ui.components.EStopButton
 import com.dieselheater.app.ui.components.FaultBanner
+import com.dieselheater.app.ui.components.HeaterStill
 import com.dieselheater.app.ui.components.PhaseTracker
 import com.dieselheater.app.ui.components.ProgramCard
 import com.dieselheater.app.ui.LocalCornerInsets
@@ -49,7 +50,7 @@ import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.core.controller.Snapshot
 
 /**
- * The Heater tab while a heater is showing. Phone: one column. Medium and expanded widths ([twoPane]): the dial,
+ * The classic Heater tab, for calm mode and phones that cannot draw the live picture (see [LiveDashboard]). Phone: one column. Medium and expanded widths ([twoPane]): the dial,
  * its status line and the phase tracker on the left; actions, the programme card, mode, readings and fuel on the right.
  * What is not live (no recent reading, or the link is down) is dimmed and its controls are off; a pending change is
  * shown as pending, never as done.
@@ -58,38 +59,18 @@ import com.dieselheater.core.controller.Snapshot
 fun DashboardScreen(vm: HeaterViewModel, twoPane: Boolean) {
     val snap by vm.snapshot.collectAsState()
     val state = snap.state ?: return
-    var confirmDisconnect by rememberSaveable { mutableStateOf<String?>(null) }
-    val ctx = LocalContext.current
-
-    val header: @Composable () -> Unit = {
-        DashboardHeader(
-            snap,
-            onDisconnect = {
-                val warn = disconnectWarning(snap)
-                if (warn != null) confirmDisconnect = warn else vm.disconnect()
-            },
-            onEStop = {
-                Haptics.strongBuzz(ctx)
-                vm.emergencyStop()
-            },
-        )
-    }
-    val banners: @Composable () -> Unit = {
-        Banners(snap, vm)
-        if (!state.errorText.isNullOrEmpty()) {
-            FaultBanner(state.errorCode, state.errorText!!, Modifier.padding(horizontal = 14.dp))
-        }
-    }
-
     Column(Modifier.fillMaxSize().testTag(if (twoPane) "dashboard_two_pane" else "dashboard_one_pane")) {
-        header()
+        DashboardHeader(vm, snap)
         if (twoPane) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { banners() }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { Banners(snap, vm) }
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(
                     Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                ) { DialSection(vm, snap) }
+                ) {
+                    DialSection(vm, snap)
+                    DashboardStill(snap)
+                }
                 Column(
                     Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -100,28 +81,20 @@ fun DashboardScreen(vm: HeaterViewModel, twoPane: Boolean) {
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                banners()
+                Banners(snap, vm)
                 DialSection(vm, snap)
-                ControlsSection(vm, snap)
+                ControlsSection(vm, snap, still = true)
                 Box(Modifier.padding(bottom = 8.dp))
             }
         }
-    }
-
-    confirmDisconnect?.let { question ->
-        AlertDialog(
-            onDismissRequest = { confirmDisconnect = null },
-            title = { Text("Disconnect?") },
-            text = { Text(question) },
-            confirmButton = { TextButton(onClick = { confirmDisconnect = null; vm.disconnect() }) { Text("Disconnect") } },
-            dismissButton = { TextButton(onClick = { confirmDisconnect = null }) { Text("Stay connected") } },
-        )
     }
 }
 
 /** Name and link state on the left; Disconnect and E-STOP (always visible while connected) on the right. */
 @Composable
-private fun DashboardHeader(snap: Snapshot, onDisconnect: () -> Unit, onEStop: () -> Unit) {
+internal fun DashboardHeader(vm: HeaterViewModel, snap: Snapshot) {
+    val ctx = LocalContext.current
+    var confirmDisconnect by rememberSaveable { mutableStateOf<String?>(null) }
     val t = LocalHeaterTokens.current
     val corners = LocalCornerInsets.current
     val name = snap.device?.name ?: "Heater"
@@ -138,10 +111,7 @@ private fun DashboardHeader(snap: Snapshot, onDisconnect: () -> Unit, onEStop: (
         Column(Modifier.weight(1f)) {
             Text(
                 name,
-                style = if (t.isNeon) TextStyle(
-                    color = t.accentText, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.6.sp,
-                    shadow = androidx.compose.ui.graphics.Shadow(t.neonAccent, androidx.compose.ui.geometry.Offset.Zero, 16f),
-                ) else TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp),
                 maxLines = 1,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -153,14 +123,29 @@ private fun DashboardHeader(snap: Snapshot, onDisconnect: () -> Unit, onEStop: (
                 Text(link, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp), maxLines = 1)
             }
         }
-        LinkText("Disconnect", onDisconnect)
-        EStopButton(onEStop)
+        LinkText("Disconnect", {
+            val warn = disconnectWarning(snap)
+            if (warn != null) confirmDisconnect = warn else vm.disconnect()
+        })
+        EStopButton({
+            Haptics.strongBuzz(ctx)
+            vm.emergencyStop()
+        })
+    }
+    confirmDisconnect?.let { question ->
+        AlertDialog(
+            onDismissRequest = { confirmDisconnect = null },
+            title = { Text("Disconnect?") },
+            text = { Text(question) },
+            confirmButton = { TextButton(onClick = { confirmDisconnect = null; vm.disconnect() }) { Text("Disconnect") } },
+            dismissButton = { TextButton(onClick = { confirmDisconnect = null }) { Text("Stay connected") } },
+        )
     }
 }
 
-/** Stale / out-of-range note, the controller's notice, and a connection hint. */
+/** Stale / out-of-range note, the controller's notice, and the heater's fault. */
 @Composable
-private fun Banners(snap: Snapshot, vm: HeaterViewModel) {
+internal fun Banners(snap: Snapshot, vm: HeaterViewModel) {
     val t = LocalHeaterTokens.current
     val msgStyle = TextStyle(color = t.text, fontFamily = t.fonts.body, fontSize = 13.sp)
     Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,6 +163,8 @@ private fun Banners(snap: Snapshot, vm: HeaterViewModel) {
         snap.notice?.let { n ->
             StatusNote(n, msgStyle, danger = false, action = "Dismiss", onAction = vm::clearNotice)
         }
+        val fault = snap.state?.errorText
+        if (!fault.isNullOrEmpty()) FaultBanner(snap.state?.errorCode, fault)
     }
 }
 
@@ -213,6 +200,11 @@ private fun DialSection(vm: HeaterViewModel, snap: Snapshot) {
     )
     PhaseTracker(s.phase, Modifier.alpha(if (live) 1f else 0.55f))
 }
+
+/** The still drawing of the heater: under the dial when there are two panes, below the controls on a phone. */
+@Composable
+internal fun DashboardStill(snap: Snapshot, modifier: Modifier = Modifier.padding(horizontal = 14.dp)) =
+    HeaterStill(snap, modifier.alpha(if (snap.controllable) 1f else 0.55f))
 
 /** app.js `statusText`. */
 internal fun statusText(snap: Snapshot): String {

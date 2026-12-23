@@ -38,7 +38,7 @@ private object EmberSeeds {
 
 /**
  * Embers rising from the flame while the heater burns: each has its own speed, size, sideways wander and
- * fade, and the number and reach grow with [intensity] (0..1). Neon draws them as small squares.
+ * fade, and the number and reach grow with [intensity] (0..1).
  * Draws nothing at all when calm. Fill the dial's box with it.
  */
 @Composable
@@ -47,8 +47,8 @@ fun Sparks(modifier: Modifier = Modifier, originY: Float = 0.5f, intensity: Floa
     if (calm) return
     val t = LocalHeaterTokens.current
     val light = !t.isDark
-    val hot = if (t.isNeon) t.neonAccent else if (light) Color(0xFFFF9A1F) else Color(0xFFFFD36A)
-    val cool = if (t.isNeon) t.neonGlow else if (t.isColourful) Color(0xFFFF2D8A) else if (light) Color(0xFFD62F1F) else Color(0xFFFF4D2D)
+    val hot = if (light) Color(0xFFFF9A1F) else Color(0xFFFFD36A)
+    val cool = if (light) Color(0xFFD62F1F) else Color(0xFFFF4D2D)
     val inten = androidx.compose.runtime.rememberUpdatedState(intensity.coerceIn(0f, 1f))
     Canvas(modifier.graphicsLayer {}) {
         val d = density
@@ -69,13 +69,8 @@ fun Sparks(modifier: Modifier = Modifier, originY: Float = 0.5f, intensity: Floa
             val r = (0.9f + 1.7f * EmberSeeds.size[i]) * (1f - 0.55f * u) * d
             val col = lerp(hot, cool, u)
             val c = Offset(x, y)
-            if (t.isNeon) {
-                val s = r * 1.6f
-                drawRect(col.copy(alpha = a.coerceIn(0f, 1f)), Offset(x - s / 2f, y - s / 2f), Size(s, s))
-            } else {
-                if (!light) drawCircle(col.copy(alpha = (a * 0.22f).coerceIn(0f, 1f)), radius = r * 3.2f, center = c)
-                drawCircle(col.copy(alpha = a.coerceIn(0f, 1f)), radius = r, center = c)
-            }
+            if (!light) drawCircle(col.copy(alpha = (a * 0.22f).coerceIn(0f, 1f)), radius = r * 3.2f, center = c)
+            drawCircle(col.copy(alpha = a.coerceIn(0f, 1f)), radius = r, center = c)
         }
     }
 }
@@ -85,7 +80,7 @@ private val ShimmerCos = FloatArray(SHIMMER_STEPS + 1) { cos(it * 2.0 * PI / SHI
 private val ShimmerSin = FloatArray(SHIMMER_STEPS + 1) { sin(it * 2.0 * PI / SHIMMER_STEPS).toFloat() }
 
 /**
- * Heat haze behind the dial while it burns: a warm glow pulsing inside the arc and (outside Neon) two
+ * Heat haze behind the dial while it burns: a warm glow pulsing inside the arc and two
  * faintly wobbling rings, like air over a hot surface. Strength follows [intensity]. Not drawn when calm.
  * Draw it FIRST in the dial box (it is in the dial's 240-unit coordinate system).
  */
@@ -95,8 +90,8 @@ fun HeatShimmer(modifier: Modifier = Modifier, intensity: Float = 0.6f, clock: S
     if (calm) return
     val t = LocalHeaterTokens.current
     val light = !t.isDark
-    val warm = if (t.isNeon) t.neonGlow else if (t.isColourful) Color(0xFFFF4DA6) else Color(0xFFFF8A2B)
-    val gain = if (light) 0.5f else if (t.isNeon) 0.6f else 1f
+    val warm = Color(0xFFFF8A2B)
+    val gain = if (light) 0.5f else 1f
     val brush = remember(warm) {
         Brush.radialGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 0.9f to warm, 1f to Color.Transparent, center = Offset(120f, 120f), radius = 112f)
     }
@@ -110,7 +105,7 @@ fun HeatShimmer(modifier: Modifier = Modifier, intensity: Float = 0.6f, clock: S
         val pulse = 0.5f + 0.5f * sin(tt * 2.4f)
         scale(k, k, pivot = Offset.Zero) {
             drawCircle(brush, radius = 112f, center = Offset(120f, 120f), alpha = (0.14f + 0.22f * lv) * (0.65f + 0.35f * pulse) * gain)
-            if (!t.isNeon) {
+            run {
                 for (r in 0 until 2) {
                     ring.reset()
                     val base = 113.5f - r * 1.6f

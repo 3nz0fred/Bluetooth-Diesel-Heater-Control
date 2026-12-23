@@ -5,23 +5,21 @@ import androidx.compose.ui.graphics.compositeOver
 import com.dieselheater.app.ui.components.DISABLED_ALPHA
 import com.dieselheater.app.ui.theme.HeaterPalettes
 import com.dieselheater.app.ui.theme.HeaterTokens
-import com.dieselheater.app.ui.theme.NeonPreset
-import com.dieselheater.app.ui.theme.ThemeChoice
 import com.dieselheater.app.ui.theme.contrast
+import com.dieselheater.app.ui.theme.lookOf
+import com.dieselheater.core.looks.Look
+import com.dieselheater.core.looks.Looks
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class ContrastTest {
+    /** Every look the settings offer, and custom colours the picker allows that are hard to work with. */
     private fun allThemes(): Map<String, HeaterTokens> = buildMap {
-        put("Light", HeaterPalettes.light)
-        put("Dark", HeaterPalettes.dark)
-        put("Colourful", HeaterPalettes.colourful)
-        put("Colourful Light", HeaterPalettes.colourfulLight)
-        put("Glass", HeaterPalettes.glass)
-        put("Glass Light", HeaterPalettes.glassLight)
-        NeonPreset.entries.forEach { put("Neon-${it.name}", HeaterPalettes.neon(it.glow, it.accent)) }
-        NeonPreset.entries.forEach { put("NeonLight-${it.name}", HeaterPalettes.neonLight(it.glow, it.accent)) }
+        for (mode in listOf("light", "dark", "black")) for (surface in listOf("glass", "flat")) {
+            for (theme in Looks.THEMES) put("$mode ${theme.key} $surface", HeaterPalettes.of(Look(mode, theme.key, surface)))
+            for (c in listOf("#000000", "#ffffff", "#000080", "#ffff80", "#998888")) put("$mode $c $surface", HeaterPalettes.of(Look(mode, "custom", surface, c)))
+        }
     }
 
     private fun check(failures: MutableList<String>, theme: String, what: String, fg: Color, bg: Color, min: Double = 4.5) {
@@ -33,7 +31,7 @@ class ContrastTest {
     fun every_theme_text_pairs_meet_4_5() {
         val failures = mutableListOf<String>()
         for ((name, t) in allThemes()) {
-            // Every place the backdrop can be (the Colourful gradient has three peaks).
+            // Every place the backdrop can be.
             for ((i, back) in t.backdrops.withIndex()) {
                 val surface = t.surface.compositeOver(back)
                 val tag = "backdrop#$i"
@@ -92,69 +90,11 @@ class ContrastTest {
     }
 
     @Test
-    fun custom_neon_colours_are_lifted_to_stay_legible() {
-        val failures = mutableListOf<String>()
-        // Very dark picks, which the colour picker allows.
-        for ((g, a) in listOf(Color(0xFF000080) to Color(0xFF000040), Color.Black to Color.Black, Color(0xFF200010) to Color(0xFF101010))) {
-            val t = HeaterPalettes.neon(g, a)
-            val name = "custom"
-            for (back in t.backdrops) {
-                val surface = t.surface.compositeOver(back)
-                check(failures, name, "muted/bg", t.muted.compositeOver(back), back)
-                check(failures, name, "accentText/surface", t.accentText.compositeOver(surface), surface)
-            }
-            check(failures, name, "onAccent/accent", t.onAccent, t.accent)
-            check(failures, name, "onDanger/dangerFill", t.onDanger, t.dangerFill)
+    fun system_follows_the_phone_and_the_other_modes_do_not() {
+        for (dark in listOf(true, false)) {
+            assertEquals(dark, HeaterPalettes.of(lookOf("system", "ocean", "glass", "#ff8a3d", dark)).isDark)
+            assertEquals(false, HeaterPalettes.of(lookOf("light", "ocean", "glass", "#ff8a3d", dark)).isDark)
+            assertEquals(Color.Black, HeaterPalettes.of(lookOf("black", "ocean", "glass", "#ff8a3d", dark)).bg)
         }
-        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
-    }
-
-    @Test
-    fun custom_neon_light_colours_are_lifted_to_stay_legible() {
-        val failures = mutableListOf<String>()
-        // Very bright/light and mid-tone picks, which the colour picker allows.
-        val picks = listOf(
-            Color(0xFFFFFF80) to Color(0xFFE0FFFF),
-            Color.White to Color.White,
-            Color(0xFFFFD0E0) to Color(0xFFD0FFE0),
-            Color(0xFF998888) to Color(0xFF88AAFF),
-        )
-        for ((g, a) in picks) {
-            val t = HeaterPalettes.neonLight(g, a)
-            val name = "custom-light"
-            for (back in t.backdrops) {
-                val surface = t.surface.compositeOver(back)
-                check(failures, name, "muted/bg", t.muted.compositeOver(back), back)
-                check(failures, name, "muted/surface", t.muted.compositeOver(surface), surface)
-                check(failures, name, "accentText/bg", t.accentText.compositeOver(back), back)
-                check(failures, name, "accentText/surface", t.accentText.compositeOver(surface), surface)
-                for ((bn, b) in listOf("main" to t.main, "turbo" to t.turbo, "burn" to t.burn)) {
-                    check(failures, name, "$bn label/fillA", b.label, b.fillA.compositeOver(back))
-                    check(failures, name, "$bn label/fillB", b.label, b.fillB.compositeOver(back))
-                }
-            }
-            check(failures, name, "onAccent/accent", t.onAccent, t.accent)
-            check(failures, name, "onDanger/dangerFill", t.onDanger, t.dangerFill)
-        }
-        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
-    }
-
-    @Test
-    fun all_nine_themes_resolve_from_config() {
-        val expectedLight = setOf(
-            ThemeChoice.LIGHT, ThemeChoice.COLOURFUL_LIGHT, ThemeChoice.NEON_LIGHT, ThemeChoice.GLASS_LIGHT,
-        )
-        for (choice in ThemeChoice.entries) {
-            assertEquals(choice, ThemeChoice.fromConfig(choice.configKey))
-            if (choice != ThemeChoice.SYSTEM) {
-                val darkSys = HeaterPalettes.forChoice(choice, systemDark = true, NeonPreset.Synthwave.glow, NeonPreset.Synthwave.accent)
-                val lightSys = HeaterPalettes.forChoice(choice, systemDark = false, NeonPreset.Synthwave.glow, NeonPreset.Synthwave.accent)
-                assertEquals(choice !in expectedLight, darkSys.isDark, choice.configKey)
-                assertEquals(choice !in expectedLight, lightSys.isDark, choice.configKey)
-            }
-        }
-        assertEquals(ThemeChoice.SYSTEM, ThemeChoice.fromConfig("unknown"))
-        assertEquals(false, HeaterPalettes.forChoice(ThemeChoice.SYSTEM, systemDark = false, NeonPreset.Synthwave.glow, NeonPreset.Synthwave.accent).isDark)
-        assertEquals(true, HeaterPalettes.forChoice(ThemeChoice.SYSTEM, systemDark = true, NeonPreset.Synthwave.glow, NeonPreset.Synthwave.accent).isDark)
     }
 }

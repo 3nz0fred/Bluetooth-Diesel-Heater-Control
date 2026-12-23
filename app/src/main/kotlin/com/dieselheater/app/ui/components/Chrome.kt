@@ -44,22 +44,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dieselheater.app.ui.theme.HeaterTokens
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
-import com.dieselheater.app.ui.theme.liftToLegible
 
 /**
  * EMERGENCY STOP. One tap (a stop must never be harder to do than a start): solid red with a white
- * label >= 4.5:1; in Neon a glowing red outline on near-black. Always >= 48 dp tall.
+ * label >= 4.5:1 in every look. Always >= 48 dp tall.
  */
 @Composable
 fun EStopButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val t = LocalHeaterTokens.current
-    val shape = if (t.isNeon) CutCornerShape(topStart = NeonCut, topEnd = 0.dp, bottomEnd = NeonCut, bottomStart = 0.dp) else RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier
-            .neonGlow(t.dangerText, 6.dp, shape, enabled = t.isNeon)
             .clip(shape)
             .background(t.dangerFill)
-            .border(if (t.isNeon) 1.5.dp else 0.dp, if (t.isNeon) t.dangerText else Color.Transparent, shape)
             .clickable(role = Role.Button, onClickLabel = "Emergency stop", onClick = onClick)
             .semantics { contentDescription = "Emergency stop" }
             .heightIn(min = 48.dp)
@@ -72,7 +69,7 @@ fun EStopButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
             style = TextStyle(
                 color = t.onDanger, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 11.sp,
                 letterSpacing = 0.5.sp,
-                shadow = if (t.isNeon) Shadow(t.dangerText, Offset.Zero, 10f) else null,
+                shadow = null,
             ),
         )
     }
@@ -86,10 +83,7 @@ fun StatusHeader(name: String, link: String, onEStop: () -> Unit, modifier: Modi
         Column {
             Text(
                 name,
-                style = if (t.isNeon) TextStyle(
-                    color = t.accentText, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.6.sp,
-                    shadow = Shadow(t.neonAccent, Offset.Zero, 8f),
-                ) else TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp),
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Canvas(Modifier.size(7.dp)) {
@@ -126,33 +120,23 @@ private fun NavEntry(icon: NavIcon, label: String, on: Boolean, onClick: () -> U
         Canvas(Modifier.size(20.dp)) {
             val k = size.width / 24f
             val colour = if (on) {
-                if (t.isNeon) {
-                    if (t.isDark) t.neonGlow else liftToLegible(t.neonGlow, t.backdrops, Color(0xFF0F0921), 3.0)
-                } else t.accent
+                t.accent
             } else t.muted
             scale(k, k, pivot = Offset.Zero) {
-                if (on && t.isNeon) drawPath(path, colour.copy(alpha = 0.3f), style = NavGlowStroke)
                 drawPath(path, colour, style = NavStroke)
             }
         }
         Text(
-            if (t.isNeon) label.uppercase() else label,
+            label,
             style = TextStyle(
                 color = if (on) t.text else t.muted,
-                fontFamily = if (t.isNeon) t.fonts.display else t.fonts.body,
+                fontFamily = t.fonts.body,
                 fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
-                fontSize = if (t.isNeon) 8.sp else 10.sp, letterSpacing = if (t.isNeon) 1.sp else 0.sp,
-                shadow = if (on && t.isNeon) Shadow(t.neonGlow, Offset.Zero, 12f) else null,
+                fontSize = 10.sp, letterSpacing = 0.sp,
+                shadow = null,
             ),
         )
     }
-}
-
-private fun navBackground(t: HeaterTokens): Color = when {
-    t.isNeon -> if (t.isDark) Color(0xE605020C) else Color(0xE6F2F4FC)
-    t.isGlass -> if (t.isDark) Color(0xCC0D1728) else Color(0xD9EAF1FA)
-    t.isColourful && !t.isDark -> Color(0xE8F6F1FF)
-    else -> t.surface
 }
 
 /** Bottom navigation (mockup `.nav`): label + 20 dp line icon; the selected one in the accent. */
@@ -162,10 +146,9 @@ fun HeaterNavBar(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (I
     val corners = LocalCornerInsets.current
     Row(
         modifier.fillMaxWidth()
-            .background(navBackground(t))
-            .border(1.dp, t.line)
-            .absolutePadding(left = corners.bottomLeft, right = corners.bottomRight)
-            .padding(top = 6.dp, bottom = 10.dp),
+            .absolutePadding(left = 10.dp + corners.bottomLeft / 2, right = 10.dp + corners.bottomRight / 2, bottom = 8.dp)
+            .glass(24.dp, RoundedCornerShape(24.dp))
+            .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceAround,
     ) {
         items.forEachIndexed { i, (icon, label) -> NavEntry(icon, label, i == selected, { onSelect(i) }) }
@@ -179,9 +162,9 @@ fun HeaterNavRail(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (
     val corners = LocalCornerInsets.current
     Column(
         modifier.fillMaxHeight()
-            .background(navBackground(t))
-            .border(1.dp, t.line)
-            .padding(start = 4.dp, end = 4.dp, top = 12.dp + corners.railTop, bottom = 12.dp + corners.railBottom),
+            .padding(start = 8.dp, end = 4.dp, top = 8.dp + corners.railTop / 2, bottom = 8.dp + corners.railBottom / 2)
+            .glass(24.dp, RoundedCornerShape(24.dp))
+            .padding(horizontal = 4.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {

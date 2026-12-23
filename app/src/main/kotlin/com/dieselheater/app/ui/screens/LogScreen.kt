@@ -151,8 +151,8 @@ fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            if (t.isNeon) "LOG" else "Log",
-            style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = if (t.isNeon) 1.6.sp else 0.sp),
+            "Log",
+            style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = 0.sp),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TapButton("Export", Modifier.weight(1f).testTag("log_export"), kind = ActionKind.Turbo, enabled = !off) {
@@ -283,10 +283,10 @@ private fun DiagnosticsFactsPanel(snap: Snapshot, open: Boolean, onToggle: () ->
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                if (t.isNeon) "DIAGNOSTICS FACTS" else "Diagnostics facts",
+                "Diagnostics facts",
                 style = TextStyle(
                     color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold,
-                    fontSize = if (t.isNeon) 12.sp else 14.sp, letterSpacing = if (t.isNeon) 1.sp else 0.sp,
+                    fontSize = 14.sp, letterSpacing = 0.sp,
                 ),
             )
             Text(if (open) "Hide" else "Show", style = TextStyle(color = t.accentText, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp))

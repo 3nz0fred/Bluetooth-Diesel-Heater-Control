@@ -16,15 +16,20 @@ An open-source **Android Bluetooth Low Energy (BLE) controller** for **2 kW, 5 k
 - **Looking for Windows?** See the companion [Bluetooth Diesel Heater Control for Windows](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows).
 
 <p align="center">
-<img src="docs/screenshots/v25-glass.png" alt="Bluetooth Diesel Heater Control for Android v2.6.5 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and emergency stop" width="280">
+<img src="docs/screenshots/v30-heater.png" alt="Version 3.0.1 Heater tab: a live cutaway of the heater burning, with readings and controls on glass panels" width="32%">
+<img src="docs/screenshots/v30-fuel.png" alt="Fuel section: the glass tank" width="32%">
+<img src="docs/screenshots/v30-soot.png" alt="Soot section: inside the burner" width="32%">
 </p>
 
 <p align="center">
-<img src="docs/screenshots/v25-glass-light.png" alt="Glass Light theme" width="19%">
-<img src="docs/screenshots/v25-colourful.png" alt="Colourful Dark theme" width="19%">
-<img src="docs/screenshots/v25-colourful-light.png" alt="Colourful Light theme" width="19%">
-<img src="docs/screenshots/v25-neon.png" alt="Neon Dark Synthwave theme" width="19%">
-<img src="docs/screenshots/v25-neon-light.png" alt="Neon Light Synthwave theme" width="19%">
+<img src="docs/screenshots/v30-light.png" alt="Light Ocean look" width="24%">
+<img src="docs/screenshots/v30-black.png" alt="Black Ember look with flat panels" width="24%">
+<img src="docs/screenshots/v30-calm.png" alt="Calm mode: the classic dial with a still drawing of the heater" width="24%">
+<img src="docs/screenshots/v30-settings.png" alt="Look picker in Settings" width="24%">
+</p>
+
+<p align="center">
+<img src="docs/screenshots/v30-fold.png" alt="Two-pane layout on a foldable" width="60%">
 </p>
 
 ## Installing
@@ -61,15 +66,15 @@ your phone's maker:
 
 ## Using it
 1. **Hold Start** for about half a second. A quick tap does nothing, so an accidental pocket touch can't start the heater.
-2. Drag the notch on the dial to set the target (Thermostat mode), or pick a level (Fixed level mode).
+2. Set the target with − and + (Thermostat mode; in Calm mode you can also drag the notch on the dial), or pick a level (Fixed level mode).
 3. **Tap Stop** to shut down. The heater runs its burn-off (if enabled), cuts fuel, cools the fan, then goes to standby. Tap Stop again during the burn-off to stop now.
 4. If anything looks wrong, press **Emergency stop**. It is always on the Heater screen and in the notification.
 
 | Area | What you get |
 |---|---|
-| Heater | Room-temperature dial, hold-to-start, Stop, Thermostat / Fixed level mode, run phase (standby → self-test → ignition → heating → cool-down), heat exchanger temperature, supply voltage, fuel estimate, animated speed-reactive **Fuel Tank** & **Soot buildup** cards, fault banner with plain-language fault text, pending and out-of-range states. "More readings" shows CO, altitude, run time left, heater clock and run-time totals |
+| Heater | A live cutaway of the heater driven by its own readings, room temperature, hold-to-start, Stop, Thermostat / Fixed level mode, run phase (standby → self-test → ignition → heating → cool-down), heat exchanger temperature, supply voltage, fuel estimate, fault banner with plain-language fault text, pending and out-of-range states. Swipe up for the **fuel tank**, the **soot** in the burner, and CO, altitude, run time left, heater clock and run-time totals. Drag sideways to turn the heater |
 | History | Room and target, heat exchanger and supply voltage over 5, 15 or 60 minutes |
-| Settings | Every setting the heater reports (units, language, pump type, sensor offset, auto start/stop, backlight, timers, clock sync), programmes, unified **Tank size** (presets `5 L`–`50 L` + custom `0.5–200 L`, synced with the heater when supported), 5 fuel types & soot reset, 9 themes (System + Dark & Light editions of Standard, Colourful, Neon, Glass), PIN, Sunster Neo password, refresh rate, reconnect on launch, an address override under Advanced, and the **Keep a diagnostics log** switch |
+| Settings | Every setting the heater reports (units, language, pump type, sensor offset, auto start/stop, backlight, timers, clock sync), programmes, unified **Tank size** (presets `5 L`–`50 L` + custom `0.5–200 L`, synced with the heater when supported), 5 fuel types & soot reset, looks, Calm mode, fuel and soot tracking, PIN, Sunster Neo password, refresh rate, reconnect on launch, an address override under Advanced, and the **Keep a diagnostics log** switch |
 | Log | Collapsible **Diagnostics facts** summary plus live log of every Bluetooth frame sent and received, with decoded notes. Export as a text file or share it, and clear it. With **Keep a diagnostics log** off, no frames are recorded |
 | Info | App version and build, the connected heater and its protocol, the MIT licence, third-party notices, links, and the updater (see [Updates](#updates)) |
 
@@ -78,8 +83,12 @@ value the heater hasn't reported.
 
 The layout keeps clear of rounded screen corners and camera cut-outs on every device, automatically.
 
-### Themes
-Pick from **9 themes** in Settings: **System** (follows your phone's light or dark setting), Dark editions (**Dark**, **Colourful**, **Neon**, **Glass Dark**), and Light editions (**Light**, **Colourful Light**, **Neon Light**, **Glass Light**). Neon has five presets (Synthwave, Acid, Blade, Ice and Inferno) plus custom glow and accent colour pickers. The flame, glow plug and fan are animated and follow the heater level. **Calm visuals** makes them still icons with no sparks, prism drift, or glow effects. The app also follows Android's "Remove animations" setting.
+### Looks
+**Settings → Appearance** picks **System**, **Light**, **Dark** or **Black**, then a colour theme on top: **Ember** (default), Amber, Sunset, Forest, Ocean, Colourful, Slate, Graphite, High contrast, or your own colour. Panels are **Glass** or **Flat**. The picker shows the text contrast of the look you chose.
+
+**Calm mode** swaps the live heater for the classic dial and a still drawing: nothing moves, and it uses the least power. It also comes on when Android's "Remove animations" setting is on, or when the phone can't draw the live picture.
+
+**Track fuel and soot** (Settings → Fuel and run time) can be turned off. The tank then stays full and the burner clean, and nothing is estimated.
 
 ### Programmes and safety
 | Control | What it does |
@@ -99,7 +108,7 @@ While connected, a silent, ongoing notification shows the phase, room temperatur
 target, whether the heater is in range, and any programme countdown. It has **Stop** and
 **Emergency stop** buttons. It never has a Start button.
 
-- **Stay connected in the background** (Settings, on by default): turn it off to disconnect from the heater and drop the notification when you leave the app (locking the phone counts as leaving). Coming back reconnects. With it off, choose what happens to a running turbo, burn-off or shutdown: **Finish it first** (the app sends the ending, then disconnects) or **Disconnect at once** (the heater keeps its level until you open the app, then the app finishes the programme). An emergency stop always finishes first.
+- **Stay connected in the background** (Settings, on by default): turn it off to disconnect from the heater and drop the notification when you leave the app (locking the phone counts as leaving). Coming back reconnects. With it off, choose what happens to a running turbo, burn-off or shutdown: **Finish it first** (the app ends a shutdown or an open-ended turbo, then disconnects; a timed turbo or burn-off is left running, so the heater stays at full power until you open the app again) or **Disconnect at once** (the heater keeps its level until you open the app, then the app finishes the programme). An emergency stop always finishes first.
 - **Quiet reconnect:** if the heater goes out of range, the app reconnects by itself as soon as it is seen again.
 - **Endings out of range:** if a turbo or burn-off ends while the heater is out of range, the ending is sent the moment the link is back. The phone vibrates once when the link drops during a programme, so you know the heater is still at its programme level.
 - **Alerts (vibrate):** a fault code appears, fuel is low, supply voltage is low, CO is high, a programme finishes or fails, or an emergency stop is confirmed or fails. Each one alerts once per occurrence.
@@ -174,6 +183,6 @@ Copyright (c) 2026 3nz0fred.
 
 This app is released under the MIT Licence; see [LICENSE](LICENSE).
 
-- The bundled fonts (Inter, Rajdhani, Orbitron) are licensed under the SIL Open Font License 1.1.
+- The bundled font (Inter) is licensed under the SIL Open Font License 1.1.
   Their licence texts are in `app/src/main/assets/licenses/`.
 - Third-party libraries and their licences are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

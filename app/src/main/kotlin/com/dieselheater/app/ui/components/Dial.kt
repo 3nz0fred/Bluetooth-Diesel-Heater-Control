@@ -26,7 +26,7 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -62,18 +62,14 @@ import kotlin.math.sin
 private const val START_DEG = DialMath.START_DEG
 private const val SWEEP_DEG = DialMath.SWEEP_DEG
 
-private val HaloColours = listOf(
-    Color(0xFFFFB547), Color(0xFFFF5E7E), Color(0xFFB83CFF), Color(0xFF3A8BFF), Color(0xFF3FF2C1), Color(0xFFFFB547),
-)
-
-/** 57 tick marks of the neon dial in the mockup's 240-unit viewBox: x1,y1,x2,y2 each. */
-private val TickLines: FloatArray = FloatArray(57 * 4).also { a ->
-    for (i in 0..56) {
-        val ang = (START_DEG + i * SWEEP_DEG / 56f) * PI.toFloat() / 180f
-        val r1 = if (i % 7 != 0) 109f else 105f
-        val r2 = 113f
+/** 57 tick marks around the dial in its 240-unit coordinate system: x1,y1,x2,y2 each. */
+private const val TICKS = 57
+private val TickLines: FloatArray = FloatArray(TICKS * 4).also { a ->
+    for (i in 0 until TICKS) {
+        val ang = (START_DEG + i * SWEEP_DEG / (TICKS - 1)) * PI.toFloat() / 180f
+        val r1 = if (i % 7 != 0) 105f else 101f
         a[i * 4] = 120f + r1 * cos(ang); a[i * 4 + 1] = 120f + r1 * sin(ang)
-        a[i * 4 + 2] = 120f + r2 * cos(ang); a[i * 4 + 3] = 120f + r2 * sin(ang)
+        a[i * 4 + 2] = 120f + 115f * cos(ang); a[i * 4 + 3] = 120f + 115f * sin(ang)
     }
 }
 
@@ -83,10 +79,8 @@ private fun fraction(v: Double?, lo: Int, hi: Int): Float =
 private fun fmt1(v: Double) = "%.1f".format(v)
 
 /**
- * The heater dial (mockup `.dial`): a 270 deg arc whose value is the room temperature within [range]
- * (cold -> amber -> ember gradient; Colourful gradient + turning rainbow halo; Neon glow arc, 57-tick HUD
- * scale, a dashed ring turning against the clock, glitching centre number). The target notch sits at
- * [target]; in `level` [mode] an inner ring shows [level] within [levelRange]. The middle shows the
+ * The heater dial: a ring of ticks lit up to the room temperature within [range], from cold to hot, with a fine arc
+ * inside it up to the [target]. In `level` [mode] the arc shows [level] within [levelRange]. The middle shows the
  * [phase] animation (flame / glow plug / fan) and embers rise while it burns. Dragging the arc calls
  * [onTargetDrag] with the whole-degree target under the finger (clamped to [range]; whole degrees F when [unit]
  * is "F", see [DialMath]); a drag only starts on the notch, so scrolling past the dial never changes the target,
@@ -120,13 +114,10 @@ fun Dial(
 
     val animFrac: State<Float> =
         if (calm) rememberUpdatedState(valueFrac) else animateFloatAsState(valueFrac, tween(500), label = "arc")
-    val spinRing = loopProgress(14000, calm)
-    val halo = loopProgress(8000, calm)
     val burning = phase == "running" && mode != "ventilation"
     val intensity = if (level != null) fraction(level.toDouble(), levelRange.first, levelRange.last).coerceIn(0.1f, 1f) else 0.6f
     val animating = phase == "running" || phase == "ignition" || phase == "cooldown" || phase == "ventilation" || phase == "shutting_down"
     val clock = rememberAnimClock(calm || !animating, speed = if (burning) 0.8f + 0.9f * intensity else 1f)
-    val hair = with(LocalDensity.current) { 1.dp.toPx() }
 
     val desc = buildString {
         append(if (room != null) "Room temperature ${DialMath.formatTemp(room, unit)} degrees" else "No temperature reading")
@@ -151,49 +142,15 @@ fun Dial(
     ) {
         val sc = maxWidth.value / 236f           // everything in the mockup is sized for a 236 px dial
         val k = with(LocalDensity.current) { maxWidth.toPx() } / 240f     // viewBox unit -> px
-        val dash = remember(k) { PathEffect.dashPathEffect(floatArrayOf(4f * k, 10f * k)) }
-        val neonGlowStyle = remember(k) { GlowStyle(10f * k, 5f * k) }
-        val trackStroke = remember(k, t.isNeon) { Stroke((if (t.isNeon) 10f else 14f) * k, cap = StrokeCap.Round) }
-        val ringStroke = remember(k) { Stroke(6f * k, cap = StrokeCap.Round) }
-        val dashStroke = remember(k, hair) { Stroke(hair, pathEffect = dash) }
+        val arcStroke = remember(k) { Stroke(3.5f * k, cap = StrokeCap.Round) }
         val notchStroke = remember(k, pending) {
             if (pending) Stroke(4f * k, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f * k, 4f * k))) else Stroke(4f * k)
         }
-        val arcBrush = remember(t.arcStops, t.isColourful, k) {
-            val st = t.arcStops
-            Brush.linearGradient(
-                0f to st[0], (if (t.isColourful) 0.5f else 0.55f) to st[1], 1f to st[2],
-                start = Offset(24f * k, 216f * k), end = Offset(216f * k, 24f * k),
-            )
-        }
-        val glassRimStroke = remember(k) { Stroke(1.5f * k) }
-        val glassSpecStroke = remember(k) { Stroke(2.4f * k, cap = StrokeCap.Round) }
-        val glassRimBrush = remember(t.isDark, k) {
-            val stops = if (t.isDark) {
-                arrayOf(0f to Color(0x4DFFFFFF), 0.45f to Color(0x12FFFFFF), 1f to Color(0x3838BDF8))
-            } else {
-                arrayOf(0f to Color(0x99FFFFFF), 0.45f to Color(0x26FFFFFF), 1f to Color(0x400EA5E9))
+        val heat = remember(t.arcStops) {
+            List(TICKS) { i ->
+                val f = i / (TICKS - 1f)
+                if (f < 0.5f) lerp(t.arcStops[0], t.arcStops[1], f * 2f) else lerp(t.arcStops[1], t.arcStops[2], f * 2f - 1f)
             }
-            Brush.linearGradient(*stops, start = Offset(7f * k, 7f * k), end = Offset(233f * k, 233f * k))
-        }
-        val glassSpecBrush = remember(t.isDark, k) {
-            val hi = if (t.isDark) Color(0x52FFFFFF) else Color(0x99FFFFFF)
-            Brush.linearGradient(0f to Color.Transparent, 0.5f to hi, 1f to Color.Transparent, start = Offset(10f * k, 120f * k), end = Offset(120f * k, 10f * k))
-        }
-        val glassCounterBrush = remember(t.isDark, k) {
-            val prism = if (t.isDark) Color(0x3838BDF8) else Color(0x450EA5E9)
-            Brush.linearGradient(0f to Color.Transparent, 0.5f to prism, 1f to Color.Transparent, start = Offset(230f * k, 120f * k), end = Offset(120f * k, 230f * k))
-        }
-
-        // Colourful: the conic halo, blurred, turning (8 s)
-        if (t.isColourful) {
-            val sweep = remember { Brush.sweepGradient(HaloColours) }
-            Canvas(
-                Modifier
-                    .requiredSize(maxWidth * 1.5f)       // roomy canvas: the blur must not be clipped to a box
-                    .graphicsLayer { alpha = if (calm) 0.25f else 0.45f }
-                    .blur(26.dp * sc, BlurredEdgeTreatment.Unbounded),
-            ) { rotate(halo.value * 360f) { drawCircle(sweep, radius = size.width / 1.5f * 100f / 236f) } }
         }
 
         if (burning) HeatShimmer(Modifier.fillMaxSize(), intensity, clock)
@@ -212,7 +169,7 @@ fun Dial(
                             if (dragState.value != null && thermostat && tf != null) {
                                 val c = Offset(size.width / 2f, size.height / 2f)
                                 val ang = (START_DEG + SWEEP_DEG * tf) * PI.toFloat() / 180f
-                                val r = size.width * 96f / 240f
+                                val r = size.width * 90f / 240f
                                 val notch = Offset(c.x + r * cos(ang), c.y + r * sin(ang))
                                 grabbed = (start - notch).getDistance() <= size.width * 36f / 240f
                             }
@@ -236,55 +193,24 @@ fun Dial(
                 },
         ) {
             val c = Offset(120f * k, 120f * k)
-            // ---- neon HUD: dashed ring (turns against the clock) and tick scale ----
-            if (t.isNeon) {
-                if (!calm) {
-                    // thin dashed ring outside the scale, turning slowly against the clock
-                    rotate(-spinRing.value * 360f, pivot = c) {
-                        drawCircle(t.neonAccent.copy(alpha = 0.35f), radius = 118f * k, center = c, style = dashStroke)
-                    }
-                }
-                val tickCol = t.neonAccent.copy(alpha = 0.5f)
-                for (i in 0..56) {
-                    drawLine(tickCol, Offset(TickLines[i * 4] * k, TickLines[i * 4 + 1] * k),
-                        Offset(TickLines[i * 4 + 2] * k, TickLines[i * 4 + 3] * k), strokeWidth = hair)
-                }
+            // ---- ticks, lit up to the room temperature ----
+            val lit = if (room == null) -1f else animFrac.value * (TICKS - 1)
+            for (i in 0 until TICKS) {
+                val o = i * 4
+                drawLine(
+                    if (i <= lit) heat[i] else t.track, Offset(TickLines[o] * k, TickLines[o + 1] * k), Offset(TickLines[o + 2] * k, TickLines[o + 3] * k),
+                    strokeWidth = (if (i % 7 == 0) 3f else 2f) * k, cap = StrokeCap.Round,
+                )
             }
-            if (t.isGlass) {
-                val lensTl = Offset(7f * k, 7f * k)
-                val lensSz = Size(226f * k, 226f * k)
-                drawCircle(glassRimBrush, radius = 113f * k, center = c, style = glassRimStroke)
-                drawArc(glassSpecBrush, 190f, 95f, false, lensTl, lensSz, style = glassSpecStroke)
-                drawArc(glassCounterBrush, 15f, 80f, false, lensTl, lensSz, style = glassSpecStroke)
-            }
-            val arcTopLeft = Offset(24f * k, 24f * k)
-            val arcSize = Size(192f * k, 192f * k)
-            val track = if (t.isNeon) t.neonAccent.copy(alpha = 0.18f) else t.line
-            drawArc(track, START_DEG, SWEEP_DEG, false, arcTopLeft, arcSize, style = trackStroke)
-            // ---- value arc ----
-            val sweepNow = SWEEP_DEG * animFrac.value
-            if (sweepNow > 0.01f || room != null) {
-                val s = maxOf(sweepNow, 0.01f)
-                if (t.isNeon) {
-                    glowLayers(neonGlowStyle, enabled = !calm) { st, a -> drawArc(t.neonGlow.copy(alpha = a), START_DEG, s, false, arcTopLeft, arcSize, style = st) }
-                } else {
-                    drawArc(arcBrush, START_DEG, s, false, arcTopLeft, arcSize, style = trackStroke)
-                }
-            }
-            // ---- level ring (level mode) ----
-            if (levelFrac != null) {
-                val ringTl = Offset(40f * k, 40f * k)
-                val ringSz = Size(160f * k, 160f * k)
-                drawArc(track, START_DEG, SWEEP_DEG, false, ringTl, ringSz, style = ringStroke)
-                drawArc(t.accent2, START_DEG, SWEEP_DEG * levelFrac, false, ringTl, ringSz, style = ringStroke)
-            }
+            // ---- the fine arc: the target, or the level ----
+            val arcTopLeft = Offset(30f * k, 30f * k)
+            val arcSize = Size(180f * k, 180f * k)
+            val setFrac = targetFrac ?: levelFrac
+            if (setFrac != null) drawArc(heat[(setFrac * (TICKS - 1)).toInt()], START_DEG, maxOf(0.01f, SWEEP_DEG * setFrac), false, arcTopLeft, arcSize, style = arcStroke)
             // ---- target notch ----
             if (targetFrac != null) {
                 val ang = (START_DEG + SWEEP_DEG * targetFrac) * PI.toFloat() / 180f
-                val p = Offset(c.x + 96f * k * cos(ang), c.y + 96f * k * sin(ang))
-                if (t.isNeon) {
-                    if (!calm) drawCircle(t.accent.copy(alpha = 0.14f), radius = 16f * k, center = p)
-                }
+                val p = Offset(c.x + 90f * k * cos(ang), c.y + 90f * k * sin(ang))
                 drawCircle(t.bg, radius = 11f * k, center = p)
                 drawCircle(if (pending) t.accent.copy(alpha = 0.6f) else t.accent, radius = 11f * k, center = p, style = notchStroke)
             }
@@ -301,13 +227,12 @@ fun Dial(
             Text(
                 text = when {
                     room == null -> "No reading"
-                    t.isNeon -> "Room temperature".uppercase()
                     else -> "Room temperature"
                 },
                 style = TextStyle(
-                    color = t.muted, fontFamily = if (t.isNeon) t.fonts.display else t.fonts.body,
-                    fontSize = (if (t.isNeon) 9f else 12f).times(sc).sp,
-                    letterSpacing = if (t.isNeon) 0.25f.times(9f * sc).sp else 0.sp,
+                    color = t.muted, fontFamily = t.fonts.body,
+                    fontSize = (12f).times(sc).sp,
+                    letterSpacing = 0.sp,
                 ),
                 textAlign = TextAlign.Center,
             )
@@ -318,12 +243,12 @@ fun Dial(
                     modifier = Modifier.padding(top = (6f * sc).dp),
                     style = TextStyle(
                         color = t.accentText,
-                        fontFamily = if (t.isNeon) t.fonts.display else t.fonts.body,
+                        fontFamily = t.fonts.body,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = (if (t.isNeon) 11f else 12f).times(sc).sp,
-                        letterSpacing = if (t.isNeon) 0.04f.times(11f * sc).sp else 0.sp,
+                        fontSize = (12f).times(sc).sp,
+                        letterSpacing = 0.sp,
                         lineHeight = (15f * sc).sp,
-                        shadow = if (t.isNeon) androidx.compose.ui.graphics.Shadow(t.neonAccent, Offset.Zero, (if (calm) 3f else 5f) * sc) else null,
+                        shadow = null,
                     ),
                     textAlign = TextAlign.Center,
                 )
@@ -334,23 +259,22 @@ fun Dial(
     }
 }
 
-/** The big number: Inter 700 54 (Orbitron 900 46 with glitch layers in Neon) and a raised ° sign. */
+/** The big number: Inter 700 54 and a raised ° sign. */
 @Composable
 private fun CentreTemperature(room: Double?, unit: String, t: HeaterTokens, sc: Float, calm: Boolean) {
     val body = if (room != null) fmt1(DialMath.toDisplay(room, unit)) else "--.-"
-    val big = (if (t.isNeon) 46f else 54f) * sc
+    val big = (54f) * sc
     val text: AnnotatedString = buildAnnotatedString {
         append(body)
-        withStyle(SpanStyle(fontSize = (22f * sc).sp, baselineShift = BaselineShift.Superscript, color = t.text.copy(alpha = if (t.isNeon) 1f else 0.8f))) { append("°") }
+        withStyle(SpanStyle(fontSize = (22f * sc).sp, baselineShift = BaselineShift.Superscript, color = t.text.copy(alpha = 0.8f))) { append("°") }
     }
     val style = TextStyle(
-        color = if (t.isNeon && t.isDark) Color.White else t.text,
-        fontFamily = if (t.isNeon) t.fonts.display else t.fonts.body,
-        fontWeight = if (t.isNeon) FontWeight.Black else FontWeight.Bold,
+        color = t.text,
+        fontFamily = t.fonts.body,
+        fontWeight = FontWeight.Bold,
         fontSize = big.sp,
-        letterSpacing = if (t.isNeon) 0.sp else (-0.02f * big).sp,
+        letterSpacing = (-0.02f * big).sp,
         lineHeight = big.sp,
     )
-    if (t.isNeon && room != null) GlitchText(text, style, t.neonGlow, t.neonAccent, calm)
-    else Text(text, style = style, textAlign = TextAlign.Center)
+    Text(text, style = style, textAlign = TextAlign.Center)
 }

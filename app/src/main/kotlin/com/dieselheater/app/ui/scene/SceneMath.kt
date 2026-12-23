@@ -1,0 +1,120 @@
+package com.dieselheater.app.ui.scene
+
+import com.dieselheater.app.ui.DialMath
+import com.dieselheater.core.model.HeaterState
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/** What each part of the heater is doing, 0..1 (heat a little over), worked out from the readings the heater sends. */
+data class Parts(val fan: Float = 0f, val flame: Float = 0f, val glow: Float = 0f, val pump: Float = 0f, val heat: Float = 0f)
+
+/** app.js `heaterParts`. */
+fun heaterParts(s: HeaterState?): Parts {
+    if (s == null) return Parts()
+    val level = (s.gear?.takeIf { it != 0 } ?: s.setLevel?.takeIf { it != 0 } ?: 5).coerceIn(1, 10) / 10f
+    val p = when {
+        s.phase == "ventilation" || (s.phase == "running" && s.mode == "ventilation") -> Parts(fan = 0.3f + 0.6f * level)
+        s.phase == "running" -> Parts(fan = 0.35f + 0.6f * level, flame = 0.25f + 0.75f * level, pump = 0.2f + 0.8f * level)
+        s.phase == "cleaning" -> Parts(fan = 0.95f, flame = 1f, pump = 1f)
+        s.phase == "self_test" -> Parts(fan = 0.3f, glow = 0.4f)
+        s.phase == "ignition" -> Parts(fan = 0.35f, glow = 1f, flame = 0.12f, pump = 0.3f)
+        s.phase == "cooldown" || s.phase == "shutting_down" -> Parts(fan = 0.8f)
+        s.phase == "priming" -> Parts(pump = 1f)
+        else -> Parts()
+    }
+    return p.copy(heat = s.caseTemp?.let { ((it - 20) / 190).coerceIn(0.0, 1.1).toFloat() } ?: (p.flame * 0.7f))
+}
+
+/** Where each label points on the heater. */
+internal val PARTS: Map<String, FloatArray> = linkedMapOf(
+    "Fan" to floatArrayOf(-2.04f, 0.68f, 0f), "Glow plug" to floatArrayOf(-0.98f, 1.02f, 0.1f), "Burner" to floatArrayOf(-0.1f, 0.5f, 0f),
+    "Exchanger" to floatArrayOf(1.7f, 0.76f, 0f), "Fuel pump" to floatArrayOf(0.55f, -1.28f, 0.4f),
+)
+
+/** A camera stop: what it looks at, the half-width and half-height it must fit, and its turn and tilt. */
+private class Stop(val x: Float, val y: Float, val z: Float, val halfW: Float, val halfH: Float, val yaw: Float, val pitch: Float)
+
+// The heater, the tank, the burner's inside, and everything from further back (scene.js WIDE and NARROW)
+private val Wide = arrayOf(
+    Stop(0.62f, -0.12f, 0f, 4.25f, 1.75f, 0f, 0f), Stop(3.05f, -0.72f, 1.5f, 2.1f, 0.98f, 0.5f, 0.04f),
+    Stop(-0.2f, -0.02f, 0f, 1.9f, 0.72f, 0.42f, 0.24f), Stop(0.62f, -0.12f, 0f, 6f, 2.6f, 0.5f, 0.12f),
+)
+private val Narrow = arrayOf(
+    Stop(0f, 0f, 0f, 2.75f, 1.75f, -0.42f, 0f), Stop(3.2f, -0.72f, 1.5f, 1.2f, 0.98f, 0.5f, 0.04f),
+    Stop(-0.2f, -0.02f, 0f, 1.18f, 0.8f, 0.42f, 0.26f), Stop(0f, 0f, 0f, 4f, 2.6f, 0.2f, 0.12f),
+)
+
+/** One frame's view: eye position, axes (x, y, z) and how it lands on a [w] x [h] window. */
+class Camera(val eye: FloatArray, val axes: FloatArray, val fov: Float, val ox: Float, val oy: Float, private val w: Float, private val h: Float) {
+    /** Window position (px, from the top left) of a point on the heater. */
+    fun project(p: FloatArray): FloatArray {
+        val d = FloatArray(3) { p[it] - eye[it] }
+        val e = FloatArray(3) { a -> axes[a * 3] * d[0] + axes[a * 3 + 1] * d[1] + axes[a * 3 + 2] * d[2] }
+        return floatArrayOf((e[0] / -e[2] / fov + ox) * h / 2 + w / 2, (1 - e[1] / -e[2] / fov - oy) * h / 2)
+    }
+
+    companion object {
+        private const val DIST = 9f
+
+        /**
+         * The view for scroll position [at] (0..3, one stop per section), turned by [yaw] and [pitch], with the subject framed in the
+         * free space from [left] to [right] and from [top] to the current section's entry of [bottoms].
+         */
+        fun frame(
+            at: Float, yaw: Float, pitch: Float, left: Float, right: Float, top: Float, bottoms: FloatArray, w: Float, h: Float, narrow: Boolean,
+        ): Camera {
+            val stops = if (narrow) Narrow else Wide
+            val i = floor(at).toInt().coerceIn(0, 2)
+            val e = (at - i).coerceIn(0f, 1f)
+            val k = e * e * (3 - 2 * e)
+            fun mix(a: Float, b: Float) = a + (b - a) * k
+            val p = stops[i]
+            val q = stops[i + 1]
+            val bottom = mix(bottoms[i], bottoms[i + 1])
+            val mid = (top + bottom) / 2
+            val room = max(h * 0.1f, bottom - top)
+            val aspect = (right - left) / h
+            fun fit(s: Stop) = max(s.halfW / aspect, s.halfH * h / room)
+            val yw = yaw + mix(p.yaw, q.yaw)
+            val pt = pitch + mix(p.pitch, q.pitch)
+            val z = floatArrayOf(sin(yw) * cos(pt), sin(pt), cos(yw) * cos(pt))
+            val x = floatArrayOf(cos(yw), 0f, -sin(yw))
+            val y = floatArrayOf(z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0])
+            val eye = floatArrayOf(z[0] * DIST + mix(p.x, q.x), z[1] * DIST + mix(p.y, q.y), z[2] * DIST + mix(p.z, q.z))
+            return Camera(eye, x + y + z, mix(fit(p), fit(q)) / DIST, (left + right - w) / h, 1 - mid / h * 2, w, h)
+        }
+    }
+}
+
+/**
+ * How far through the sections a scroll of [scroll] px is: 0 at the first, 3 at the last. Section i starts at [tops] and holds the camera
+ * for [extras] px more when it is taller than the screen.
+ */
+fun sectionAt(scroll: Float, tops: FloatArray, extras: FloatArray): Float {
+    if (tops.last() <= 0f) return 0f
+    for (i in tops.size - 1 downTo 0) {
+        if (scroll < tops[i]) continue
+        if (i == tops.size - 1) return i.toFloat()
+        val from = tops[i] + extras[i]
+        val gap = tops[i + 1] - from
+        return if (scroll <= from || gap <= 0f) i.toFloat() else i + min(1f, (scroll - from) / gap)
+    }
+    return 0f
+}
+
+/** What each label says (app.js `partWords`), keyed like [PARTS]. */
+fun partWords(s: HeaterState?, p: Parts): Map<String, String> = mapOf(
+    "Fan" to if (p.fan > 0) "Running" else "Off",
+    "Glow plug" to if (p.glow > 0.3f) "On" else "Off",
+    "Burner" to when {
+        p.flame > 0.2f && s?.phase == "cleaning" -> "Cleaning"
+        p.flame > 0.2f -> "Level ${s?.gear?.takeIf { it != 0 } ?: s?.setLevel?.takeIf { it != 0 } ?: "--"}"
+        s?.phase == "ignition" -> "Lighting"
+        else -> "Off"
+    },
+    "Exchanger" to (s?.caseTemp?.let { DialMath.formatTemp(it, s.tempUnit ?: "C") + "°" } ?: "--"),
+    "Fuel pump" to if (p.pump > 0) "Running" else "Off",
+)

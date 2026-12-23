@@ -41,7 +41,7 @@ class NotificationsTest {
     private lateinit var vm: HeaterViewModel
 
     private val defaults = mapOf(
-        "theme" to JsonPrimitive("dark"), "notify_alerts" to JsonPrimitive(true), "notify_status" to JsonPrimitive(true),
+        "look_colour" to JsonPrimitive("ember"), "notify_alerts" to JsonPrimitive(true), "notify_status" to JsonPrimitive(true),
         "notify_fuel" to JsonPrimitive(true), "hints_dismissed" to JsonPrimitive(""),
     )
 

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,7 +46,7 @@ internal fun phaseStep(phase: String?): Int = when (phase) {
 
 /**
  * The five-stage strip under the dial (mockup `.phase`): finished stages filled with the accent, the
- * current one in the second accent with a pulsing ring (diamonds with glow in Neon).
+ * current one in the second accent with a pulsing ring.
  */
 @Composable
 fun PhaseTracker(phase: String?, modifier: Modifier = Modifier) {
@@ -70,12 +69,12 @@ fun PhaseTracker(phase: String?, modifier: Modifier = Modifier) {
     val label = if (now >= 0) "Phase: ${stepNames[now]}" else "Phase: ${phase ?: "unknown"}"
     Box(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = label }) {
         // the connecting rail
-        Box(Modifier.padding(start = 26.dp, end = 26.dp, top = 6.dp).fillMaxWidth().height(2.dp).background(t.line))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Box(Modifier.align(Alignment.TopCenter).padding(horizontal = 8.dp).padding(top = 6.dp).fillMaxWidth(0.8f).height(2.dp).background(t.line))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             stepNames.forEachIndexed { i, name ->
                 val done = i < now
                 val isNow = i == now
-                Column(Modifier.width(56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Canvas(Modifier.size(14.dp).graphicsLayer {}) {
                         val r = 7.dp.toPx()                       // 14 dp dot
                         val c = Offset(size.width / 2f, size.height / 2f)
@@ -87,27 +86,17 @@ fun PhaseTracker(phase: String?, modifier: Modifier = Modifier) {
                             val a = 0.30f * (1f - p)
                             drawCircle(t.accent2.copy(alpha = a.coerceAtLeast(0f)), radius = ringR, center = c)
                         }
-                        if (t.isNeon) {
-                            if (done || isNow) drawCircle(t.accent.copy(alpha = if (calm) 0.12f else if (isNow) 0.25f else 0.14f), radius = r + 5.dp.toPx(), center = c)
-                            rotate(45f, pivot = c) {
-                                val sd = r * 1.5f
-                                val tl = Offset(c.x - sd / 2f, c.y - sd / 2f)
-                                drawRoundRect(fill, tl, Size(sd, sd), CornerRadius(2.dp.toPx()))
-                                drawRoundRect(edge, tl, Size(sd, sd), CornerRadius(2.dp.toPx()), style = edgeStroke)
-                            }
-                        } else {
-                            drawCircle(fill, radius = r, center = c)
-                            drawCircle(edge, radius = r - bw / 2f, center = c, style = edgeStroke)
-                        }
+                        drawCircle(fill, radius = r, center = c)
+                        drawCircle(edge, radius = r - bw / 2f, center = c, style = edgeStroke)
                     }
                     Text(
                         name,
                         style = TextStyle(
                             color = if (isNow) t.text else t.muted,
-                            fontFamily = if (t.isNeon) t.fonts.display else t.fonts.body,
+                            fontFamily = t.fonts.body,
                             fontWeight = if (isNow) FontWeight.SemiBold else FontWeight.Normal,
-                            fontSize = if (t.isNeon) 8.sp else 9.5.sp,
-                            letterSpacing = if (t.isNeon) 0.5.sp else 0.sp,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.sp,
                         ),
                         textAlign = TextAlign.Center,
                         maxLines = 1,

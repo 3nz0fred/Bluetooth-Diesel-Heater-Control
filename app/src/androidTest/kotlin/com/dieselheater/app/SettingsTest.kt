@@ -3,8 +3,6 @@ package com.dieselheater.app
 import android.Manifest
 import android.app.Application
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,8 +40,8 @@ class SettingsTest {
     private lateinit var vm: HeaterViewModel
 
     private val defaults = mapOf(
-        "theme" to JsonPrimitive("dark"), "pin" to JsonPrimitive(1234),
-        "neon_glow" to JsonPrimitive("#ff2bd6"), "neon_accent" to JsonPrimitive("#00f0ff"),
+        "look_colour" to JsonPrimitive("ember"), "pin" to JsonPrimitive(1234),
+        "look_mode" to JsonPrimitive("dark"), "look_surface" to JsonPrimitive("glass"), "look_custom" to JsonPrimitive("#ff8a3d"), "track_fuel_soot" to JsonPrimitive(true),
     )
 
     @Before
@@ -73,47 +71,58 @@ class SettingsTest {
     @Test
     fun changing_tank_volume_sends_and_confirms() {
         assertEquals(4, vm.snapshot.value.state?.settings?.get("tank_volume"))       // the demo heater starts with 20 L
-        scrollTo("setting_tank_volume")
-        rule.onNodeWithTag("setting_tank_volume").performClick()
-        rule.onNodeWithText("30 L").performClick()
+        scrollTo("tank_preset_30 L")
+        rule.onNodeWithTag("tank_preset_30 L").performClick()
         // sent as a setting frame, and shown as done only once the status from the heater says so
         rule.waitUntil(15_000) { vm.snapshot.value.state?.settings?.get("tank_volume") == 6 }
         assertTrue(vm.log.value.any { it.dir == "tx" && it.note.contains("tank_volume=6") })
-        rule.waitUntil(10_000) { vm.pendingFor("set:tank_volume") == null }
-        scrollTo("setting_tank_volume")
-        rule.onNodeWithTag("setting_tank_volume").assertTextContains("30 L", substring = true)
+        rule.waitUntil(10_000) { vm.snapshot.value.usage?.tankL == 30.0 }
     }
 
     @Test
-    fun neon_preset_applies_both_colours() {
-        scrollTo("theme_neon")
-        rule.onNodeWithTag("theme_neon").performClick()
-        rule.waitUntil(10_000) { vm.config.value.string("theme") == "neon" }
-        scrollTo("preset_Blade")
-        rule.onNodeWithTag("preset_Blade").performClick()
-        rule.waitUntil(10_000) { vm.config.value.string("neon_glow") == "#ff7a00" && vm.config.value.string("neon_accent") == "#00ffd0" }
-        assertEquals("#ff7a00", savedConfig().neonGlow)
-        assertEquals("#00ffd0", savedConfig().neonAccent)
+    fun look_choices_are_saved() {
+        for ((tag, key, value) in listOf(
+            Triple("look_mode_Black", "look_mode", "black"), Triple("look_colour_ocean", "look_colour", "ocean"), Triple("look_surface_Flat", "look_surface", "flat"),
+        )) {
+            scrollTo(tag)
+            rule.onNodeWithTag(tag).performClick()
+            rule.waitUntil(10_000) { vm.config.value.string(key) == value }
+        }
+        val saved = savedConfig()
+        assertEquals(listOf("black", "ocean", "flat"), listOf(saved.lookMode, saved.lookColour, saved.lookSurface))
+        rule.onNodeWithText("Easy to read", substring = true).assertExists()
     }
 
     @Test
     fun custom_colour_persists_across_restart() {
-        scrollTo("theme_neon")
-        rule.onNodeWithTag("theme_neon").performClick()
-        rule.waitUntil(10_000) { vm.config.value.string("theme") == "neon" }
+        scrollTo("look_colour_custom")
+        rule.onNodeWithTag("look_colour_custom").performClick()
+        rule.waitUntil(10_000) { vm.config.value.string("look_colour") == "custom" }
         rule.waitForIdle()
-        scrollTo("colour_glow")
-        rule.onNodeWithTag("colour_glow").performClick()
         scrollTo("hex_field")
         rule.onNodeWithTag("hex_field").performTextReplacement("#12ab34")
-        rule.waitUntil(10_000) { vm.config.value.string("neon_glow") == "#12ab34" }
-        assertEquals("#12ab34", savedConfig().neonGlow)
+        rule.waitUntil(10_000) { vm.config.value.string("look_custom") == "#12ab34" }
+        assertEquals("#12ab34", savedConfig().lookCustom)
         // a new view model (as after the app was closed) reads the same colour
         cleanUp(vm)
         vm = newViewModel()
-        rule.waitUntil(10_000) { vm.config.value.string("neon_glow") == "#12ab34" }
-        assertEquals("#12ab34", vm.config.value.string("neon_glow"))
-        assertEquals("#00f0ff", vm.config.value.string("neon_accent"))
+        rule.waitUntil(10_000) { vm.config.value.string("look_custom") == "#12ab34" }
+    }
+
+    @Test
+    fun turning_tracking_off_shows_a_full_tank_and_hides_its_settings() {
+        scrollTo("track_switch")
+        rule.onNodeWithTag("refill_button").assertExists()
+        rule.onNodeWithTag("track_switch").performClick()
+        rule.waitUntil(10_000) { vm.snapshot.value.usage?.tracking == false }
+        assertEquals(100.0, vm.snapshot.value.usage!!.fuelPct, 0.0)
+        assertEquals(0.0, vm.snapshot.value.usage!!.sootPct, 0.0)
+        rule.waitForIdle()
+        rule.onNodeWithTag("refill_button").assertDoesNotExist()
+        rule.onNodeWithTag("reset_soot").assertDoesNotExist()
+        rule.onNodeWithTag("tab_heater").performClick()
+        rule.onNodeWithText("Fuel tracking is off", substring = true).assertExists()
+        rule.onNodeWithTag("refilled_button").assertDoesNotExist()
     }
 
     @Test
@@ -136,18 +145,5 @@ class SettingsTest {
         rule.waitUntil(15_000) { rule.onAllNodesWithText("Reconnecting to the heater", substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(60_000) { vm.snapshot.value.let { it.link == "connected" && it.fresh } }
         assertEquals(1234, vm.config.value.int("pin"))
-    }
-
-    @Test
-    fun picking_colourful_in_settings_applies_the_colourful_theme() {
-        rule.onNodeWithTag("backdrop_colourful").assertDoesNotExist()
-        scrollTo("theme_colourful")
-        rule.onNodeWithTag("theme_colourful").performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag("backdrop_colourful").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("backdrop_colourful").assertIsDisplayed()
-        assertEquals("colourful", vm.config.value.string("theme"))
-        scrollTo("theme_dark")
-        rule.onNodeWithTag("theme_dark").performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithTag("backdrop_colourful").fetchSemanticsNodes().isEmpty() }
     }
 }

@@ -68,7 +68,8 @@ class ConnectTest {
     @Test
     fun demo_button_connects_and_shows_dashboard() {
         rule.onNodeWithText("Try the demo heater", ignoreCase = true).performClick()
-        rule.waitUntil(30_000) { rule.onAllNodesWithContentDescription("Emergency stop").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(30_000) { vm.snapshot.value.let { it.link == "connected" && it.state != null } }      // E-STOP is there while connecting too
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Emergency stop").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(vm.snapshot.value.demo)
         assertEquals("connected", vm.snapshot.value.link)
         // the dashboard, not the connect screen: the start button is there

@@ -7,18 +7,12 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import com.dieselheater.app.R
 
-/**
- * Typefaces (all SIL OFL, licences in assets/licenses/): Inter for Light/Dark/Colourful, and for Neon
- * Rajdhani (body) with Orbitron (numbers, labels, buttons) as in the approved mockup.
- *
- * Inter and Orbitron ship as a single variable font each (the google/fonts repository has no static
- * files for them); the weights used are pinned with variation settings.
- */
+/** The app's typeface: Inter (SIL OFL, licence in assets/licenses/), one variable font with its weights pinned. */
 @Immutable
 class HeaterFonts(
     /** Body copy. */
     val body: FontFamily,
-    /** Big numbers, labels and buttons: same as [body] outside Neon. */
+    /** Big numbers, titles and buttons. */
     val display: FontFamily,
 )
 
@@ -33,21 +27,5 @@ object HeaterTypefaces {
             variable(R.font.inter_var, 700),
         )
     }
-    val rajdhani: FontFamily by lazy {
-        FontFamily(
-            Font(R.font.rajdhani_medium, FontWeight.Medium),
-            Font(R.font.rajdhani_semibold, FontWeight.SemiBold),
-            Font(R.font.rajdhani_bold, FontWeight.Bold),
-        )
-    }
-    val orbitron: FontFamily by lazy {
-        FontFamily(
-            variable(R.font.orbitron_var, 500),
-            variable(R.font.orbitron_var, 700),
-            variable(R.font.orbitron_var, 900),
-        )
-    }
-
     val standard: HeaterFonts by lazy { HeaterFonts(body = inter, display = inter) }
-    val neon: HeaterFonts by lazy { HeaterFonts(body = rajdhani, display = orbitron) }
 }

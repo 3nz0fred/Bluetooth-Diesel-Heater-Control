@@ -2,6 +2,23 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.0.1] - 2026-12-23
+
+### Added
+- **Live glass heater:** the dashboard is now the heater itself, seen through a glass case: the fan turns, the glow plug glows, the flame grows with the level, the exchanger heats up and fuel pulses along the pipe, all from the heater's own readings. Swipe up for the fuel tank, the soot in the burner, and more readings; drag sideways to turn it. On tablets, foldables and in landscape it sits beside the controls.
+- **Theme engine:** pick **System**, **Light**, **Dark** or **Black**, then a colour theme on top: Ember, Amber, Sunset, Forest, Ocean, Colourful, Slate, Graphite, High contrast, or your own colour (with **Surprise me**). Panels can be **Glass** or **Flat**. Every combination is kept readable, and the picker shows the text contrast.
+- **Track fuel and soot** switch (Settings → Fuel and run time). Off: the tank stays full and the burner clean, nothing is estimated and there are no low fuel warnings. Your saved figures are kept for when you turn it back on.
+
+### Changed
+- **Calm mode** (was Calm visuals): the classic dial with a still drawing of the heater. Nothing moves, and it uses the least power. Also used by itself when the phone can't draw the live picture or "Remove animations" is on.
+- The old themes, including Neon and Glass, are replaced. Your current theme moves to the nearest new look.
+- The live picture draws nothing while the heater is off and still or the app is in the background, and lowers its own detail if the graphics chip can't keep up.
+- In Calm mode, Start and Stop sit straight under the dial, so a small phone shows them without scrolling.
+- The Rajdhani and Orbitron fonts are gone; the app uses Inter throughout.
+
+### Fixed
+- **Leaving during a timed turbo or burn-off:** Settings and a hint said the app finishes it first. It doesn't: the heater stays at full power until you open the app again, even after the time has run out. The app now says so.
+
 ## [2.6.5] - 2026-12-23
 
 ### Fixed

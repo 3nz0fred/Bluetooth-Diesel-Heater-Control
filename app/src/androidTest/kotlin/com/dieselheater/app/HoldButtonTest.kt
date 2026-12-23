@@ -15,7 +15,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.center
 import com.dieselheater.app.ui.components.HoldButton
 import com.dieselheater.app.ui.theme.HeaterTheme
-import com.dieselheater.app.ui.theme.ThemeChoice
+import com.dieselheater.core.looks.Look
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import org.junit.Assert.assertEquals
@@ -29,23 +29,18 @@ class HoldButtonTest {
     val rule = createComposeRule()
 
     private var fired = 0
-    private var choice by mutableStateOf(ThemeChoice.DARK)
+    private var look by mutableStateOf(Look("dark", "ember", "glass"))
     private var enabled by mutableStateOf(true)
 
     @Before
     fun setUp() {
         fired = 0
-        choice = ThemeChoice.DARK
+        look = Look("dark", "ember", "glass")
         enabled = true
-        // Frames are advanced by hand: the neon theme has endless animations and the clock must be ours.
+        // Frames are advanced by hand: the clock must be ours.
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            HeaterTheme(
-                choice = choice,
-                neonGlow = Color(0xFFFF2BD6),
-                neonAccent = Color(0xFF00F0FF),
-                calm = false,
-            ) {
+            HeaterTheme(look, calm = false) {
                 HoldButton(label = "Hold to start", enabled = enabled, onConfirmed = { fired++ })
             }
         }
@@ -86,7 +81,7 @@ class HoldButtonTest {
     fun recomposition_mid_hold_fires_once() {
         rule.onNodeWithText("Hold to start", ignoreCase = true).performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(300)
-        choice = ThemeChoice.NEON               // theme swapped mid-hold: new tokens, new fonts, new shape
+        look = Look("black", "ocean", "flat")               // theme swapped mid-hold: new tokens, new fonts, new shape
         rule.mainClock.advanceTimeBy(350)       // 650 ms in
         assertEquals(1, fired)
         rule.mainClock.advanceTimeBy(1_000)

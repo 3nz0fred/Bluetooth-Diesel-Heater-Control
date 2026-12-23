@@ -44,7 +44,7 @@ class ThemeShotsTest {
     @After
     fun tearDown() {
         runBlocking {
-            vm.saveConfigNow(mapOf("theme" to JsonPrimitive("dark"), "neon_glow" to JsonPrimitive("#ff2bd6"), "neon_accent" to JsonPrimitive("#00f0ff")))
+            vm.saveConfigNow(mapOf("look_mode" to JsonPrimitive("dark"), "look_colour" to JsonPrimitive("ember")))
         }
         cleanUp(vm)
     }
@@ -52,15 +52,15 @@ class ThemeShotsTest {
     @Test
     fun every_theme() {
         val device = if (InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.smallestScreenWidthDp >= 600) "fold" else "phone"
-        for (theme in listOf("light", "dark", "colourful", "neon")) {
+        for (theme in listOf("light-ember", "dark-ember", "dark-colourful", "black-ocean")) {
             runBlocking {
                 vm.saveConfigNow(
-                    mapOf("theme" to JsonPrimitive(theme), "neon_glow" to JsonPrimitive("#b6ff00"), "neon_accent" to JsonPrimitive("#ff00a0")),
+                    mapOf("look_mode" to JsonPrimitive(theme.substringBefore('-')), "look_colour" to JsonPrimitive(theme.substringAfter('-'))),
                 )
             }
             rule.waitForIdle()
             // The frame after a theme switch reaches the display some time after the composition goes idle
-            // (Colourful, with its gradients, takes the longest), so capture until two shots in a row match.
+            // so capture until two shots in a row match.
             val shot = "/data/local/tmp/$device-$theme.png"
             var last = ""
             for (i in 0 until 15) {

@@ -670,31 +670,30 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         command("change ${label.lowercase()}", "set:$key", value, pendLabel = label.lowercase()) { it.setSetting(key, value) }
     }
 
-    /** The Neon colours (glow, accent) being picked and not saved yet: the theme shows them live. */
-    var neonPreview by mutableStateOf<Pair<Color, Color>?>(null)
+    /** The custom colour being picked and not saved yet: the theme shows it live. */
+    var lookPreview by mutableStateOf<Color?>(null)
         private set
-    private var neonSaves = 0
+    private var lookSaves = 0
 
-    fun previewNeon(glow: Color, accent: Color) {
-        neonPreview = glow to accent
+    fun previewLook(colour: Color) {
+        lookPreview = colour
     }
 
-    /** The picker went away mid-drag: drop the unsaved colours (a save in flight keeps its own). */
-    fun discardNeonPreview() {
-        if (neonSaves == 0) neonPreview = null
+    /** The picker went away mid-drag: drop the unsaved colour (a save in flight keeps its own). */
+    fun discardLookPreview() {
+        if (lookSaves == 0) lookPreview = null
     }
 
-    /** Save the Neon colours; the preview stays until the stored value has replaced it, and only if no newer pick replaced it. */
-    fun saveNeon(glow: Color, accent: Color) {
-        val saved = glow to accent
-        neonPreview = saved
-        neonSaves++
+    /** Save the custom colour; the preview stays until the stored value has replaced it, and only if no newer pick replaced it. */
+    fun saveLook(colour: Color) {
+        lookPreview = colour
+        lookSaves++
         viewModelScope.launch {
             try {
-                saveConfigNow(mapOf("neon_glow" to JsonPrimitive(ColourMath.toHex(glow)), "neon_accent" to JsonPrimitive(ColourMath.toHex(accent))))
+                saveConfigNow(mapOf("look_custom" to JsonPrimitive(ColourMath.toHex(colour)), "look_colour" to JsonPrimitive("custom")))
             } finally {
-                neonSaves--
-                neonPreview = neonPreviewAfterSave(neonPreview, saved)
+                lookSaves--
+                lookPreview = previewAfterSave(lookPreview, colour)
             }
         }
     }
@@ -742,5 +741,5 @@ fun modeName(mode: String): String = when (mode) {
 }
 
 /** After a save finished: the preview is cleared unless a newer pick (a drag still running) replaced the one just saved. */
-fun neonPreviewAfterSave(current: Pair<Color, Color>?, saved: Pair<Color, Color>): Pair<Color, Color>? =
+fun previewAfterSave(current: Color?, saved: Color): Color? =
     if (current == saved) null else current
