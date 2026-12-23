@@ -151,6 +151,8 @@ class AaProtocol(
         return null
     }
 
+    override fun startsFrame(chunk: ByteArray): Boolean = frameLength(chunk) != null
+
     // -- parsing ----------------------------------------------------------
     override fun parse(frame: ByteArray): Boolean {
         try {
@@ -204,6 +206,9 @@ class AaProtocol(
     }
 
     private fun parseEncrypted(f: ByteArray): Boolean {
+        // A set temperature, level and supply voltage of zero can't all be true: a blank
+        // frame would otherwise read as "switched off" and end a running programme.
+        if (f.u(9) == 0 && f.u(10) == 0 && f.u(11) == 0 && f.u(12) == 0) return false
         val aa66 = f.u(1) == 0x66
         encrypted = true
         family = if (aa66) "AA66-enc" else "AA55-enc"

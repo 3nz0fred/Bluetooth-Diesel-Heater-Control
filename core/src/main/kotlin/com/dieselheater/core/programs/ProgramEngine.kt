@@ -39,6 +39,7 @@ const val EMERGENCY_WATCH_S = 8.0          // keep watching for a start that was
 val EMERGENCY_SHOW_S = mapOf("confirmed" to 30.0, "failed" to 300.0)
 const val FINISH_RETRY_S = 5.0
 const val FINISH_MAX_ATTEMPTS = 5
+const val START_SETTLE_S = 8.0             // after a start, "off" may only mean "not lit yet"
 const val START_TIMEOUT_S = 180.0          // a programme whose start never took effect is dropped
 
 /** Burning (or starting to) as far as the user is concerned; cool-down counts as off. */
@@ -102,6 +103,7 @@ data class EngineState(
     @SerialName("was_running") val wasRunning: Boolean,
     @SerialName("burned_this_cycle") val burnedThisCycle: Boolean,
     @SerialName("cool_from") val coolFrom: Double?,
+    @SerialName("start_at") val startAt: Double? = null,     // a start was sent and not seen to take effect
 ) {
     /**
      * The same state with every monotonic time moved by [by] seconds: a resumed programme in a new
@@ -111,6 +113,7 @@ data class EngineState(
         active = active?.let { it.copy(startedAt = it.startedAt + by, endsAt = it.endsAt?.let { e -> e + by }) },
         emergency = emergency?.let { it.copy(last = it.last + by, at = it.at + by) },
         finishing = finishing?.let { it.copy(last = it.last + by) },
+        startAt = startAt?.let { it + by },
     )
 }
 
@@ -136,6 +139,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
     private var wasRunning = false
     private var burnedThisCycle = false
     private var coolFrom: Double? = null
+    private var startAt: Double? = null
 
     // -- requests -------------------------------------------------------------
     private fun burnOffMinutes(): Double = settings().double("burn_off_minutes") ?: 10.0
@@ -159,7 +163,19 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         val endsAt = if (s.phase == "running" && duration != null) now + duration else null
         active = Program(kind, reason, duration, then, restore, startedAt = now, endsAt = endsAt, seenHeating = heating)
         finishing = null
+        if (!heating) noteStart(now)
         return listOf(Action.Level(MAX_LEVEL)) + (if (heating) emptyList() else listOf(Action.Power(true)))
+    }
+
+    /** A start is on its way: until it shows, an "off" reading doesn't prove a later stop worked. */
+    fun noteStart(now: Double) {
+        startAt = now
+    }
+
+    private fun startPending(s: HeaterState, now: Double): Boolean {
+        val at = startAt ?: return false
+        if (isHeating(s) || now - at >= START_SETTLE_S) startAt = null
+        return startAt != null
     }
 
     fun startTurbo(s: HeaterState, now: Double, minutes: Double?): List<Action> =
@@ -206,11 +222,32 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
 
     /** App closing / phone stopping the app: never leave the heater parked at full power. */
     fun onExit(s: HeaterState, now: Double): List<Action> {
-        val p = active ?: return emptyList()
+        val p = active ?: return repeatOwed(now)
         active = null
         // a start still on its way (e.g. turbo from off): cancel it
         val ending = if (!isHeating(s)) p.copy(then = "stop") else p
         return finish(ending, now)   // restores are re-sent after wake if they don't land
+    }
+
+    /** An ending already sent but not yet confirmed: send it once more before leaving. */
+    private fun repeatOwed(now: Double): List<Action> {
+        val e = emergency
+        if (e != null && e.state == "sending") {
+            if (now - e.last < EMERGENCY_RETRY_S) return emptyList()   // it has only just gone out
+            emergency = e.copy(last = now)
+            return listOf(Action.Power(false))
+        }
+        val f = finishing?.takeIf { it.state == "running" && now - it.last >= EMERGENCY_RETRY_S } ?: return emptyList()
+        finishing = f.copy(last = now)
+        return if (f.kind == "stop") listOf(Action.Power(false)) else listOfNotNull(f.action)
+    }
+
+    /** Resumed in a new session: an unconfirmed ending gets its full number of tries again. */
+    fun retryOwed(now: Double) {
+        emergency = emergency?.let {
+            if (it.state == "sending") it.copy(attempts = 1, last = now - EMERGENCY_RETRY_S, at = now) else it
+        }
+        finishing = finishing?.let { if (it.state == "running") it.copy(attempts = 1, last = now - FINISH_RETRY_S) else it }
     }
 
     private fun pendingRestore(): Action? =
@@ -235,7 +272,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         val f = finishing ?: return emptyList()
         if (f.state == "failed") return emptyList()
         val done = when {
-            f.kind == "stop" -> !isHeating(s)
+            f.kind == "stop" -> !isHeating(s) && !startPending(s, now)
             !isHeating(s) -> true   // stopped elsewhere: a restore now could restart some heaters
             else -> f.action?.let { matches(s, it) } ?: true   // a restore ending always carries its action
         }
@@ -283,6 +320,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
             return emptyList()
         }
 
+        startPending(s, now)
         val actions = finishTick(s, now).toMutableList()
         coolFrom = if (s.phase == "cooldown") (coolFrom ?: s.caseTemp) else null
 
@@ -320,7 +358,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
     // -- rollback / guards ----------------------------------------------------
     /** Everything but the settings source, so a failed send can be undone (and Task 11 can persist it). */
     fun saveState(): EngineState =
-        EngineState(active, emergency, finishing, seen, wasRunning, burnedThisCycle, coolFrom)
+        EngineState(active, emergency, finishing, seen, wasRunning, burnedThisCycle, coolFrom, startAt)
 
     fun loadState(e: EngineState) {
         active = e.active
@@ -330,6 +368,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         wasRunning = e.wasRunning
         burnedThisCycle = e.burnedThisCycle
         coolFrom = e.coolFrom
+        startAt = e.startAt
     }
 
     fun emergencyActive(): Boolean = emergency?.state == "sending"

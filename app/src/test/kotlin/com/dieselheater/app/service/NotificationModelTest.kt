@@ -157,7 +157,8 @@ class NotificationModelTest {
     @Test
     fun `connecting_text`() {
         assertEquals("Connecting…", notificationModel(snap(link = "connecting", phase = null)).text)
-        assertEquals(listOf(NotifAction.DISCONNECT), notificationModel(snap(link = "connecting", phase = null)).actions)
+        assertTrue(NotifAction.EMERGENCY_STOP in notificationModel(snap(link = "connecting", phase = null)).actions)
+        assertEquals(listOf(NotifAction.DISCONNECT, NotifAction.EMERGENCY_STOP), notificationModel(snap(link = "connecting", phase = null)).actions)
         assertEquals("Waiting for the first reading…", notificationModel(snap(phase = null)).text)
     }
 

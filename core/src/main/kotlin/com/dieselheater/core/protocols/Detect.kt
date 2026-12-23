@@ -106,7 +106,8 @@ object Detect {
 
     fun classify(frame: ByteArray, mac: String?): String? {
         if (frame.isEmpty()) return null
-        if (AaProtocol().parse(frame)) return "AA"
+        val aa = AaProtocol()
+        if (aa.parse(frame) || (frame.size == 48 && aa.startsFrame(frame))) return "AA"   // even a blank reply names the family
         if (frame.size == 10 && frame.u(0) == 0xAA && frame.u(1) == 0x77) return "CBFF-locked"
         if (CbffProtocol(mac = mac).parse(frame)) return "CBFF"
         if (validFeaa(frame) || (!mac.isNullOrEmpty() && validFeaa(crypt(frame, mac)))) return "CBFF"

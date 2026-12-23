@@ -3,7 +3,7 @@
 ## Next version
 
 ### Connection drops every few minutes
-A real-heater log (v1.0.3, 2026-11-29, BYD-E04E7A8961A5, AA66 encrypted) shows the link dropping
+A real-heater log (v1.0.3, 2026-11-29, AA66 encrypted) shows the link dropping
 and reconnecting about 20 times in two hours. The poll write fails with "Characteristic write could
 not be started", "Characteristic write failed (status 133)", "Characteristic write timed out" or
 "Not connected"; a few reconnects also hit "Service discovery timed out". Each drop recovers within
@@ -14,6 +14,18 @@ to start; a real-phone log with those reasons is needed to find the root cause. 
 - the write type used for FFE1 (with or without response) and whether the heater acknowledges it;
 - status 133 handling and retry/back-off around writes;
 - signal strength at the time of each drop (phone near the edge of range).
+
+2.6.5 fixes one confirmed cause: after a write that Android never finished, every later one failed on the
+same dead link. A log from a real phone on 2.6.5 will show whether drops remain.
+
+### Needs a capture from a real heater
+Found while reading the protocol code, but not changed because a wrong guess could be worse:
+- HeaterCC: the level and temperature mode codes may be swapped.
+- Sunster Neo: which pump rates belong to which level.
+- Sunster V2.1: the date fields in the clock and settings messages.
+- German and Russian language codes, and the Sunster V2.1 ones.
+- HeatGenie: how the weekday is counted when setting the clock.
+- AA66: whether the heater wants acknowledged writes.
 
 ### Zero voltage and heat-exchanger readings
 Reported on a real heater: the voltage and exchanger tiles read 0 and a low-voltage alert fires.

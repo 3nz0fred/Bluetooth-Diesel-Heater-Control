@@ -62,6 +62,7 @@ class AndroidBleTransport internal constructor(
 
     private val lock = Any()
     private var session: Session? = null
+    private var closing: Session? = null            // the link let go last: a new one waits until it is really gone
 
     @Volatile
     override var mac: String? = null
@@ -102,6 +103,7 @@ class AndroidBleTransport internal constructor(
         val ctx = currentCoroutineContext().minusKey(Job)
         val s = Session(address, onFrame, onDisconnect, CoroutineScope(ctx + SupervisorJob()))
         synchronized(lock) { session = s }
+        lastDisconnectReason = null
         try {
             s.establish(background)
             s.ensureAlive()
@@ -112,7 +114,10 @@ class AndroidBleTransport internal constructor(
             return s.props.toMap()
         } catch (t: Throwable) {
             s.close()
-            synchronized(lock) { if (session === s) session = null }
+            synchronized(lock) {
+                if (session === s) session = null
+                closing = s
+            }
             throw t
         }
     }
@@ -147,8 +152,14 @@ class AndroidBleTransport internal constructor(
     }
 
     override suspend fun disconnect() {
-        val s = synchronized(lock) { session.also { session = null } }
-        s?.close()
+        val s = synchronized(lock) {
+            session?.let { closing = it }
+            session = null
+            closing
+        } ?: return
+        s.close()
+        s.awaitClosed()
+        synchronized(lock) { if (closing === s) closing = null }
     }
 
     private fun readySession(): Session {
@@ -256,13 +267,18 @@ class AndroidBleTransport internal constructor(
             scope.coroutineContext[Job]?.cancel()
         }
 
+        /** The heater accepts one phone at a time: connecting again before it has let go fails or half works. */
+        suspend fun awaitClosed() {
+            link?.port?.awaitClosed()
+        }
+
         private fun fireDisconnect() {
             if (ready && !closed.get() && disconnectFired.compareAndSet(false, true)) onDisconnect()
         }
 
         /** One GATT client and the coroutine turning its events into queue completions / callbacks. */
         inner class Link(val port: GattPort) {
-            val queue = GattQueue(port)
+            val queue = GattQueue(port, onStall = { lost("a write got no answer") })
             val connected = CompletableDeferred<Unit>()
             private val released = AtomicBoolean(false)
             private val router: Job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -270,20 +286,25 @@ class AndroidBleTransport internal constructor(
                     when (e) {
                         GattEvent.Connected -> connected.complete(Unit)
                         is GattEvent.Disconnected -> {
-                            if (this@Link === link) {
-                                remoteGone = true
-                                lastDisconnectReason = "status ${e.status}"
-                            }
                             connected.completeExceptionally(LinkFailed(e.status))
                             queue.abort(failed("Disconnected (status ${e.status})"))
-                            release()
-                            if (this@Link === link) fireDisconnect()
+                            lost("status ${e.status}")
                         }
                         is GattEvent.Notification ->
                             if (this@Link === link && !closed.get()) onFrame(e.bytes)
                         else -> queue.onEvent(e)
                     }
                 }
+            }
+
+            private fun lost(why: String) {
+                val current = this === link
+                if (current) {
+                    remoteGone = true
+                    lastDisconnectReason = why
+                }
+                release()
+                if (current) fireDisconnect()
             }
 
             fun release() {

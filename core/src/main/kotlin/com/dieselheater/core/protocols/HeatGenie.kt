@@ -180,10 +180,17 @@ class HeatGenieProtocol(
     override fun parse(frame: ByteArray): Boolean {
         if (frame.size !in listOf(50, 52) || frame.u(0) != FRAME_PREFIX || frame.u(1) != 9) return false
         val baseLen = 8 + 4 * (frame.u(1) + 1) + 2
-        if (baseLen != 50 || frame.u(7) != STATUS_TYPE || heatGenieCrc16(frame) != 0) return false
+        if (baseLen != 50 || frame.u(7) != STATUS_TYPE || !intact(frame)) return false
         decode(frame)
         return true
     }
+
+    /**
+     * The reply to a button press carries a blank byte in its header, which fails the outer check; the
+     * registers have a check of their own, and they are all that is read.
+     */
+    private fun intact(f: ByteArray): Boolean =
+        heatGenieCrc16(f) == 0 || heatGenieCrc16(f.copyOfRange(8, 50)) == 0
 
     private fun decode(f: ByteArray) {
         val regOff = 8

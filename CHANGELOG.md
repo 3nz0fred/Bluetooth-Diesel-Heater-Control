@@ -2,6 +2,21 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.6.5] - 2026-12-23
+
+### Fixed
+- **Connection drops:** when Android never finished a Bluetooth write, the app kept using the dead link and every later command failed. It now drops that link and reconnects at once. The old connection is also given up to a second to close before a new one is opened, and reading the heater's services on a weak signal gets 20 seconds instead of 5.
+- **Finding the heater:** a slow or late first reply no longer ends in "didn't answer in any supported protocol", and a link lost while identifying the heater can't end up shown as connected but dead.
+- **Emergency stop:** can be pressed while the app is still connecting, on screen and in the notification (it is sent first, once the heater answers), and is repeated even when the heater stops replying.
+- **Timed Turbo and Burn-off:** swiping the app away, or a failed reconnect, no longer deletes the saved programme, so your setting is put back as planned.
+- **HeaterCC:** an emergency stop pressed while a normal stop was still being sent now sends the stop at once instead of waiting six seconds, and never sends the on/off toggle twice.
+- **Sunster V2.1:** changing the level straight after a start no longer cancels the start.
+- **Encrypted AA55/AA66:** a blank reply is no longer read as "switched off" (which ended running programmes), and a reply with a lost packet no longer spoils the next one.
+- **HeatGenie / Boygu:** the quick reply to a button press is now used instead of being thrown away.
+- **Hcalory:** temperatures below zero show as below zero.
+- **Stop straight after start:** the stop is repeated until the heater has really stayed off.
+- **History graph:** a missing voltage reading is a gap, not 0 V.
+
 ## [2.6.4] - 2026-12-19
 
 ### Changed

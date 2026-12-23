@@ -51,12 +51,50 @@ class GattQueueTest {
         val e = op.await().exceptionOrNull()
         assertTrue(e is TransportException && e.kind == TransportException.Kind.FAILED)
 
-        // The queue is usable again afterwards.
+        // Android still counts that write as outstanding: nothing more can go over this link.
         val next = async { runCatching { queue.write(CHAR_A, byteArrayOf(1), true) } }
         runCurrent()
+        assertTrue(next.await().isFailure)
+        assertEquals(1, port.calls.size)
+    }
+
+    @Test
+    fun a_stalled_write_is_reported_once_as_a_dead_link() = runTest {
+        var stalls = 0
+        val queue = GattQueue(FakeGattPort(autoWrite = false), onStall = { stalls++ })
+        val op = async { runCatching { queue.write(CHAR_A, byteArrayOf(1), true) } }
+        advanceTimeBy(5_001)
+        runCurrent()
+        assertTrue(op.await().isFailure)
+        assertEquals(1, stalls)
+    }
+
+    @Test
+    fun a_leftover_event_never_completes_a_write_that_was_refused() = runTest {
+        val port = FakeGattPort(autoWrite = false, refuseWrites = 1)
+        val queue = GattQueue(port)
+        val op = async { runCatching { queue.write(CHAR_A, byteArrayOf(1), true) } }
+        runCurrent()                                  // refused, waiting to try again
+        queue.onEvent(GattEvent.WriteDone(0))         // belongs to an earlier write
+        advanceTimeBy(WRITE_RETRY_DELAY_MS + 1)
+        runCurrent()
+        assertFalse(op.isCompleted)
         queue.onEvent(GattEvent.WriteDone(0))
         runCurrent()
-        assertTrue(next.await().isSuccess)
+        assertTrue(op.await().isSuccess)
+    }
+
+    @Test
+    fun service_discovery_gets_longer_than_a_write() = runTest {
+        val port = FakeGattPort(autoDiscover = false)
+        val queue = GattQueue(port)
+        val op = async { runCatching { queue.discoverServices() } }
+        advanceTimeBy(9_000)
+        runCurrent()
+        assertFalse(op.isCompleted)
+        queue.onEvent(GattEvent.ServicesDiscovered(port.chars))
+        runCurrent()
+        assertTrue(op.await().isSuccess)
     }
 
     @Test
@@ -121,7 +159,7 @@ class GattQueueTest {
     }
 
     @Test
-    fun cancelled_operation_frees_the_queue_after_its_timeout() = runTest {
+    fun cancelled_operation_that_never_finishes_ends_the_queue() = runTest {
         val port = FakeGattPort(autoWrite = false)
         val queue = GattQueue(port)
         val first = async { runCatching { queue.write(CHAR_A, byteArrayOf(1), true) } }
@@ -131,10 +169,8 @@ class GattQueueTest {
         runCurrent()
         advanceTimeBy(5_001)
         runCurrent()
-        assertEquals(2, port.calls.size, "an event that never comes does not block the queue for ever")
-        queue.onEvent(GattEvent.WriteDone(0))
-        runCurrent()
-        assertTrue(next.await().isSuccess)
+        assertEquals(1, port.calls.size, "Android would refuse it")
+        assertTrue(next.await().isFailure, "an event that never comes does not block the queue for ever")
     }
 
     @Test

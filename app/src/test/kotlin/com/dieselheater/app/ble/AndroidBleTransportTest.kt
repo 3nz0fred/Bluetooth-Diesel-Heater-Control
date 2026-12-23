@@ -118,6 +118,33 @@ class AndroidBleTransportTest {
     }
 
     @Test
+    fun a_write_android_never_finishes_drops_the_link() = runTest {
+        val port = FakeGattPort(autoWrite = false)
+        val t = transport(port)
+        var lost = 0
+        t.connect(addr, {}, { lost++ })
+        val w = async { runCatching { t.write(CHAR_A, byteArrayOf(1)) } }
+        advanceTimeBy(5_001)
+        runCurrent()
+        assertTrue(w.await().isFailure)
+        assertEquals(1, lost)
+        assertEquals(1, port.closeCount)
+        assertEquals("a write got no answer", t.lastDisconnectReason)
+    }
+
+    @Test
+    fun an_old_disconnect_reason_does_not_outlive_a_new_link() = runTest {
+        val p1 = FakeGattPort()
+        val t = transport(p1, FakeGattPort())
+        t.connect(addr, {}, {})
+        p1.emit(GattEvent.Disconnected(8))
+        runCurrent()
+        t.connect(addr, {}, {})
+        assertNull(t.lastDisconnectReason)
+        t.disconnect()
+    }
+
+    @Test
     fun the_platform_disconnect_status_is_kept_for_the_diagnostics_log() = runTest {
         val port = FakeGattPort()
         val t = transport(port)

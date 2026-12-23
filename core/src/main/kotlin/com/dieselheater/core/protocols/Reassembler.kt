@@ -12,6 +12,7 @@ class Reassembler(
     private val mono: Mono,
     private val staleAfterS: Double = 0.3,
     private val minHead: Int = MIN_HEAD,
+    private val startsFrame: (ByteArray) -> Boolean = { false },
     private val isPartialHead: (ByteArray) -> Boolean = { false },
     private val isCompleteOnStale: (ByteArray) -> Boolean = { false },
 ) {
@@ -26,6 +27,7 @@ class Reassembler(
             if (isCompleteOnStale(buf)) out += buf
             buf = ByteArray(0)
         }
+        if (buf.isNotEmpty() && startsFrame(chunk)) buf = ByteArray(0)   // the rest of the old frame was lost
         val fresh = buf.isEmpty()
         if (fresh) startedAt = now
         buf += chunk

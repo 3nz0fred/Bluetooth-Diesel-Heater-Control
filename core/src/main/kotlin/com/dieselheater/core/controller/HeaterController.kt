@@ -33,6 +33,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -87,6 +88,7 @@ const val WRITE_TIMEOUT_S = 5.0
 const val COMMAND_TIMEOUT_S = 15.0
 const val MAX_RECONNECT_DELAY_S = 15.0
 const val STATUS_WATCHDOG_S = 30.0           // connected, but no status for this long: the link is treated as lost
+const val QUIET_EMERGENCY_S = 4.0            // no answer for this long during an emergency stop: renew the link
 const val POLL_FAILURE_LIMIT = 5             // this many status requests in a row failing: the link is treated as lost
 const val DIRECT_CONNECT_EVERY = 3           // every 3rd background reconnect is a direct connect (it scans for the address)
 const val BEGIN_WAIT_S = 20.0                // longest a caller waits for a connect to be (re)started
@@ -357,6 +359,7 @@ class HeaterController(
         programs.userOverride()                      // no suspension between the checks and this
         // A stop is detached from its caller (no engine retries a plain Stop); the latch is set
         // when the frames have gone out, even if nobody is waiting any more.
+        if (on) programs.noteStart(mono.now())
         val res = command({ it.cmdPower(on) }, if (on) "power on" else "power off",
             detached = !on, startLatch = on, onSent = { lastPower = on to mono.now() })
         publish()
@@ -446,14 +449,14 @@ class HeaterController(
     suspend fun emergencyStop(): CmdResult = onLoop {
         val p = proto
         p?.controlsLocked?.let { return@onLoop CmdResult(false, it) }   // read-only: no frame could be built, so none is claimed
-        if (link == "reconnecting") {
-            // can't send now: arm it so the stop goes out with the first reading after reconnect (the
+        if (device != null && link in setOf("connecting", "detecting", "reconnecting")) {
+            // can't send now: arm it so the stop goes out with the first reading once connected (the
             // protocol may not be known yet: a resumed programme's heater that hasn't answered so far)
             programs.emergencyStop(mono.now())
             emergencyEpoch += 1
             cancelCommands(null)
             lastPower = false to mono.now()
-            info("EMERGENCY STOP queued: it will be sent as soon as the heater reconnects.")
+            info("EMERGENCY STOP queued: it will be sent as soon as the heater connects.")
             return@onLoop CmdResult(true, queued = true)
         }
         if (p == null || link != "connected") return@onLoop CmdResult(false, NOT_CONNECTED)
@@ -461,11 +464,13 @@ class HeaterController(
         emergencyEpoch += 1                          // anything queued before this point is void
         programs.emergencyStop(mono.now())
         cancelCommands(null)                         // nothing queued may follow the stop
+        p.commandsCancelled()
         val frames = try {
             p.cmdPower(false)
         } catch (e: IllegalArgumentException) {      // e.g. HeaterCC: a stop toggle is already on its way
             emptyList()
         }
+        for (f in frames) p.noteSending(f)           // now: the cancelled commands' clean-up runs before the write
         lastPower = false to mono.now()
         info("EMERGENCY STOP: fuel off and every programme cancelled. The fan keeps running to cool the heater.")
         val job = scope.async { for (f in frames) write(p.writeUuid, f, "EMERGENCY STOP") }
@@ -662,6 +667,7 @@ class HeaterController(
             // the heater never confirmed this ending: try it again, from the first status
             engine = engine.copy(finishing = f.copy(state = "running", attempts = 1, last = mono.now() - FINISH_RETRY_S))
         }
+        engine = ProgramEngine { config }.also { it.loadState(engine); it.retryOwed(mono.now()) }.saveState()
         if (!ProgramEngine { config }.also { it.loadState(engine) }.busy()) {
             clearSaved()                             // nothing left to do (e.g. only a confirmed emergency)
             return@onLoop false
@@ -768,8 +774,9 @@ class HeaterController(
                         awaitConfirmation()
                     }
                     if (owesEnding() || endingFailed()) leaveKeepingSaved() else {
+                        val left = device == null && keptSaved   // already left, with a programme saved for next time
                         doDisconnect()
-                        clearSaved()
+                        if (!left) clearSaved()
                     }
                 }
                 awaitDetached(job, 20.0, "Disconnecting")
@@ -1030,6 +1037,7 @@ class HeaterController(
         },
         mono = mono,
         minHead = proto?.minHeadLength ?: 12,
+        startsFrame = { chunk -> proto?.startsFrame(chunk) ?: false },
         isPartialHead = { head ->
             val p = proto
             if (p != null) p.isPartialHead(head) else Detect.isPartialHead(head, mac())
@@ -1084,6 +1092,7 @@ class HeaterController(
                         engine = engine.copy(active = act.copy(endsAt = act.startedAt + act.durationS))
                     }
                     programs.loadState(engine)
+                    programs.retryOwed(mono.now())
                 }
             }
             usage = UsageTracker(if (demo) null else usageStoreFor?.invoke(address), address,
@@ -1109,7 +1118,7 @@ class HeaterController(
             addLog("error", note = "Connect failed: ${desc(e)}")
             close(t)
             if (g != gen) return
-            if (same && programs.busy()) {
+            if (!demo && programs.busy() && (same || programs.emergencyActive())) {
                 // e.g. new credentials while out of reach: an ending is still owed to this heater, so keep
                 // waiting for it in the background (the service must not stop) instead of going idle
                 val msg = Messages.connectErrorText(e, name)
@@ -1117,6 +1126,11 @@ class HeaterController(
                 error = msg
                 publish()
                 return
+            }
+            if (!same && programs.busy() && !demo) {
+                // loaded from the file for this connect: it stays saved for the next one
+                persistFrozen = true
+                keptSaved = true
             }
             transport = null
             reassembler = null
@@ -1129,6 +1143,11 @@ class HeaterController(
                 if (wanted == Target(address, name, demo)) wanted = null   // nothing to reconnect to
             }
             keepAwake(false)
+            if (persistFrozen) {
+                persistFrozen = false
+                persistedKnown = false
+                persisted = null
+            }
             publish()
             return
         }
@@ -1142,7 +1161,7 @@ class HeaterController(
         link = "detecting"
         publish()
         val found = try {
-            detect(t, chars)
+            detect(t, token, chars)
         } catch (e: CancellationException) {
             close(t)
             throw e
@@ -1152,7 +1171,7 @@ class HeaterController(
         }
         if (g != gen || userDisconnect) return
         // lost while identifying it: the reconnect loop has taken over (and identifies it once it is back)
-        if (link == "reconnecting") return
+        if (link == "reconnecting" || !current(t, token) || !linkUp) return
         proto = found
         reassembler = newReassembler()
         link = "connected"
@@ -1230,7 +1249,8 @@ class HeaterController(
         startReconnectLoop()
     }
 
-    private suspend fun detect(t: Transport, chars: Map<String, Set<String>>): Protocol? {
+    private suspend fun detect(t: Transport, token: Int, chars: Map<String, Set<String>>): Protocol? {
+        fun live() = current(t, token) && linkUp     // the link this detection was started on
         unsupportedFamily = null
         val candidates = Detect.candidates(chars, t.services, t.serviceChars)
         if (candidates.isEmpty()) {
@@ -1244,7 +1264,9 @@ class HeaterController(
         }
         val mac = mac()
         val notifying = mutableSetOf<String>()
-        for (c in candidates) {
+        // Twice round: a first reply that was slow or lost must not write off a working heater.
+        for (c in candidates + candidates) {
+            if (!live()) return null
             info("Trying ${Detect.LABELS[c.family] ?: c.family}…")
             val q = Channel<ByteArray>(Channel.UNLIMITED)
             detectQ = q
@@ -1254,6 +1276,7 @@ class HeaterController(
                         guarded(WRITE_TIMEOUT_S, "Start notify") { t.startNotify(c.notifyUuid) }
                         notifying += c.notifyUuid
                     }
+                    if (!live()) return null
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {                // this layout didn't work: try the next family
@@ -1262,11 +1285,13 @@ class HeaterController(
                 }
                 val attempts = if (c.family == "HEATGENIE") 2 else 1
                 var match: ByteArray? = null
+                var found = c
                 for (attempt in 0 until attempts) {
                     try {
                         for (frame in Detect.probeFrames(c.family, config, mac)) {
                             write(c.writeUuid, frame, "probe ${c.family}")
                             delay(ms(FRAME_GAP_S))
+                            if (!live()) return null
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -1278,15 +1303,22 @@ class HeaterController(
                         var hit: ByteArray? = null
                         while (hit == null) {
                             val frame = q.receive()
-                            val kind = Detect.classify(frame, mac)
-                            if (kind == c.family || (c.family == "CBFF" && kind == "CBFF-locked")) hit = frame
+                            val kind = Detect.classify(frame, mac)?.let { if (it == "CBFF-locked") "CBFF" else it }
+                            // a late reply to an earlier probe is just as good
+                            val by = if (kind == c.family) c
+                                else candidates.firstOrNull { it.family == kind && it.notifyUuid == c.notifyUuid }
+                            if (by != null) {
+                                found = by
+                                hit = frame
+                            }
                         }
                         hit
                     }
+                    if (!live()) return null
                     if (match != null) break
                 }
                 if (match == null) continue
-                val p = Detect.make(c.family, config, mac, c.writeUuid to c.notifyUuid)
+                val p = Detect.make(found.family, config, mac, found.writeUuid to found.notifyUuid)
                 // Hand the match and everything queued behind it to the codec (e.g. Neo's settings
                 // reply carries the altitude), then route later frames straight to it via onFrame.
                 val backlog = mutableListOf(match)
@@ -1300,10 +1332,12 @@ class HeaterController(
                 }
                 proto = p
                 publish()
-                for (f in p.takePending()) write(c.writeUuid, f, "handshake")
+                for (f in p.takePending()) write(p.writeUuid, f, "handshake")
                 return p
+            } catch (e: ClosedReceiveChannelException) {   // the link dropped
+                return null
             } finally {
-                detectQ = null
+                if (detectQ === q) detectQ = null
             }
         }
         return null
@@ -1359,8 +1393,10 @@ class HeaterController(
                 if (now - lastHist >= 0.9) {
                     lastHist = now
                     val s = p.state
+                    val volts = plausibleVoltage(s.voltage)   // a blank reading is a gap, not 0 V
                     historyBuf.addLast(HistoryPoint(nextSeq(), now, s.cabinTemp,
-                        if (s.mode == "temperature") s.setTemp else null, s.caseTemp, s.voltage))
+                        if (s.mode == "temperature") s.setTemp else null,
+                        s.caseTemp?.takeUnless { it == 0.0 && s.voltage != null && volts == null }, volts))
                     while (historyBuf.size > HISTORY_MAX) historyBuf.removeFirst()
                     _history.value = historyBuf.toList()
                 }
@@ -1401,6 +1437,16 @@ class HeaterController(
                     return
                 }
             }
+            val stopAt = programs.saveState().emergency?.takeIf { it.state == "sending" }?.at
+            if (stopAt != null) {
+                // tick() re-sends the stop on each reading; with no readings it has to come from here
+                val quiet = mono.now() - maxOf(lastProgress, stopAt)
+                if (quiet > QUIET_EMERGENCY_S) {
+                    dropLink("No reply during the emergency stop")
+                    return
+                }
+                if (quiet > 1.5) resendEmergency(p)
+            }
             // Backstop for a loss the platform never reported: a link that answers nothing for this long is gone.
             if (mono.now() - lastProgress > STATUS_WATCHDOG_S) {
                 dropLink("No reply from the heater for ${fmt0(STATUS_WATCHDOG_S)} s")
@@ -1409,6 +1455,20 @@ class HeaterController(
             val interval = if (programs.emergencyActive()) minOf(config.pollIntervalS, 1.0) else config.pollIntervalS
             delay(ms(interval))
         }
+    }
+
+    /**
+     * Repeat the stop without waiting for a reading. Never on a toggle protocol, where a second blind
+     * toggle could start the heater again.
+     */
+    private suspend fun resendEmergency(p: Protocol) {
+        if (p.family == "ABBA") return
+        val frames = try {
+            p.cmdPower(false)
+        } catch (e: IllegalArgumentException) {
+            return
+        }
+        for (f in frames) quietWrite(p.writeUuid, f, "EMERGENCY STOP (again)")
     }
 
     /**
@@ -1433,6 +1493,7 @@ class HeaterController(
             if (lostToken != token) {
                 lostToken = token
                 linkUp = false
+                detectQ?.close()
                 info("Connection lost again while reconnecting")
             }
             return
@@ -1440,6 +1501,7 @@ class HeaterController(
         if (link != "connected" && link != "detecting") return
         link = "reconnecting"
         linkUp = false
+        detectQ?.close()                            // whoever is identifying the heater on this link stops
         fresh = false                               // whatever we knew may be stale once it comes back
         info("Connection lost${t.lastDisconnectReason?.let { " ($it)" } ?: ""} — reconnecting…")
         pollJob?.cancel()
@@ -1521,7 +1583,7 @@ class HeaterController(
                     }
                 } else {
                     // not identified yet (a resumed programme's heater, or lost during the first detection)
-                    val found = detect(t, chars) ?: throw IOException(NO_PROTOCOL_DETECTED)
+                    val found = detect(t, token, chars) ?: throw IOException(NO_PROTOCOL_DETECTED)
                     info("Detected ${FAMILY_LABELS[found.family] ?: found.family}")
                 }
                 // no suspension from here on: a loss during the handshake makes this attempt fail
@@ -1658,9 +1720,15 @@ class HeaterController(
                 // a stop that was still queued when this start was tapped may have gone out since
                 if (startLatch && stopLatched()) throw IllegalStateException(STILL_RESPONDING)
                 val frames = builder(p)
-                for ((i, frame) in frames.withIndex()) {
-                    if (i > 0) delay(250)
-                    write(p.writeUuid, frame, label)
+                try {
+                    for ((i, frame) in frames.withIndex()) {
+                        if (i > 0) delay(250)
+                        p.noteSending(frame)
+                        write(p.writeUuid, frame, label)
+                    }
+                } catch (e: Throwable) {
+                    p.commandsCancelled()
+                    throw e
                 }
                 onSent?.invoke()
             }

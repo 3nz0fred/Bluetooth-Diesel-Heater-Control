@@ -16,7 +16,7 @@ An open-source **Android Bluetooth Low Energy (BLE) controller** for **2 kW, 5 k
 - **Looking for Windows?** See the companion [Bluetooth Diesel Heater Control for Windows](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows).
 
 <p align="center">
-<img src="docs/screenshots/v25-glass.png" alt="Bluetooth Diesel Heater Control for Android v2.6.4 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and emergency stop" width="280">
+<img src="docs/screenshots/v25-glass.png" alt="Bluetooth Diesel Heater Control for Android v2.6.5 Dashboard in Glass Dark theme showing room temperature dial, live flame animation, phase tracker, readings, and emergency stop" width="280">
 </p>
 
 <p align="center">

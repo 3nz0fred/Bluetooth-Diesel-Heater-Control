@@ -82,6 +82,7 @@ class CbffProtocol(
     private var locked = 0
     private var lastHandshake = Double.NEGATIVE_INFINITY
     private var assumeOffUntil = 0.0
+    private var assumeOnUntil = 0.0
 
     init {
         family = "CBFF"
@@ -155,13 +156,18 @@ class CbffProtocol(
 
     /**
      * Power state to put in a setpoint frame. Every frame carries it, so right after a
-     * stop (before the heater has reported it) it must say 'off', or it restarts the heater.
-     * The monotonic clock is only read when the state says 'on' (as in the reference).
+     * stop (before the heater has reported it) it must say 'off', or it restarts the heater;
+     * right after a start it must say 'on', or it cancels the start.
      */
-    private fun on(): Boolean = (state.powerOn == true) && mono.now() >= assumeOffUntil
+    private fun on(): Boolean {
+        val now = mono.now()
+        if (now < assumeOnUntil) return true
+        return (state.powerOn == true) && now >= assumeOffUntil
+    }
 
     override fun cmdPower(on: Boolean): List<ByteArray> {
         assumeOffUntil = if (on) 0.0 else mono.now() + STOP_GRACE_S
+        assumeOnUntil = if (on) mono.now() + START_GRACE_S else 0.0
         val mode = currentMode()
         return run(on, mode, paramFor(mode))
     }
@@ -371,5 +377,6 @@ class CbffProtocol(
 
     companion object {
         const val STOP_GRACE_S = 10.0
+        const val START_GRACE_S = 10.0
     }
 }

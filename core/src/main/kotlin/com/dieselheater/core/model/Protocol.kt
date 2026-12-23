@@ -49,6 +49,15 @@ abstract class Protocol {
         throw IllegalArgumentException("Fuel pump priming is not supported by $family")
     abstract fun capabilities(): Capabilities
 
+    /** This command frame is about to be written. */
+    open fun noteSending(frame: ByteArray) {}
+
+    /** Queued command frames were dropped before they were written. */
+    open fun commandsCancelled() {}
+
+    /** [chunk] is certainly the start of a new frame, whatever was being assembled. */
+    open fun startsFrame(chunk: ByteArray): Boolean = false
+
     /** Minimum header bytes required before [frameLength] can recognise a frame. */
     open val minHeadLength: Int get() = 6
 

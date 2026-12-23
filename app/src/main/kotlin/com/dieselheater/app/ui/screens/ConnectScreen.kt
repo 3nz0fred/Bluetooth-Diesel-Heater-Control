@@ -216,6 +216,18 @@ fun ConnectScreen(vm: HeaterViewModel) {
                     val warn = disconnectWarning(snap)
                     if (warn != null) confirmStop = warn else vm.disconnect()
                 }
+                if (snap.link in setOf("connecting", "detecting") && owedProgramme(snap) == null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "Need the heater off now? E-STOP goes out the moment it answers.",
+                            Modifier.weight(1f), style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 13.sp),
+                        )
+                        EStopButton({
+                            Haptics.strongBuzz(ctx)
+                            vm.emergencyStop()
+                        })
+                    }
+                }
             } else {
                 if (lastAddress.isNotEmpty()) {
                     TapButton("Reconnect to $lastName", Modifier.fillMaxWidth()) { ensure { vm.connect(lastAddress, lastName) } }
@@ -261,8 +273,9 @@ fun ConnectScreen(vm: HeaterViewModel) {
  * showing): a running programme, a stop or restore being sent, or an exit waiting. Null when nothing is.
  */
 internal fun owedProgramme(snap: Snapshot): ProgramStatus? {
-    if (snap.link != "reconnecting") return null
     val p = snap.program ?: return null
+    // a first connection owes nothing but an emergency stop pressed while it was being made
+    if (snap.link != "reconnecting" && !(snap.link in setOf("connecting", "detecting") && p.emergency == "sending")) return null
     val owed = p.program != null || p.emergency == "sending" || p.finishing == "restore" || p.finishing == "stop"
     return if (owed || snap.exitPending) p else null
 }

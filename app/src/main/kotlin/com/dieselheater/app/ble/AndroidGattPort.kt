@@ -14,11 +14,15 @@ import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import com.dieselheater.core.controller.TransportException
 import com.dieselheater.core.controller.TransportException.Kind
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 internal const val PERMISSION_MESSAGE = "Bluetooth permission not granted"
@@ -44,10 +48,17 @@ class AndroidGattPort(private val context: Context, private val address: String)
     private val lock = Any()
     private var gatt: BluetoothGatt? = null
     private var closed = false
+    private var linked = false                      // the platform reported a connection that hasn't ended yet
+    private val gone = CompletableDeferred<Unit>()
     private val chars = HashMap<String, BluetoothGattCharacteristic>()
 
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            val leaving = synchronized(lock) {
+                linked = newState == BluetoothProfile.STATE_CONNECTED
+                closed
+            }
+            if (leaving && newState == BluetoothProfile.STATE_DISCONNECTED) letGo(g)
             if (newState == BluetoothProfile.STATE_CONNECTED && status == GATT_SUCCESS) {
                 channel.trySend(GattEvent.Connected)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != GATT_SUCCESS) {
@@ -155,21 +166,35 @@ class AndroidGattPort(private val context: Context, private val address: String)
     }
 
     override fun close() {
-        val g = synchronized(lock) {
+        val (g, wait) = synchronized(lock) {
             closed = true
-            gatt.also { gatt = null }
+            gatt.also { gatt = null } to linked
         }
-        if (g != null) {
+        if (g == null) {
+            gone.complete(Unit)
+        } else {
             try {
                 g.disconnect()
             } catch (_: Exception) {
             }
-            try {
-                g.close()
-            } catch (_: Exception) {
-            }
+            // Closing at once can leave the radio link up for seconds, and the heater then refuses the next
+            // connection: wait for the platform to say it has ended, within reason.
+            if (wait) Handler(Looper.getMainLooper()).postDelayed({ letGo(g) }, CLOSE_WAIT_MS) else letGo(g)
         }
         channel.close()
+    }
+
+    override suspend fun awaitClosed() {
+        withTimeoutOrNull(CLOSE_WAIT_MS + 500) { gone.await() }
+    }
+
+    private fun letGo(g: BluetoothGatt) {
+        if (gone.isCompleted) return
+        try {
+            g.close()
+        } catch (_: Exception) {
+        }
+        gone.complete(Unit)
     }
 
     private fun current(): BluetoothGatt? = synchronized(lock) { gatt }
@@ -197,6 +222,8 @@ class AndroidGattPort(private val context: Context, private val address: String)
     }
 
     companion object {
+        private const val CLOSE_WAIT_MS = 1_000L
+
         /** Factory for [AndroidBleTransport]: one fresh port per address / connect attempt. */
         fun factory(context: Context): (String) -> GattPort {
             val app = context.applicationContext

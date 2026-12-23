@@ -109,6 +109,12 @@ class HcaloryProtocol : Protocol() {
         return true
     }
 
+    /** A sign byte (1 = below zero), then the size in tenths of a degree. */
+    private fun signed(f: ByteArray, at: Int): Double {
+        val v = i16(f, at + 1) / 10.0
+        return if (f.u(at) == 1) -kotlin.math.abs(v) else v
+    }
+
     private fun i16(f: ByteArray, at: Int): Int = ((f.u(at) shl 8) or f.u(at + 1)).toShort().toInt()
 
     private fun decode(f: ByteArray) {
@@ -141,7 +147,7 @@ class HcaloryProtocol : Protocol() {
             }
         }
         s.voltage = (((f.u(24) shl 8) or f.u(25)) / 10.0)
-        s.caseTemp = i16(f, 27) / 10.0
-        s.cabinTemp = i16(f, 30) / 10.0
+        s.caseTemp = signed(f, 26)
+        s.cabinTemp = signed(f, 29)
     }
 }

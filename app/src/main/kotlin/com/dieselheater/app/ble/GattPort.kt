@@ -39,4 +39,7 @@ interface GattPort {
 
     /** Disconnect and release the GATT client. Idempotent, never throws, safe at any time. */
     fun close()
+
+    /** After [close]: returns once the heater has been let go, or after a second or so. Never throws. */
+    suspend fun awaitClosed() {}
 }

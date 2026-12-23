@@ -38,6 +38,7 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
     override val serviceUuid: String = uuid16(0xFFF0)
     private var toggleExpect: Boolean? = null
     private var toggleAt = 0.0
+    private var toggleSent = false
 
     init {
         family = "ABBA"
@@ -68,7 +69,18 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
         }
         toggleExpect = on
         toggleAt = mono.now()
+        toggleSent = false
         return listOf(buildAbba(0xBB, POWER))
+    }
+
+    override fun noteSending(frame: ByteArray) {
+        if (!frame.contentEquals(buildAbba(0xBB, POWER))) return
+        toggleSent = true
+        toggleAt = mono.now()
+    }
+
+    override fun commandsCancelled() {
+        if (!toggleSent) toggleExpect = null        // it never left: nothing to wait for
     }
 
     override fun cmdMode(mode: String): List<ByteArray> {

@@ -9,6 +9,6 @@ import com.dieselheater.core.controller.Snapshot
  * Released once the heater is off and nothing is owed, and whenever there is no link at all.
  */
 fun shouldHoldWakeLock(s: Snapshot): Boolean {
-    if (s.link != "connected" && s.link != "reconnecting") return false
+    if (s.link == "idle") return false
     return heaterBusy(s) || s.exitPending
 }

@@ -146,8 +146,8 @@ fun notificationModel(s: Snapshot, nowMs: Long = System.currentTimeMillis()): No
     }
     return when (s.link) {
         "idle" -> NotificationModel(title, "Not connected", null, listOf(NotifAction.DISCONNECT))
-        "connecting" -> NotificationModel(title, "Connecting…", null, listOf(NotifAction.DISCONNECT))
-        "detecting" -> NotificationModel(title, "Detecting the heater…", null, listOf(NotifAction.DISCONNECT))
+        "connecting" -> NotificationModel(title, waitingText(s, "Connecting…"), null, waitingActions(s))
+        "detecting" -> NotificationModel(title, waitingText(s, "Detecting the heater…"), null, waitingActions(s))
         else -> {
             val busy = heaterBusy(s)
             val text = if (s.link == "reconnecting") reconnectingText(s.program) else stateText(s)
@@ -162,6 +162,14 @@ fun notificationModel(s: Snapshot, nowMs: Long = System.currentTimeMillis()): No
         }
     }
 }
+
+private fun waitingText(s: Snapshot, text: String) =
+    if (s.program?.emergency == "sending") "Emergency stop queued — sent once connected" else text
+
+/** The emergency stop can be queued before the heater has answered; once it is, Disconnect would drop it. */
+private fun waitingActions(s: Snapshot) =
+    if (s.program?.emergency == "sending") listOf(NotifAction.EMERGENCY_STOP)
+    else listOf(NotifAction.DISCONNECT, NotifAction.EMERGENCY_STOP)
 
 /** The programme's end has fallen due (or an ending is already being sent): it is finished the moment the heater answers. */
 internal fun endingDue(p: ProgramStatus): Boolean =
