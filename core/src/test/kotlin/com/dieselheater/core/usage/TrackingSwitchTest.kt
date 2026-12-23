@@ -40,7 +40,7 @@ class TrackingSwitchTest {
 
     @Test
     fun `old themes carry over and a chosen look stays`() {
-        assertEquals(listOf("dark", "ember", "glass"), look(null))
+        assertEquals(listOf("system", "slate", "glass"), look(null))
         assertEquals(listOf("system", "slate", "flat"), look("""{"theme": "system"}"""))
         assertEquals(listOf("light", "ember", "glass"), look("""{"theme": "glass_light"}"""))
         assertEquals(listOf("black", "custom", "glass"), look("""{"theme": "neon", "neon_accent": "#12ab34"}"""))

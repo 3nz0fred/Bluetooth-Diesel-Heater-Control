@@ -2,6 +2,15 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.0.2] - 2026-12-23
+
+### Fixed
+- **Live 3D Cutaway Viewport Clipping:** Fixed black top/right bars and a misaligned frosted-glass navigation bar on high-resolution (>2400 px) displays by querying the real `EGLSurface` dimensions in `SceneRenderer` while keeping the ray-march FBO resolution cap for battery efficiency.
+
+### Changed
+- **Default Theme & Calm Mode:** New installs now default to **System**, **Slate**, **Glass** with **Calm mode** enabled. Existing users keep their saved theme and calm setting on update.
+- **Clockwise Fan Animation:** Flipped the live 3D cutaway fan vanes to spin clockwise.
+
 ## [3.0.1] - 2026-12-23
 
 ### Added

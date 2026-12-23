@@ -200,9 +200,12 @@ class SceneRenderer(private val assets: AssetManager, private val onFailed: () -
         }
 
         private fun draw(v: View, look: SceneLook, fine: Boolean) {
-            val k = if (fine) 1f else scale * min(1f, 1100f / max(w, h * 2 / 3))
-            val nw = max(64, (w * k).roundToInt())
-            val nh = max(64, (h * k).roundToInt())
+            val (sw0, sh0) = egl.surfaceSize()
+            val sw = if (sw0 > 0) sw0 else w
+            val sh = if (sh0 > 0) sh0 else h
+            val k = if (fine) min(1f, MAX_SIDE / max(sw, sh)) else scale * min(1f, 1100f / max(sw, sh * 2 / 3))
+            val nw = max(64, (sw * k).roundToInt())
+            val nh = max(64, (sh * k).roundToInt())
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, tex)
             if (nw != tw || nh != th) {
@@ -235,18 +238,18 @@ class SceneRenderer(private val assets: AssetManager, private val onFailed: () -
             GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
 
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-            GLES30.glViewport(0, 0, w, h)
-            val s = w / v.w                          // the surface can be coarser than the window
+            GLES30.glViewport(0, 0, sw, sh)
+            val s = sw / v.w                          // the surface can be coarser than the window
             with(glass) {
                 use()
                 GLES30.glUniform1i(at("S"), 0)
-                set("R", w.toFloat(), h.toFloat()); set("dpr", v.density * s); set("uDay", look.day); set("uPan", look.pan)
+                set("R", sw.toFloat(), sh.toFloat()); set("dpr", v.density * s); set("uDay", look.day); set("uPan", look.pan)
                 val list = if (look.glass) v.panels.filter { it.shown > 0.02f && it.y < v.h && it.y + it.h > 0 }.take(MAX_PANELS) else emptyList()
                 GLES30.glUniform1i(at("N"), list.size)
                 if (list.isNotEmpty()) {
                     GLES30.glUniform4fv(at("G"), list.size, FloatArray(list.size * 4) { i ->
                         val g = list[i / 4]
-                        when (i % 4) { 0 -> g.x * s; 1 -> h - (g.y + g.h) * s; 2 -> g.w * s; else -> g.h * s }
+                        when (i % 4) { 0 -> g.x * s; 1 -> sh - (g.y + g.h) * s; 2 -> g.w * s; else -> g.h * s }
                     }, 0)
                     GLES30.glUniform1fv(at("Q"), list.size, FloatArray(list.size) { min(list[it].radius, min(list[it].w, list[it].h) / 2) * s }, 0)
                     GLES30.glUniform1fv(at("K"), list.size, FloatArray(list.size) { list[it].shown }, 0)
@@ -258,6 +261,7 @@ class SceneRenderer(private val assets: AssetManager, private val onFailed: () -
 
     private companion object {
         const val MAX_PANELS = 10
+        const val MAX_SIDE = 2400f
         const val TIME_ELAPSED = 0x88BF
         const val GPU_DISJOINT = 0x8FBB
     }
@@ -319,6 +323,14 @@ private class Egl(surface: SurfaceTexture) {
         check(context != EGL14.EGL_NO_CONTEXT) { "no OpenGL ES 3 context" }
         target = EGL14.eglCreateWindowSurface(display, configs[0], surface, intArrayOf(EGL14.EGL_NONE), 0)
         check(target != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, target, target, context)) { "no surface" }
+    }
+
+    fun surfaceSize(): Pair<Int, Int> {
+        val out = IntArray(1)
+        EGL14.eglQuerySurface(display, target, EGL14.EGL_WIDTH, out, 0)
+        val w = out[0]
+        EGL14.eglQuerySurface(display, target, EGL14.EGL_HEIGHT, out, 0)
+        return w to out[0]
     }
 
     fun swap() = check(EGL14.eglSwapBuffers(display, target)) { "swap failed: ${EGL14.eglGetError()}" }

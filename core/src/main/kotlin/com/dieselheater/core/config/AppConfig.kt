@@ -79,8 +79,8 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
         /** Defaults in the order they are written to the settings file (Python order, `style` dropped). */
         val DEFAULTS: Map<String, JsonElement> = linkedMapOf(
             "theme" to JsonPrimitive("glass"),       // legacy (2.6 and earlier): see OLD_THEMES
-            "look_mode" to JsonPrimitive("dark"),     // system | light | dark | black
-            "look_colour" to JsonPrimitive("ember"),  // a colour theme, or "custom" for look_custom
+            "look_mode" to JsonPrimitive("system"),   // system | light | dark | black
+            "look_colour" to JsonPrimitive("slate"),  // a colour theme, or "custom" for look_custom
             "look_surface" to JsonPrimitive("glass"), // glass | flat
             "look_custom" to JsonPrimitive("#ff8a3d"),
             "track_fuel_soot" to JsonPrimitive(true), // false: the tank shows full and the burner clean, nothing is estimated
@@ -100,7 +100,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             "fuel_type" to JsonPrimitive("diesel"), // diesel | red_diesel | winter_diesel | kerosene | hvo
             "neon_glow" to JsonPrimitive("#ff2bd6"),
             "neon_accent" to JsonPrimitive("#00f0ff"),
-            "calm_visuals" to JsonPrimitive(false),
+            "calm_visuals" to JsonPrimitive(true),
             "battery_prompt_shown" to JsonPrimitive(false),
             "background_connection" to JsonPrimitive(true),   // false: leaving the app ends the Bluetooth connection
             "diagnostics_log" to JsonPrimitive(true),         // false: no frames or notes are recorded or kept

@@ -89,7 +89,7 @@ fun HeaterRoot(vm: HeaterViewModel, widthOverrideDp: Int? = null, forceCalm: Boo
     val cfg by vm.config.collectAsState()
     val picking = vm.lookPreview                                  // the colour being picked, before it is saved
     val look = lookOf(
-        cfg.string("look_mode", "dark"), if (picking != null) "custom" else cfg.string("look_colour", "ember"), cfg.string("look_surface", "glass"),
+        cfg.string("look_mode", "system"), if (picking != null) "custom" else cfg.string("look_colour", "slate"), cfg.string("look_surface", "glass"),
         picking?.let(ColourMath::toHex) ?: cfg.string("look_custom", "#ff8a3d"), isSystemInDarkTheme(),
     )
     HeaterTheme(look, calm = forceCalm || cfg.bool("calm_visuals")) {

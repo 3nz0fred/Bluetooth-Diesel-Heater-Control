@@ -121,12 +121,21 @@ class AppConfigTest {
     @Test
     fun `new_android_keys_have_defaults_and_validate_as_booleans`() {
         val cfg = AppConfig.load(null)
-        assertFalse(cfg.calmVisuals)
-        assertFalse(cfg.batteryPromptShown)
-        cfg.set("calm_visuals", b(true))
-        cfg.set("battery_prompt_shown", s("yes"))
+        assertEquals("system", cfg.lookMode)
+        assertEquals("slate", cfg.lookColour)
+        assertEquals("glass", cfg.lookSurface)
         assertTrue(cfg.calmVisuals)
         assertFalse(cfg.batteryPromptShown)
+        cfg.set("calm_visuals", b(false))
+        cfg.set("battery_prompt_shown", s("yes"))
+        assertFalse(cfg.calmVisuals)
+        assertFalse(cfg.batteryPromptShown)
+
+        val existing = AppConfig.load("""{"look_mode":"dark","look_colour":"ember","look_surface":"glass","calm_visuals":false}""")
+        assertEquals("dark", existing.lookMode)
+        assertEquals("ember", existing.lookColour)
+        assertEquals("glass", existing.lookSurface)
+        assertFalse(existing.calmVisuals)
     }
 
     @Test

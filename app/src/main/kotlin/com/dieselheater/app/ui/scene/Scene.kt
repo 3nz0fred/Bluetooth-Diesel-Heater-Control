@@ -138,13 +138,8 @@ internal fun SceneView(host: SceneHost) {
         factory = { ctx ->
             TextureView(ctx).apply {
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                    private fun size(st: SurfaceTexture, w: Int, h: Int): Pair<Int, Int> {
-                        // more pixels than this cost battery and show nothing more
-                        val k = min(1f, MAX_SIDE / max(w, h))
-                        return ((w * k).toInt() to (h * k).toInt()).also { st.setDefaultBufferSize(it.first, it.second) }
-                    }
-                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = size(st, w, h).let { host.renderer.start(st, it.first, it.second) }
-                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = size(st, w, h).let { host.renderer.resize(it.first, it.second) }
+                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) = host.renderer.start(st, w, h)
+                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = host.renderer.resize(w, h)
                     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { host.renderer.stop(); return true }
                     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
                 }
@@ -153,8 +148,6 @@ internal fun SceneView(host: SceneHost) {
         modifier = Modifier.fillMaxSize().alpha(if (showing) 1f else 0f),
     )
 }
-
-private const val MAX_SIDE = 2400f
 
 /** Registers this element as a pane of glass for the scene to draw. */
 @Composable
