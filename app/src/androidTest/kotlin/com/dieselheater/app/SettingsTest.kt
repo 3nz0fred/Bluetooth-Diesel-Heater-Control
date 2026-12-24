@@ -94,6 +94,19 @@ class SettingsTest {
     }
 
     @Test
+    fun surprise_me_saves_a_new_custom_colour_each_time() {
+        var last = vm.config.value.string("look_custom")
+        repeat(2) {
+            scrollTo("look_surprise")
+            rule.onNodeWithTag("look_surprise").performClick()
+            rule.waitUntil(10_000) { vm.config.value.string("look_custom") != last }
+            assertEquals("custom", vm.config.value.string("look_colour"))
+            last = vm.config.value.string("look_custom")
+        }
+        assertEquals(last, savedConfig().lookCustom)
+    }
+
+    @Test
     fun custom_colour_persists_across_restart() {
         scrollTo("look_colour_custom")
         rule.onNodeWithTag("look_colour_custom").performClick()

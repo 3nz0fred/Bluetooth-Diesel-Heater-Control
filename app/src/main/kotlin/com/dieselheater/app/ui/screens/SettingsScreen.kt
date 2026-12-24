@@ -174,6 +174,9 @@ private fun HeaterSettings(vm: HeaterViewModel, snap: Snapshot) {
     }
 }
 
+/** A timer run time the heater reports when it runs until stopped. */
+private const val NO_TIME_LIMIT = 65535
+
 @Composable
 private fun HeaterSettingRow(vm: HeaterViewModel, spec: SettingSpec, current: Int?, live: Boolean) {
     val pend = vm.pendingFor("set:${spec.key}")
@@ -202,7 +205,7 @@ private fun HeaterSettingRow(vm: HeaterViewModel, spec: SettingSpec, current: In
                     if (next != value) send(next)
                 }
                 Stepper(
-                    value?.toString() ?: "--", { bump(-1) }, { bump(1) }, "setting_${spec.key}", label.lowercase(),
+                    if (spec.key == "timer_duration" && value == NO_TIME_LIMIT) "No limit" else value?.toString() ?: "--", { bump(-1) }, { bump(1) }, "setting_${spec.key}", label.lowercase(),
                     canMinus = live && (value == null || value > lo), canPlus = live && (value == null || value < hi),
                 )
             }

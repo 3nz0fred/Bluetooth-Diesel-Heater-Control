@@ -2,6 +2,12 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.0.3] - 2026-12-24
+
+### Fixed
+- **Heater timer:** a start time of 04:15 or a run time of 4 h 15 min no longer makes that timer setting disappear.
+- **Heater timer:** a run time the heater reports as unlimited now shows **No limit** instead of 65535, and an unset clock is no longer shown as a time.
+
 ## [3.0.2] - 2026-12-23
 
 ### Fixed

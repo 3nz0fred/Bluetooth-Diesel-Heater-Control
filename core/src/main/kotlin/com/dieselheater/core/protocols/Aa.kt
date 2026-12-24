@@ -228,14 +228,18 @@ class AaProtocol(
             "language" to f.u(26), "temp_unit" to f.u(27), "tank_volume" to f.u(28),
             "altitude_unit" to f.u(30), "auto_start_stop" to f.u(31),
             "temp_offset" to f[34].toInt(), "backlight" to f.u(36),
-            "timer_start" to f.u16be(21), "timer_duration" to f.u16be(23),
             "timer_enabled" to f.u(25),
         )
         if (pump == 20 || pump == 21) st["rf433"] = pump - 20 else st["pump_type"] = pump
         // 0xFF marks a setting this heater doesn't have
         s.settings = st.filterValues { it != 255 }.toMutableMap()
+        if ("timer_enabled" in s.settings) {                    // two-byte minutes: 255 is a real value (04:15)
+            f.u16be(21).let { if (it < 1440) s.settings["timer_start"] = it }
+            s.settings["timer_duration"] = f.u16be(23)          // 65535: no time limit
+        }
         val clk = f.u16be(19)
-        s.info["Heater clock"] = "${(clk / 60).toString().padStart(2, '0')}:${(clk % 60).toString().padStart(2, '0')}"
+        if (clk < 1440) s.info["Heater clock"] = "${(clk / 60).toString().padStart(2, '0')}:${(clk % 60).toString().padStart(2, '0')}"
+        else s.info.remove("Heater clock")
         s.coPpm = if (f.u(37) == 1) f.u16be(38).toDouble() else null
         val part = (f.u(40).toLong() or (f.u(41).toLong() shl 8) or (f.u(42).toLong() shl 16) or
             (f.u(43).toLong() shl 24))

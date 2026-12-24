@@ -189,6 +189,34 @@ class AaTest {
         assertEquals(330, s.settings["timer_start"])
     }
 
+    private fun captureWith(vararg changes: Pair<Int, Int>): AaProtocol {
+        val f = xorPassword(REAL_AA66_ENC)
+        for ((at, value) in changes) f[at] = value.toByte()
+        return AaProtocol().also { assertTrue(it.parse(xorPassword(f))) }
+    }
+
+    @Test
+    fun `a timer value of 255 minutes is not mistaken for unsupported`() {
+        val p = captureWith(21 to 0, 22 to 255, 23 to 0, 24 to 255, 25 to 1)   // 04:15, for 4 h 15 min
+        assertEquals(255, p.state.settings["timer_start"])
+        assertEquals(255, p.state.settings["timer_duration"])
+        assertTrue(p.capabilities().settings.map { it.key }.containsAll(listOf("timer_start", "timer_duration", "timer_enabled")))
+    }
+
+    @Test
+    fun `a heater without a timer shows no timer rows`() {
+        assertTrue(captureWith(25 to 255).state.settings.keys.none { it.startsWith("timer_") })
+    }
+
+    @Test
+    fun `unset timer and clock fields`() {
+        val s = captureWith(19 to 255, 20 to 255, 21 to 255, 22 to 255, 23 to 255, 24 to 255, 25 to 0).state
+        assertFalse("timer_start" in s.settings)
+        assertFalse("Heater clock" in s.info)
+        assertEquals(65535, s.settings["timer_duration"])                       // runs with no time limit
+        assertEquals(0, s.settings["timer_enabled"])
+    }
+
     @Test
     fun `test_unsupported_255_settings_are_hidden`() {
         val p = AaProtocol()
