@@ -170,6 +170,7 @@ class DashboardTest {
     /** What TalkBack is given: the picture must not cover the controls that lie over it. */
     @Test
     fun screen_readers_reach_the_controls_over_the_live_picture() {
+        runBlocking { vm.saveConfigNow(mapOf("calm_visuals" to JsonPrimitive(false))) }   // new installs start in Calm mode
         calm = false
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         rule.waitUntil(15_000) { device.hasObject(By.descStartsWith("Live picture")) }

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test
 
 /** Pocket alerts: one per occurrence, from consecutive snapshots. */
 class AlertRulesTest {
-    private val heater = DeviceRef("E0:4E:7A:89:61:A5", "BYD-E04E7A8961A5")
+    private val heater = DeviceRef("00:00:00:00:00:01", "BYD-000000000001")
 
     private fun running(level: Int = 8, voltage: Double? = 12.6, code: Int = 0, text: String = "", co: Double? = null) =
         HeaterState(powerOn = true, phase = "running", mode = "level", setLevel = level, voltage = voltage,

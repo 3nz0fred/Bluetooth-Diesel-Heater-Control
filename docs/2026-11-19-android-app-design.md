@@ -81,7 +81,7 @@ protocol, translations (English only, as on Windows).
   ColorOS and One UI are both known for stopping background apps, so the pocket behaviour must
   be checked on them, not only on the Pixel. No foldables, but the user
   asked how they'd be handled: the layout adapts to the space available (see Screens).
-- The user's heater: `BYD-E04E7A8961A5` (E0:4E:7A:89:61:A5), AA66 encrypted, read but **never
+- The user's heater: AA66 encrypted, read but **never
   sent a control command**. The heater accepts one BLE connection at a time.
 - Build PC: Windows 11, no JDK / Android SDK yet; Node and Python 3.10 (+ project `.venv`)
   present; 336 GB free, 64 GB RAM, CPU virtualisation on, a hypervisor running.

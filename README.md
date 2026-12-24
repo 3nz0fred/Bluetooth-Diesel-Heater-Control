@@ -84,7 +84,7 @@ value the heater hasn't reported.
 The layout keeps clear of rounded screen corners and camera cut-outs on every device, automatically.
 
 ### Looks
-**Settings → Appearance** picks **System**, **Light**, **Dark** or **Black**, then a colour theme on top: **Ember** (default), Amber, Sunset, Forest, Ocean, Colourful, Slate, Graphite, High contrast, or your own colour. Panels are **Glass** or **Flat**. The picker shows the text contrast of the look you chose.
+**Settings → Appearance** picks **System**, **Light**, **Dark** or **Black**, then a colour theme on top: Ember, Amber, Sunset, Forest, Ocean, Colourful, Slate, Graphite, High contrast, or your own colour. Panels are **Glass** or **Flat**. The picker shows the text contrast of the look you chose. New installs start with System, Slate and Glass, in Calm mode.
 
 **Calm mode** swaps the live heater for the classic dial and a still drawing: nothing moves, and it uses the least power. It also comes on when Android's "Remove animations" setting is on, or when the phone can't draw the live picture.
 
