@@ -11,31 +11,51 @@
 
 > **Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.**
 
-An open-source **Android Bluetooth Low Energy (BLE) controller** for **2 kW, 5 kW, and 8 kW Chinese diesel parking heaters** — built for campervans, vanlife, RVs, overland rigs, and workshops. Auto-detects and replaces official phone apps for **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, and HeaterCC / AirHeaterCC**. Requires Android 12 or newer.
+A free, open-source **Android app that controls Chinese diesel heaters over Bluetooth**. It works with 2 kW, 5 kW and 8 kW parking heaters that use the **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, HeaterCC / AirHeaterCC or FDIK** boards and apps, and takes the place of the maker's phone app. Made for campervans, motorhomes, boats, garages and workshops. Needs Android 12 or newer.
 
-- **Looking for Windows?** See the companion [Bluetooth Diesel Heater Control for Windows](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows).
+**[Download the APK](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/latest)** · [Supported heaters](#supported-heaters) · [What's new](CHANGELOG.md) · [Windows app](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows)
 
-<p align="center">
-<img src="docs/screenshots/v30-heater.png" alt="Version 3.1.0 Heater tab: a live cutaway of the heater burning, with readings and controls on glass panels" width="32%">
-<img src="docs/screenshots/v30-fuel.png" alt="Fuel section: the glass tank" width="32%">
-<img src="docs/screenshots/v30-soot.png" alt="Soot section: inside the burner" width="32%">
-</p>
+## Screenshots
+**Calm mode** (left) is the look a new install starts with: the classic dial and a still drawing, using the least power.
+**Standard mode** (middle) shows a live 3D cutaway of the heater, driven by its own readings. Swipe up for the **fuel tank** (right).
 
 <p align="center">
-<img src="docs/screenshots/v30-light.png" alt="Light Ocean look" width="24%">
-<img src="docs/screenshots/v30-black.png" alt="Black Ember look with flat panels" width="24%">
-<img src="docs/screenshots/v30-calm.png" alt="Calm mode: the classic dial with a still drawing of the heater" width="24%">
-<img src="docs/screenshots/v30-settings.png" alt="Look picker in Settings" width="24%">
+<img src="docs/screenshots/android-calm-mode.webp" alt="Calm mode in the Android diesel heater app: temperature dial, level 5 and a still drawing of the heater" width="32%">
+<img src="docs/screenshots/android-standard-mode.webp" alt="Standard mode: live 3D cutaway of a diesel heater burning at level 5, with readings and controls" width="32%">
+<img src="docs/screenshots/android-fuel-tank.webp" alt="Fuel tank view: litres left, time left and fuel used per hour" width="32%">
 </p>
 
+**Themes:** pick light, dark or black, a colour, and glass or flat panels.
+
 <p align="center">
-<img src="docs/screenshots/v30-fold.png" alt="Two-pane layout on a foldable" width="60%">
+<img src="docs/screenshots/android-theme-picker.webp" alt="Theme picker in Settings with nine colour themes, custom colour, glass or flat panels and the Calm mode switch" width="24%">
+<img src="docs/screenshots/android-theme-light-ocean.webp" alt="Ocean theme in light mode" width="24%">
+<img src="docs/screenshots/android-theme-black-forest.webp" alt="Forest theme in black mode" width="24%">
+<img src="docs/screenshots/android-theme-colourful.webp" alt="Colourful theme in dark mode" width="24%">
 </p>
+
+**Tablets and foldables** get a two-pane layout.
+
+<p align="center">
+<img src="docs/screenshots/android-foldable.webp" alt="Two-pane layout on an unfolded foldable phone: heater cutaway on the left, controls on the right" width="60%">
+</p>
+
+## Features
+- **Start, stop, thermostat or fixed level**, with the run phase shown from self-test to cool-down
+- **Live readings:** room and heat exchanger temperature, supply voltage, altitude and CO where the heater reports them, with history graphs
+- **Fault codes in plain language**, matched to your heater's own list
+- **Emergency stop**, **Turbo** and **Burn off soot**, with timers and an automatic return to your previous setting
+- **Fuel left, time left and soot** estimates for five fuel types
+- **Heater settings:** units, language, pump type, sensor offset, timers and clock sync, where the heater supports them
+- **Nine colour themes** plus your own colour, in light, dark or black, with a power-saving **Calm mode**
+- **Pocket use:** stays connected in the background, with Stop and Emergency stop in the notification
+- **Works offline:** no account, no cloud, no ads. The app goes online only to check for updates
+- **Demo heater** built in, so you can try everything without a heater
 
 ## Installing
 1. Download the latest APK from the [Releases page](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases) on your phone.
 2. Open the file on the phone. When Android asks, allow **Install unknown apps** for the app you opened it from (for example, your browser or file manager).
-3. Updates install over the top only if they are signed with the same key. See [Back up your signing key](#back-up-your-signing-key).
+3. Later versions from the same page install over the top and keep your settings.
 
 ### Updates
 The **Info** tab checks this repository's public releases for a newer version, shows its notes, downloads the APK and hands it to Android's installer. You confirm the install. The first time, Android asks you to allow **Install unknown apps** for Bluetooth Diesel Heater Control. The updater never runs while a programme or emergency stop is running. Settings has an optional daily automatic check (off by default).
@@ -94,7 +114,7 @@ The layout keeps clear of rounded screen corners and camera cut-outs on every de
 | Control | What it does |
 |---|---|
 | **Emergency stop** (red, always on the Heater screen and in the notification) | Cuts the fuel at once: cancels every programme and queued command, and keeps sending stop until the heater confirms. The fan keeps running to cool it down. No heater offers a hard stop over Bluetooth, and cutting power while hot risks overheating. One tap, no confirmation. |
-| **Turbo** | Full power (level 10) for 15, 30, 60 min, a custom duration (1–240 min), or until you change the setting, then back to your previous setting. Hold to start if the heater is off. |
+| **Turbo** | Full power (your heater's highest level) for 15, 30, 60 min, a custom duration (1–240 min), or until you change the setting, then back to your previous setting. Hold to start if the heater is off. |
 | **Burn off soot** | Full power for 1 to 60 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). Hold to start if the heater is off. |
 | **Stop / shutdown sequence** | Burn-off (if enabled), fuel off, fan cool-down with approximate progress, then standby. Your previous level or target is put back so the next start isn't at full power. |
 | **Fan only** | Supported on `ABBA` and on the `AA` and `CBFF` boards known to have it; experimental opt-in in Settings ("Try fan-only on this heater") for other `AA` and `CBFF` boards. Not exposed over Bluetooth on HeatGenie / Boygu, Sunster Neo, Hcalory, or FDIK. |
@@ -117,21 +137,28 @@ target, whether the heater is in range, and any programme countdown. It has **St
 - **Swiping the app away** from Recents: a timed **Turbo** or **Burn-off** stays persisted on wall-clock time without throttling the heater down, so reconnecting later computes the exact remaining delta (or restores immediately if elapsed). Untimed programmes, shutdowns, and emergency stops still finish safely as before.
 - **Android stopping the app:** if the phone kills the app, the saved programme resumes when it restarts, with a notice such as "The phone stopped the app — resumed turbo". Saved programmes older than 12 hours are discarded.
 
-## Supported heater protocols
-Diesel heaters sold under many brands (including Sunster) use different Bluetooth protocols depending on their controller board.
-The app supports and auto-detects all of them:
+## Supported heaters
+Diesel heaters sold under many brands use different Bluetooth protocols, depending on their controller board.
+The app works out which one yours uses when it connects:
 
-| Protocol | Phone app it replaces | Coverage |
+| Protocol | Phone app it replaces | What works |
 |---|---|---|
-| AirHeaterBLE AA55 / AA66 (plain + encrypted) | AirHeaterBLE | Full |
-| Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Full |
-| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level, room temp, voltage, altitude, cleaning phase, tank/pump/work-mode settings (shown, not changed). Other readings aren't publicly documented yet; use Settings > Advanced > Export log to capture them |
-| HeaterCC "ABBA" | AirHeaterCC | Full |
-| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Full (readings, power, mode, level, target, auto start/stop, °C/°F unit) |
-| Hcalory MVP2 (service BD39) | Hcalory | Full, as MVP1 plus PIN and clock. Built from public captures, not yet tried on a real heater |
-| FDIK A5.0 | Parking Heater | Readings, faults, power, mode, level, target. Built from public captures, not yet tried on a real heater |
-| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Full (50/52-byte `F2` status, E01–E16 faults, power, mode, level, target, °C/°F unit, clock sync, and fuel pump priming) |
-| Webasto Cronus | ThermoConnect | **Recognised only:** the app says so and sends nothing. Send a diagnostics log so support can be added |
+| AirHeaterBLE AA55 / AA66 (plain + encrypted) | AirHeaterBLE | Everything the heater reports. Boards with 4 or 5 levels show the right number, and **Boost** (Max Heat) appears on boards that have it |
+| Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Everything the heater reports. **Fan only** and **Boost** appear on boards that have them, and only your heater's own languages are listed |
+| Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target, level, room temperature, faults, voltage (12 V and 24 V), altitude, cleaning phase. Tank, pump and work-mode settings are shown but not changed |
+| HeaterCC "ABBA" | AirHeaterCC | Readings, faults, power, mode, level, target, fan only, clock sync |
+| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Readings, power, mode, level, target, auto start/stop, °C/°F |
+| Hcalory MVP2 (service BD39) | Hcalory | As MVP1, plus PIN and clock. New in 3.1.0 |
+| FDIK A5.0 | Parking Heater | Readings, faults, power, mode, level 1–6, target. New in 3.1.0 |
+| HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Readings, faults, power, mode, level, target, °C/°F, clock sync, fuel pump priming |
+| Webasto Cronus | ThermoConnect | **Not supported yet.** The app recognises it, says so and sends nothing. Send a diagnostics log so support can be added |
+
+**How sure is this?** Support is built from public captures and the makers' own apps. The features added in 3.1.0,
+including Hcalory MVP2 and FDIK, have not been tried on a real heater of each type yet. If something is wrong on yours,
+please [open an issue](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/issues) with a diagnostics log.
+
+HeaterCC, Hcalory MVP1 and FDIK heaters only have up and down steps for the level. The app sends one step at a time and
+waits for the heater to show it, so a big change takes a few seconds.
 
 Protocol details and sources: [protocol-research.md](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/blob/main/docs/protocol-research.md) and [docs/research/more-heater-protocols.md](docs/research/more-heater-protocols.md).
 Settings marked **Experimental** are documented by the community but not confirmed on every model.
@@ -139,7 +166,7 @@ Settings marked **Experimental** are documented by the community but not confirm
 ## Troubleshooting
 - **Can't reach the heater:** the app says "Can't reach the heater" after three failed attempts. Either it is out of range, or another app is connected to it. Close the Sunster phone app and the Windows app, check that the heater has power, and move the phone closer.
 - **Bluetooth is off:** turn it on. The app waits and reconnects once it is back.
-- **Disconnects when the screen is off, or the app stops in the background:** work through the battery steps above, and on ColorOS make sure the app is locked in Recents. If the link keeps dropping, send a diagnostics log: 2.0.0 records the reason for each disconnect.
+- **Disconnects when the screen is off, or the app stops in the background:** work through the battery steps above, and on ColorOS make sure the app is locked in Recents. If the link keeps dropping, send a diagnostics log: it records the reason for each disconnect.
 - **"Heater not recognised":** check the PIN under Settings > Advanced (factory 1234), then export the log.
 - **Sunster V2.1 heaters** encrypt with their Bluetooth address. If the app shows a different address, enter the real one under Settings > Advanced.
 
