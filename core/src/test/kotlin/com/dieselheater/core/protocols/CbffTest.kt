@@ -3,6 +3,7 @@ package com.dieselheater.core.protocols
 import com.dieselheater.core.model.*
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import java.time.LocalDateTime
 import java.util.Random
 
 private fun H(s: String) = s.unhex()
@@ -109,8 +110,37 @@ class CbffTest {
         assertEquals(2, payload[5].toInt() and 0xFF)      // language changed
         assertEquals(255, payload[6].toInt() and 0xFF)    // tank untouched (unsupported)
         assertEquals(10, payload[8].toInt() and 0xFF)     // backlight preserved
-        assertTrue((payload[3].toInt() and 0x80) != 0)    // clock carries the 0x8000 flag
+        assertEquals("0000", payload.copyOfRange(2, 4).hex())   // no clock: the 0x8000 flag would turn this into a clock write
         assertEquals(frame.last().toInt() and 0xFF, frame.dropLast(1).sumOf { it.toInt() and 0xFF } and 0xFF)
+    }
+
+    private fun payload(p: CbffProtocol, key: String, value: Int) =
+        p.cmdSetting(key, value)[0].copyOfRange(8, 21).map { it.toInt() and 0xFF }
+
+    @Test
+    fun `clock sync sends the date in place of four settings`() {
+        val p = CbffProtocol(clock = WallClock { LocalDateTime.of(2026, 10, 14, 9, 30) })   // a Wednesday
+        p.parse(CAPTURED)
+        val before = payload(p, "language", 2)
+        val sync = payload(p, "sync_clock", 0)
+        assertEquals(0x8000 + 9 * 60 + 30, sync[2] or (sync[3] shl 8))
+        assertEquals(listOf(2026 and 0xFF, 10, 14, 3), sync.subList(4, 8))    // year (low byte), month, day, weekday from Sunday 0
+        assertEquals(before.drop(8), sync.drop(8))                            // the other settings are echoed
+        assertEquals(before, payload(p, "language", 2))                       // and nothing of the date is kept
+        val sunday = CbffProtocol(clock = WallClock { LocalDateTime.of(2026, 10, 18, 0, 0) }).also { it.parse(CAPTURED) }
+        assertEquals(0, payload(sunday, "sync_clock", 0)[7])
+    }
+
+    @Test
+    fun `unit markers are converted when written back`() {
+        val status = CAPTURED.copyOf()
+        status[17] = 0xF1.toByte(); status[20] = 0xF0.toByte()                // °F and metres, each with the marker
+        status[status.size - 1] = status.dropLast(1).sumOf { it.toInt() and 0xFF }.toByte()
+        val p = CbffProtocol()
+        assertTrue(p.parse(status))
+        assertEquals(listOf(128, 129), payload(p, "language", 2).take(2))
+        assertEquals(listOf(128, 128), payload(p, "temp_unit", 0).take(2))
+        assertEquals(listOf(129, 129), payload(p, "altitude_unit", 1).take(2))
     }
 
     @Test

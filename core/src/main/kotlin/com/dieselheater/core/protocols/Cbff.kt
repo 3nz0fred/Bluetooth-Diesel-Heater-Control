@@ -197,24 +197,40 @@ class CbffProtocol(
         if (raw == null) { // settings are written read-modify-write
             throw IllegalArgumentException("Waiting for the heater to report its settings first.")
         }
-        if (key == "sync_clock") return listOf(out(buildFeaa(0x03, 0x01, settingsPayload())))
+        if (key == "sync_clock") return listOf(out(buildFeaa(0x03, 0x01, clockPayload())))
         val slot = SETTING_SLOTS[key] ?: return super.cmdSetting(key, value)
         if (key !in state.settings) {
             throw IllegalArgumentException("The heater reports '$key' as unsupported")
         }
         val payload = settingsPayload()
-        payload[slot.first] = (value and 0xFF).toByte()
+        val marked = (key == "temp_unit" || key == "altitude_unit") && (payload[slot.first].toInt() and 0xFF) in 128..129
+        payload[slot.first] = (if (marked) 128 + (value and 1) else value and 0xFF).toByte()
         return listOf(out(buildFeaa(0x03, 0x01, payload)))
     }
 
+    /** The heater's settings as last reported. Bytes 2-3 stay 0: a time there makes it a clock write. */
     private fun settingsPayload(): ByteArray {
         val r = raw ?: ByteArray(47)
         val p = ByteArray(13)
-        for ((idx, off) in SETTING_SLOTS.values) p[idx] = r[off]
-        val (h, m) = clock.hm()
-        val v = (60 * h + m + 0x8000) and 0xFFFF
-        p[2] = (v and 0xFF).toByte()
-        p[3] = ((v shr 8) and 0xFF).toByte()
+        for ((idx, off) in SETTING_SLOTS.values) {
+            p[idx] = if (off == 17 || off == 20) unitSlot(r[off].toInt() and 0xFF, off == 20).toByte() else r[off]
+        }
+        return p
+    }
+
+    /** A unit byte as the 03/01 write wants it: the status marks some with a high nibble of F. */
+    private fun unitSlot(v: Int, altitude: Boolean): Int {
+        val unit = v and 0x0F
+        return if (v shr 4 != 0x0F) unit else if (unit < (if (altitude) 4 else 2)) 128 + (unit and 1) else 255
+    }
+
+    /** The clock form: the date takes the place of offset, language, tank and pump. */
+    private fun clockPayload(): ByteArray {
+        val now = clock.now()
+        val p = settingsPayload()
+        val v = 0x8000 + 60 * now.hour + now.minute
+        val date = intArrayOf(v and 0xFF, v shr 8, now.year and 0xFF, now.monthValue, now.dayOfMonth, now.dayOfWeek.value % 7)   // Sunday is 0
+        for ((i, b) in date.withIndex()) p[2 + i] = b.toByte()
         return p
     }
 
@@ -223,7 +239,7 @@ class CbffProtocol(
         val specs = listOf(
             SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
             SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
-            SettingSpec("language", "Voice / display language", "choice", LANGUAGES),
+            SettingSpec("language", "Voice / display language", "choice", V21_LANGUAGES),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
             SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
             SettingSpec("temp_offset", "Temperature sensor offset", "int", min = -9, max = 9,
@@ -315,12 +331,12 @@ class CbffProtocol(
         s.tempUnit = if ((f.u(17) and 0x0F) == 1) "F" else "C"
         if (s.mode == "temperature") {
             s.setTemp = if (s.tempUnit == "F") fToC(runParam.toDouble()) else runParam.toDouble()
-        } else if (s.mode == "level" && runParam != 0) {
+        } else if ((s.mode == "level" || s.mode == "ventilation") && runParam != 0) {
             s.setLevel = runParam
         }
         s.gear = if (f.u(13) != 0) f.u(13) else null
         s.cabinTemp = f.s16le(18).toDouble()
-        s.altitudeUnit = if ((f.u(20) and 0x0F) == 1) "ft" else "m"
+        s.altitudeUnit = if ((unitSlot(f.u(20), true) and 0x0F) == 1) "ft" else "m"
         val alt = f.u16le(21)
         s.altitude = if (version == 1) alt else pyRound(alt / 10.0)
         s.voltage = pyRound1(f.u16le(23) / 10.0)
@@ -338,10 +354,10 @@ class CbffProtocol(
                 st[key] = f[off].toInt()
                 continue
             }
-            if (v == 255) continue
-            if (key == "temp_unit" || key == "altitude_unit") {
-                v = v and 0x0F
-            }
+            val unit = key == "temp_unit" || key == "altitude_unit"
+            if (unit) v = unitSlot(v, key == "altitude_unit")
+            if (v == 255 || (key == "pump_type" && v in 20..21)) continue   // 20/21: remote control off/on, not a pump
+            if (unit) v = v and 0x0F
             st[key] = v
         }
         s.settings = st
@@ -366,6 +382,9 @@ class CbffProtocol(
                 s.info["Fault family"] = table
                 return
             }
+        } else if (b15 and 0x3F != 0) {
+            table = listOf("XMZ", "TY", "DD1", "DD2")[b15 shr 6]            // the top two bits of the display byte
+            code = b15 and 0x3F
         } else {
             table = "TY"
             code = b16

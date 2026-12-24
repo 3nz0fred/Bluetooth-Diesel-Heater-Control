@@ -2,6 +2,21 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.0.4] - 2026-12-24
+
+### Fixed
+- **Sunster V2.1 clock sync:** now sends the date and weekday with the time. It used to send four other settings where the date belongs.
+- **Sunster V2.1 settings:** changing a setting no longer also marks the message as a clock change, which could make the heater misread it. Units are sent back in the form the heater expects.
+- **HeatGenie clock sync:** now sends the weekday. It always said Monday before.
+- **Voice language:** German and Russian were swapped on AirHeaterBLE heaters. Sunster V2.1 now has its own list; it used to show the wrong name for every language.
+- **Sunster V2.1 faults:** a fault that the heater reports only by its display number is no longer missed. The fan level is read in fan-only mode, and the remote-control setting is no longer shown as a pump type.
+- **AirHeaterBLE "AA66" faults:** a second family of fault codes now gets its proper name.
+- **HeaterCC:** the buttons for level mode and temperature mode sent each other's code. A target in °F is now marked as °F.
+- **Sunster Neo:** levels 1-10 are sent and read as the temperatures the heater uses for them (8-35 °C). Faults are now shown, two more running states are known, and tank size and pump type are read correctly.
+- **Hcalory:** a heater set to °F is now read and adjusted in °F.
+
+These follow the makers' own apps and public captures, but have not been tried on a real heater of each type yet.
+
 ## [3.0.3] - 2026-12-24
 
 ### Fixed

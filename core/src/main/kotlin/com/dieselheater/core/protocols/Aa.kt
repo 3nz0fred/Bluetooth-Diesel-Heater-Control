@@ -183,6 +183,18 @@ class AaProtocol(
         state.errorText = FaultText.of(table, code)
     }
 
+    /** The top two bits name the family of the code: 0 the usual list, 1 JW. */
+    private fun setAa66Error(raw: Int) {
+        val table = when (raw shr 6) { 0 -> "AA66"; 1 -> "JW"; else -> "?" }
+        val code = raw and 0x3F
+        if (table == "JW" && code == 33) {
+            state.errorCode = 0
+            state.errorText = FaultText.entry("JW", 0) ?: ""
+        } else {
+            setError(table, code)
+        }
+    }
+
     private fun parsePlain(f: ByteArray): Boolean {
         val aa66 = f.u(1) == 0x66
         if (aa66 && f.size < 20) return false
@@ -201,7 +213,7 @@ class AaProtocol(
         val case = f.s16le(13)
         s.caseTemp = if (aa66 && case > 350) case / 10.0 else case.toDouble()
         s.cabinTemp = f.s16le(15).toDouble()
-        if (aa66) setError("AA66", f.u(17)) else setError("AA55", f.u(4))
+        if (aa66) setAa66Error(f.u(17)) else setError("AA55", f.u(4))
         return true
     }
 
@@ -247,8 +259,8 @@ class AaProtocol(
         val mb = f.u(44)
         mainboard = mb
         s.info["Mainboard version"] = mb.toString()
-        val table = if (mb == 6) "TWX" else if (aa66) "AA66" else "AA55"
-        setError(table, if (aa66) f.u(35) else f.u(4))
+        if (aa66 && mb != 6) setAa66Error(f.u(35))
+        else setError(if (mb == 6) "TWX" else "AA55", if (aa66) f.u(35) else f.u(4))
         return true
     }
 

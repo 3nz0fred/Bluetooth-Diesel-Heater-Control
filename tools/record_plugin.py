@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import datetime
 import functools
 import inspect
 import json
@@ -43,6 +44,7 @@ if str(ROOT) not in sys.path:
 sys.dont_write_bytecode = True
 
 FIXED_CLOCK = (12, 0)
+FIXED_DATETIME = datetime.datetime(2026, 10, 14, 12, 0)
 FIXED_EPOCH = 1795132800
 
 ALLOWED = {
@@ -198,10 +200,11 @@ def _wrap_clocks(obj) -> None:
             if step is None:
                 return fn()
             if default and not os.environ.get("RECORD_REAL_CLOCKS"):
-                v = FIXED_CLOCK if key == "clock" else FIXED_EPOCH
+                v = FIXED_EPOCH if key == "epoch" else FIXED_DATETIME if obj.family == "CBFF" else FIXED_CLOCK
             else:
                 v = fn()
-            step.setdefault(key, []).append(enc(v))
+            dated = isinstance(v, datetime.datetime)
+            step.setdefault(key, []).append([v.year, v.month, v.day, v.hour, v.minute] if dated else enc(v))
             return v
 
         reader._vec_wrapped = True

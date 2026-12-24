@@ -83,7 +83,7 @@ class NeoTest {
         p.parse(status5a25(runType = 2, target = 22, alt = 1500))
         assertFrames(listOf(control(0x5C, 2, 22, 1500)), p.cmdPower(false))
         assertFrames(listOf(control(0x51, 2, 30, 1500)), p.cmdTemp(30.0))
-        assertFrames(listOf(control(0x51, 1, 4, 1500)), p.cmdLevel(4))
+        assertFrames(listOf(control(0x51, 1, 17, 1500)), p.cmdLevel(4))
         assertEquals(control(0x00, 2, 22, 1500).hex(), p.statusRequest().hex())
     }
 
@@ -110,7 +110,7 @@ class NeoTest {
     fun `test_stop_is_always_buildable`() {
         // an emergency stop must never be blocked by missing data; starting still is
         val p = NeoProtocol()
-        assertFrames(listOf(control(0x5C, 1, 1, 0)), p.cmdPower(false))
+        assertFrames(listOf(control(0x5C, 1, 8, 0)), p.cmdPower(false))
         assertThrows(IllegalArgumentException::class.java) { p.cmdPower(true) }
     }
 
@@ -124,10 +124,15 @@ class NeoTest {
     }
 
     @Test
-    fun `test_fault_state_is_unknown_not_fabricated`() {
+    fun `test_fault_byte`() {
         val p = NeoProtocol()
+        p.parse(status5a25().also { it[4] = 6 })
+        assertEquals(5 to "Fault E05", p.state.errorCode to p.state.errorText)      // controller type not reported
+        p.parse(framed(0x5C, ByteArray(20).also { it[0] = 1; it[2] = 8; it[3] = 36 }))
+        p.parse(status5a25().also { it[4] = 6 })
+        assertEquals(5 to "Overheating", p.state.errorCode to p.state.errorText)
         p.parse(status5a25())
-        assertTrue(p.state.errorCode == null && p.state.errorText == null)
+        assertEquals(0 to "", p.state.errorCode to p.state.errorText)
     }
 
     @Test
@@ -177,7 +182,7 @@ class NeoTest {
         assertEquals(8, neoLevelTarget(0))
         assertEquals(35, neoLevelTarget(11))
         val p = NeoProtocol()
-        p.parse(status5a25(runType = 1, target = 4))
+        p.parse(status5a25(runType = 1, target = 17))
         assertEquals("level", p.state.mode)
         assertEquals(4, p.state.setLevel)
         assertEquals("17 °C", p.state.info["Level target"])
@@ -191,22 +196,22 @@ class NeoTest {
         body[2] = 5; body[3] = 35
         val p = NeoProtocol()
         val frame = framed(0x5C, body)
-        frame[13] = 2; frame[14] = 1; frame[15] = 10; frame[16] = 22     // the CRC is not checked on this reply
+        frame[13] = 2; frame[14] = 1; frame[15] = 3; frame[16] = 1     // the CRC is not checked on this reply
         assertFalse(p.parse(frame))
         assertEquals("Max heat", p.state.info["Work mode"])
         assertEquals("On", p.state.info["Auto start/stop"])
         assertEquals("10 L", p.state.info["Tank"])
         assertEquals("22 ml", p.state.info["Pump flow"])
-        frame[13] = 1; frame[14] = 0; frame[15] = 7; frame[16] = 99
+        frame[13] = 1; frame[14] = 0; frame[15] = 1; frame[16] = 99
         p.parse(frame)
         assertEquals("Normal", p.state.info["Work mode"])
         assertEquals("Off", p.state.info["Auto start/stop"])
         assertEquals("7 L", p.state.info["Tank"])
         assertEquals("Unknown (99)", p.state.info["Pump flow"])
-        frame[13] = 9; frame[15] = 3
+        frame[13] = 9; frame[15] = 6
         p.parse(frame)
         assertEquals("Unknown (9)", p.state.info["Work mode"])
-        assertEquals("Unknown (3)", p.state.info["Tank"])
+        assertEquals("Unknown (6)", p.state.info["Tank"])
         // no new setting is offered: only the existing commands exist
         assertTrue(p.capabilities().settings.isEmpty())
     }

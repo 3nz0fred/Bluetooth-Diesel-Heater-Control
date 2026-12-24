@@ -140,8 +140,8 @@ class HeatGenieProtocol(
                 buildHeatGenie(CMD_BUTTON, if (value != 0) BTN_UNIT_F else BTN_UNIT_C, nextNonce().mod(255), 0),
             )
             "sync_clock" -> {
-                val (h, m) = clock.hm()
-                listOf(buildHeatGenie(CMD_SHORT_PARAM, SHORT_TIMER_ADJUST, h, m))
+                val now = clock.now()                    // the hour's top three bits are the weekday, Monday 0
+                listOf(buildHeatGenie(CMD_SHORT_PARAM, SHORT_TIMER_ADJUST, ((now.dayOfWeek.value - 1) shl 5) or now.hour, now.minute))
             }
             else -> super.cmdSetting(key, value)
         }

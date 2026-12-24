@@ -90,7 +90,7 @@ class AbbaTest {
     fun `test_temperature_mode_and_set`() {
         val p = AbbaProtocol()
         p.parse(S1)  // level mode
-        assertFrames(listOf(buildAbba(0xBB, 0xAC), buildAbba(0xDB, 22)), p.cmdTemp(22.0))
+        assertFrames(listOf(buildAbba(0xBB, 0xAD), buildAbba(0xDB, 22)), p.cmdTemp(22.0))
         assertEquals(buildAbba(0xDB, 36).hex(), p.cmdTemp(99.0).last().hex())
     }
 

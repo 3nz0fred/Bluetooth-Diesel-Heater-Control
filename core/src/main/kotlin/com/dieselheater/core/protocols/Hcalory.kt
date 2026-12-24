@@ -94,7 +94,8 @@ class HcaloryProtocol : Protocol() {
         val (lo, hi) = tempRange()
         val current = state.setTemp?.takeIf { state.mode == "temperature" }
             ?: throw IllegalArgumentException("Switch to temperature mode and wait for the heater to report its target first.")
-        return steps(pyRound(current), pyRound(clamp(c, lo, hi)))
+        val native: (Double) -> Int = { if (state.tempUnit == "F") cToF(it) else pyRound(it) }
+        return steps(native(current), native(clamp(c, lo, hi)))
     }
 
     override fun cmdSetting(key: String, value: Int): List<ByteArray> = super.cmdSetting(key, value)
@@ -123,6 +124,8 @@ class HcaloryProtocol : Protocol() {
         val hi = raw shr 4
         val lo = raw and 0x0F
         s.phaseRaw = raw
+        val unitF = f.size > 38 && f.u(37) == 1                // every temperature in the message is in this unit
+        s.tempUnit = if (unitF) "F" else "C"
         when (hi) {
             0x8 -> {
                 s.phase = when (lo) { 1 -> "self_test"; 3 -> "ignition"; 5 -> "running"; else -> "unknown" }
@@ -141,13 +144,13 @@ class HcaloryProtocol : Protocol() {
             s.errorCode = 0
             s.errorText = ""
             when (f.u(21)) {
-                1 -> { s.mode = "temperature"; s.setTemp = f.u(22).toDouble() }
+                1 -> { s.mode = "temperature"; s.setTemp = if (unitF) fToC(f.u(22).toDouble()) else f.u(22).toDouble() }
                 2 -> { s.mode = "level"; s.setLevel = f.u(22) }
                 3 -> s.mode = "ventilation"
             }
         }
         s.voltage = (((f.u(24) shl 8) or f.u(25)) / 10.0)
-        s.caseTemp = signed(f, 26)
-        s.cabinTemp = signed(f, 29)
+        s.caseTemp = signed(f, 26).let { if (unitF) fToC(it) else it }
+        s.cabinTemp = signed(f, 29).let { if (unitF) fToC(it) else it }
     }
 }

@@ -18,18 +18,19 @@ private const val UNIT_C = 0xA7
 private const val UNIT_F = 0xA8
 private const val ALT_M = 0xA9
 private const val ALT_FT = 0xAA
-private const val MODE_TEMP = 0xAC
-private const val MODE_LEVEL = 0xAD
+private const val MODE_TEMP = 0xAD
+private const val MODE_LEVEL = 0xAC
 private val ABBA_PHASES = mapOf(0 to "off", 1 to "running", 2 to "cooldown", 4 to "ventilation", 6 to "standby")
 private val MODE_KEYS = mapOf("level" to MODE_LEVEL, "temperature" to MODE_TEMP, "ventilation" to VENT)
 
 private fun ByteArray.u(i: Int): Int = this[i].toInt() and 0xFF
 
-fun buildAbba(op: Int, arg: Int = 0): ByteArray {
+fun buildAbba(op: Int, arg: Int = 0, unit: Int = 0): ByteArray {
     val p = IntArray(8)
     p[0] = 0xBA; p[1] = 0xAB; p[2] = 0x04
     p[3] = op and 0xFF
     p[4] = arg and 0xFF
+    p[6] = unit
     p[7] = (p[0] + p[1] + p[2] + p[3] + p[4] + p[5] + p[6]) and 0xFF
     return ByteArray(8) { p[it].toByte() }
 }
@@ -101,8 +102,8 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
     override fun cmdTemp(c: Double): List<ByteArray> {
         val (lo, hi) = tempRange()
         val cc = clamp(c, lo, hi)
-        val value = if (state.tempUnit == "F") cToF(cc) else pyRound(cc)
-        return cmdMode("temperature") + listOf(buildAbba(0xDB, value))
+        val unitF = state.tempUnit == "F"
+        return cmdMode("temperature") + listOf(buildAbba(0xDB, if (unitF) cToF(cc) else pyRound(cc), if (unitF) 1 else 0))
     }
 
     override fun cmdSetting(key: String, value: Int): List<ByteArray> {

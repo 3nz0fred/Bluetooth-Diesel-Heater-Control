@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.time.LocalDateTime
 
 class HeatGenieTest {
     private fun statusFrame(
@@ -94,8 +95,17 @@ class HeatGenieTest {
     }
 
     @Test
+    fun `clock sync weekdays`() {
+        val hours = (12..18).map { day ->                                 // Monday to Sunday
+            val p = HeatGenieProtocol(clock = WallClock { LocalDateTime.of(2026, 10, day, 23, 59) })
+            p.cmdSetting("sync_clock", 0).single()[4].toInt() and 0xFF
+        }
+        assertEquals((0..6).map { it to 23 }, hours.map { (it shr 5) to (it and 31) })
+    }
+
+    @Test
     fun `commands build natively without opt-in`() {
-        val p = HeatGenieProtocol(clock = WallClock { 14 to 35 }, nextNonce = { 7 })
+        val p = HeatGenieProtocol(clock = WallClock { LocalDateTime.of(2026, 10, 14, 14, 35) }, nextNonce = { 7 })
         assertNull(p.controlsLocked)
         val powerOn = p.cmdPower(true).single()
         assertEquals(0, heatGenieCrc16(powerOn))
@@ -103,7 +113,7 @@ class HeatGenieTest {
         assertEquals(2, p.cmdLevel(99).size)
         assertEquals(2, p.cmdTemp(50.0).size)
         val sync = p.cmdSetting("sync_clock", 0).single()
-        assertEquals("aa0066030e23", sync.copyOf(6).hex())
+        assertEquals("aa0066034e23", sync.copyOf(6).hex())                  // Wednesday (2, from Monday 0) << 5 | 14 h, 35 min
         assertEquals(0, heatGenieCrc16(sync))
     }
 

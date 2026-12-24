@@ -4,6 +4,7 @@ import com.dieselheater.core.model.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.DynamicTest
+import java.time.LocalDateTime
 import org.junit.jupiter.api.Assertions.*
 import kotlin.math.abs
 
@@ -65,11 +66,11 @@ class ReplayMono(values: List<Double> = emptyList()) : Mono {
     override fun now(): Double = r.n()
 }
 
-class ReplayWallClock(values: List<Pair<Int, Int>> = emptyList()) : WallClock {
-    private val r = object : Replay<Pair<Int, Int>>(values) { fun n() = next("clock") }
-    fun load(values: List<Pair<Int, Int>>) = r.load(values)
+class ReplayWallClock(values: List<LocalDateTime> = emptyList()) : WallClock {
+    private val r = object : Replay<LocalDateTime>(values) { fun n() = next("clock") }
+    fun load(values: List<LocalDateTime>) = r.load(values)
     fun remaining() = r.remaining()
-    override fun hm(): Pair<Int, Int> = r.n()
+    override fun now(): LocalDateTime = r.n()
 }
 
 /** Epoch-seconds readings (usable as `() -> Long`). */
@@ -86,7 +87,10 @@ class ReplayClocks {
     val epoch = ReplayEpoch()
     fun loadStep(step: JsonObject) {
         mono.load(step["mono"]?.jsonArray?.map { it.jsonPrimitive.double } ?: emptyList())
-        wall.load(step["clock"]?.jsonArray?.map { it.jsonArray[0].jsonPrimitive.int to it.jsonArray[1].jsonPrimitive.int } ?: emptyList())
+        wall.load(step["clock"]?.jsonArray?.map { reading ->
+            val v = reading.jsonArray.map { it.jsonPrimitive.int }           // [h, m], or [year, month, day, h, m]
+            if (v.size == 2) LocalDateTime.of(2026, 10, 14, v[0], v[1]) else LocalDateTime.of(v[0], v[1], v[2], v[3], v[4])
+        } ?: emptyList())
         epoch.load(step["epoch"]?.jsonArray?.map { it.jsonPrimitive.long } ?: emptyList())
     }
     fun assertConsumed(where: String) {

@@ -66,7 +66,11 @@ data class Capabilities(
     val settings: List<SettingSpec> = emptyList(),
 )
 
-val LANGUAGES = listOf(0 to "English", 1 to "Chinese", 2 to "German", 3 to "Silent", 4 to "Russian")
+val LANGUAGES = listOf(0 to "English", 1 to "Chinese", 2 to "Russian", 3 to "Silent", 4 to "German")
+
+/** Sunster V2.1 numbers them differently. */
+val V21_LANGUAGES = listOf("Off", "English", "Chinese", "Russian", "German", "Turkish", "Korean", "French", "Polish")
+    .withIndex().map { it.index to it.value }
 val TEMP_UNITS = listOf(0 to "°C", 1 to "°F")
 val ALT_UNITS = listOf(0 to "Metres", 1 to "Feet")
 val TANKS = listOf(0 to "Off") + (1..10).map { it to "${it * 5} L" }
