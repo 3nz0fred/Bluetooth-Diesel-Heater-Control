@@ -20,15 +20,15 @@ same dead link. A log from a real phone on 2.6.5 will show whether drops remain.
 
 ### Known gaps against the makers' apps
 From the check on 2026-12-24 (`docs/2026-12-24-public-data-check.md` in the Windows repository):
-- AirHeaterBLE: some boards have only 4 or 5 levels, and one has a "Max Heat" mode.
-- Sunster V2.1: fan-only and "Plus" (maximum heat) by board type, and the heater's own list of languages.
-- HeaterCC: setting the clock. Hcalory: automatic start/stop, the temperature unit, and the newer models (MVP2, MVP3).
-- Sunster Neo: a supply above 25.5 V (24 V systems) may be read too low.
-- Webasto Cronus, FDIK A5.0, Belief/JP and MaXpeedingRods heaters.
+- Webasto Cronus and Belief/JP: no message from a real heater is public. MaXpeedingRods: needs keys from the owner's cloud account.
+- Hcalory models numbered after MVP2 that use service FFF0.
+- Turbo and burn-off still send HeaterCC, Hcalory (MVP1) and FDIK level steps in one go, without waiting for each.
 
 ### Needs a capture from a real heater
 Found while reading the protocol code, but not changed because a wrong guess could be worse:
-- HeaterCC: how many levels there are (one public capture says 6), and level changes made right after a mode change.
+- HeaterCC, Hcalory (MVP1) and FDIK: that levels changed one confirmed step at a time work.
+- Hcalory MVP2 and FDIK A5.0: everything (built from public captures only).
+- Max Heat, Boost, the 4 and 5 level limits, and Sunster V2.1 fan-only by board.
 - Sunster Neo: that the new level and fault readings are right (they follow the maker's app).
 - Sunster V2.1: that the new clock and settings messages work (they follow the maker's app).
 - HeatGenie: that the weekday sent with the clock is right (Monday is 0, as in the maker's app).

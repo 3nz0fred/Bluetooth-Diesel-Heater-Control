@@ -35,11 +35,57 @@ fun buildAbba(op: Int, arg: Int = 0, unit: Int = 0): ByteArray {
     return ByteArray(8) { p[it].toByte() }
 }
 
-class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
-    override val serviceUuid: String = uuid16(0xFFF0)
+/** A heater whose start and stop are the same button. */
+abstract class ToggleProtocol(private val mono: Mono) : Protocol() {
+    override val togglePower: Boolean get() = true
+    protected abstract val powerFrame: ByteArray
     private var toggleExpect: Boolean? = null
     private var toggleAt = 0.0
     private var toggleSent = false
+
+    override fun cmdPower(on: Boolean): List<ByteArray> {
+        // Power is a toggle on this protocol: only send it when we know the
+        // current state, and never stack a second toggle on an unconfirmed one.
+        val current = state.powerOn
+            ?: throw IllegalArgumentException(
+                "The heater's power state is unknown, so a toggle could do the opposite.")
+        if (current == on) return emptyList()
+        if (toggleExpect != null && mono.now() - toggleAt < TOGGLE_CONFIRM_S) {
+            throw IllegalArgumentException("Still waiting for the heater to confirm the last start/stop.")
+        }
+        toggleExpect = on
+        toggleAt = mono.now()
+        toggleSent = false
+        return listOf(powerFrame)
+    }
+
+    override fun noteSending(frame: ByteArray) {
+        if (!frame.contentEquals(powerFrame)) return
+        toggleSent = true
+        toggleAt = mono.now()
+    }
+
+    override fun commandsCancelled() {
+        if (!toggleSent) toggleExpect = null        // it never left: nothing to wait for
+    }
+
+    protected fun toggleSeen() {
+        if (toggleExpect != null && state.powerOn == toggleExpect) toggleExpect = null
+    }
+
+    companion object {
+        const val TOGGLE_CONFIRM_S = 6.0
+    }
+}
+
+class AbbaProtocol(
+    mono: Mono = SystemMono,
+    private val clock: WallClock = SystemWallClock,
+) : ToggleProtocol(mono) {
+    override val serviceUuid: String = uuid16(0xFFF0)
+    override val stepped: Set<String> = setOf("level")
+    override val powerFrame: ByteArray = buildAbba(0xBB, POWER)
+    private var maxLevel = 10      // some models stop lower: learnt when a step up has no effect
 
     init {
         family = "ABBA"
@@ -58,30 +104,13 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
         return null
     }
 
-    override fun cmdPower(on: Boolean): List<ByteArray> {
-        // Power is a toggle on this protocol: only send it when we know the
-        // current state, and never stack a second toggle on an unconfirmed one.
-        val current = state.powerOn
-            ?: throw IllegalArgumentException(
-                "The heater's power state is unknown, so a toggle could do the opposite.")
-        if (current == on) return emptyList()
-        if (toggleExpect != null && mono.now() - toggleAt < TOGGLE_CONFIRM_S) {
-            throw IllegalArgumentException("Still waiting for the heater to confirm the last start/stop.")
-        }
-        toggleExpect = on
-        toggleAt = mono.now()
-        toggleSent = false
-        return listOf(buildAbba(0xBB, POWER))
-    }
+    override fun stepValue(kind: String): Int? =
+        state.setLevel?.takeIf { kind == "level" && state.mode == "level" && it != 0 }     // 0: switched off
 
-    override fun noteSending(frame: ByteArray) {
-        if (!frame.contentEquals(buildAbba(0xBB, POWER))) return
-        toggleSent = true
-        toggleAt = mono.now()
-    }
+    override fun cmdStep(kind: String, up: Boolean): ByteArray = buildAbba(0xBB, if (up) UP else DOWN)
 
-    override fun commandsCancelled() {
-        if (!toggleSent) toggleExpect = null        // it never left: nothing to wait for
+    override fun noteStepLimit(kind: String, value: Int) {
+        maxLevel = clamp(value, 1, 10)
     }
 
     override fun cmdMode(mode: String): List<ByteArray> {
@@ -108,6 +137,11 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
 
     override fun cmdSetting(key: String, value: Int): List<ByteArray> {
         val st = state.settings
+        if (key == "sync_clock") {
+            val now = clock.now()                                       // Sunday is 0
+            val p = intArrayOf(0xBA, 0xAB, 0x05, 0xEA, now.hour, now.minute, now.second, now.dayOfWeek.value % 7)
+            return listOf(ByteArray(9) { (if (it < 8) p[it] else p.sum()).toByte() })
+        }
         if (key == "temp_unit") return listOf(buildAbba(0xBB, if (value != 0) UNIT_F else UNIT_C))
         if (key == "altitude_unit") return listOf(buildAbba(0xBB, if (value != 0) ALT_FT else ALT_M))
         val toggles = mapOf("auto_start_stop" to AUTO, "high_altitude" to HIGH_ALT)
@@ -121,7 +155,7 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
     }
 
     override fun capabilities(): Capabilities = Capabilities(
-        modes = listOf("level", "temperature", "ventilation"), absoluteLevel = false,
+        modes = listOf("level", "temperature", "ventilation"), levelRange = 1 to maxLevel, absoluteLevel = false,
         settings = listOf(
             SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
             SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
@@ -129,6 +163,7 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
                 help = "Heater stops when the room is warm and restarts when it cools."),
             SettingSpec("high_altitude", "High-altitude mode", "bool",
                 help = "Adjusts fuel/air mix for thin air."),
+            SettingSpec("sync_clock", "Sync heater clock to PC", "action"),
         ))
 
     override fun parse(frame: ByteArray): Boolean {
@@ -148,7 +183,7 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
         s.phaseRaw = status
         s.phase = ABBA_PHASES[status] ?: "unknown"
         s.powerOn = status == 1 || status == 4
-        if (toggleExpect != null && s.powerOn == toggleExpect) toggleExpect = null
+        toggleSeen()
         val unitF = f.u(10) == 1
         s.tempUnit = if (unitF) "F" else "C"
         if (f.u(5) == 0xFF) {
@@ -160,6 +195,7 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
             if (f.u(5) == 0) {
                 s.mode = "level"
                 s.setLevel = f.u(6)
+                if (f.u(6) > maxLevel) maxLevel = 10
             } else if (f.u(5) == 1) {
                 s.mode = "temperature"
                 s.setTemp = if (unitF) fToC(f.u(6).toDouble()) else f.u(6).toDouble()
@@ -178,9 +214,5 @@ class AbbaProtocol(private val mono: Mono = SystemMono) : Protocol() {
         s.settings = linkedMapOf(
             "auto_start_stop" to f.u(8), "temp_unit" to f.u(10),
             "altitude_unit" to f.u(14), "high_altitude" to f.u(15))
-    }
-
-    companion object {
-        const val TOGGLE_CONFIRM_S = 6.0
     }
 }

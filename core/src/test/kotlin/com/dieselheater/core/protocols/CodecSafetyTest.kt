@@ -79,6 +79,7 @@ class CodecSafetyTest {
     fun `hcalory below zero`() {
         val f = hcaloryStatus(caseT = 20, cabinT = 50)
         f[26] = 1; f[29] = 1
+        f[38] = (8..37).sumOf { f[it].toInt() and 0xFF }.toByte()
         val p = HcaloryProtocol()
         p.parse(f)
         assertEquals(-5.0, p.state.cabinTemp)

@@ -88,8 +88,8 @@ class ReplayClocks {
     fun loadStep(step: JsonObject) {
         mono.load(step["mono"]?.jsonArray?.map { it.jsonPrimitive.double } ?: emptyList())
         wall.load(step["clock"]?.jsonArray?.map { reading ->
-            val v = reading.jsonArray.map { it.jsonPrimitive.int }           // [h, m], or [year, month, day, h, m]
-            if (v.size == 2) LocalDateTime.of(2026, 10, 14, v[0], v[1]) else LocalDateTime.of(v[0], v[1], v[2], v[3], v[4])
+            val v = reading.jsonArray.map { it.jsonPrimitive.int }           // [h, m], or [year, month, day, h, m, s]
+            if (v.size == 2) LocalDateTime.of(2026, 10, 14, v[0], v[1]) else LocalDateTime.of(v[0], v[1], v[2], v[3], v[4], v[5])
         } ?: emptyList())
         epoch.load(step["epoch"]?.jsonArray?.map { it.jsonPrimitive.long } ?: emptyList())
     }
@@ -154,6 +154,7 @@ fun replayCodecCase(case: JsonObject, factory: (JsonObject, ReplayClocks) -> Pro
                 "cmd_level" -> out = hexList(p.cmdLevel(args[0].jsonPrimitive.double.toInt()))
                 "cmd_temp" -> out = hexList(p.cmdTemp(args[0].jsonPrimitive.double))
                 "cmd_setting" -> out = hexList(p.cmdSetting(args[0].jsonPrimitive.content, args[1].jsonPrimitive.double.toInt()))
+                "note_step_limit" -> p.noteStepLimit(args[0].jsonPrimitive.content, args[1].jsonPrimitive.double.toInt())
                 "capabilities" -> assertJsonEquals(step.getValue("caps"), capsJson(p), "$where.caps")
                 else -> fail("$where: unknown op")
             }
@@ -164,7 +165,7 @@ fun replayCodecCase(case: JsonObject, factory: (JsonObject, ReplayClocks) -> Pro
             clocks.assertConsumed(where)
             return@forEachIndexed
         }
-        step["out"]?.let { assertJsonEquals(it, out ?: fail("$where: no output"), "$where.out") }
+        step["out"]?.takeIf { it !is JsonNull }?.let { assertJsonEquals(it, out ?: fail("$where: no output"), "$where.out") }
         clocks.assertConsumed(where)
     }
 }

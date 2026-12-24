@@ -1,6 +1,6 @@
 package com.dieselheater.core.controller
 
-import com.dieselheater.core.model.hex
+import com.dieselheater.core.model.unhex
 import com.dieselheater.core.model.uuid16
 import com.dieselheater.core.protocols.Detect
 import com.dieselheater.core.protocols.buildHcalory
@@ -24,11 +24,30 @@ private class HcaloryTransport(scope: CoroutineScope) : FakeTransport(scope) {
 }
 
 /** A heater we only recognise: it must never be written to. */
-private class Bd39Transport(scope: CoroutineScope) : FakeTransport(scope) {
+private class CronusTransport(scope: CoroutineScope) : FakeTransport(scope) {
     override fun chars(): Map<String, Set<String>> = mapOf(
-        "0000bdf7-0000-1000-8000-00805f9b34fb" to setOf("write"),
-        "0000bdf8-0000-1000-8000-00805f9b34fb" to setOf("notify"))
-    override val services: Set<String> = setOf("0000bd39-0000-1000-8000-00805f9b34fb")
+        "2ed964d9-1371-45ee-a84b-1d134d5ce7b7" to setOf("write"),
+        "4229d528-33d0-4aa7-9af1-00b03fc128f9" to setOf("notify"))
+}
+
+/** An MVP2 heater with its factory PIN 0000, which answers nothing until it is signed in to. */
+private class Mvp2Transport(scope: CoroutineScope) : FakeTransport(scope) {
+    private var signedIn = false
+    override fun chars(): Map<String, Set<String>> =
+        mapOf(uuid16(0xBDF7) to setOf("write"), uuid16(0xBDF8) to setOf("notify"))
+    override val services: Set<String> = setOf(uuid16(0xBD39))
+
+    override suspend fun write(uuid: String, data: ByteArray) {
+        writes += data.copyOf()
+        if (data[8] == 0x0C.toByte()) {
+            signedIn = data.copyOfRange(13, 17).all { it == 0.toByte() }
+            val head = byteArrayOf(0, 3, 0, 1, 0, 1, 0, 0x0B, 0x0C, 0, 0, 6, 1) + data.copyOfRange(13, 17) +
+                byteArrayOf(if (signedIn) 1 else 2)
+            reply(head + byteArrayOf((8 until 18).sumOf { head[it].toInt() and 0xFF }.toByte()))
+        } else if (signedIn && data[8] == 0x0A.toByte()) {
+            reply(hcaloryStatus())
+        }
+    }
 }
 
 private class HeatGenieLiveTransport(scope: CoroutineScope) : FakeTransport(scope) {
@@ -105,15 +124,27 @@ class HcaloryControllerTest {
 
     @Test
     fun `a recognised-only heater is never written to and says so`() = ctest { r ->
-        val (c, t) = r.make(Bd39Transport(r.ts.backgroundScope))
+        val (c, t) = r.make(CronusTransport(r.ts.backgroundScope))
         c.connect(ADDR)
         assertTrue(waitFor(10.0) { c.snapshot.value.error != null })
-        assertEquals(Detect.unsupportedMessage("Hcalory MVP2 (BD39)"), c.snapshot.value.error)
+        assertEquals(Detect.unsupportedMessage("Webasto Cronus"), c.snapshot.value.error)
         assertNull(c.snapshot.value.family)
         assertTrue(t.writes.isEmpty())
         assertFalse(c.power(false).ok)
         assertFalse(c.emergencyStop().ok)
         assertTrue(t.writes.isEmpty())
+    }
+
+    @Test
+    fun `an MVP2 heater is signed in to and takes levels directly`() = ctest { r ->
+        val (c, t) = r.make(Mvp2Transport(r.ts.backgroundScope))
+        c.connect(ADDR)
+        assertTrue(waitFor(10.0) { c.snapshot.value.family == "HCALORY2" && c.snapshot.value.fresh })
+        assertNull(c.snapshot.value.error)
+        assertTrue(c.setLevel(9).ok)
+        assertTrue(t.wrote("00020001000100060700000109".unhex() + byteArrayOf(0x11)))
+        assertTrue(c.emergencyStop().ok)
+        assertTrue(t.wrote(buildHcalory(0x01)))
     }
 
     @Test

@@ -48,13 +48,13 @@ FIXED_DATETIME = datetime.datetime(2026, 10, 14, 12, 0)
 FIXED_EPOCH = 1795132800
 
 ALLOWED = {
-    "codec": {"test_aa", "test_cbff", "test_neo", "test_abba", "sweep"},
+    "codec": {"test_aa", "test_cbff", "test_neo", "test_abba", "test_hcalory", "test_fdik", "sweep"},
     "detect": {"test_detect", "sweep"},
     "engine": {"test_programs", "sweep"},
     "usage": {"test_usage"},
     "config": {"test_api", "sweep"},
 }
-URANDOM_MODULES = {"test_aa", "test_cbff", "test_neo", "test_abba", "test_detect"}
+URANDOM_MODULES = {"test_aa", "test_cbff", "test_neo", "test_abba", "test_hcalory", "test_fdik", "test_detect"}
 
 _lock = threading.RLock()
 _tls = threading.local()
@@ -64,7 +64,8 @@ _installed = False
 _real_urandom = os.urandom
 
 REG = {
-    "codec": {"AA": [], "CBFF": [], "NEO": [], "ABBA": []},
+    "codec": {"AA": [], "CBFF": [], "NEO": [], "ABBA": [],
+              "HCALORY": [], "HCALORY2": [], "FDIK": []},
     "detect": {"gatt": [], "classify": [], "probe": []},
     "engine": [],
     "usage": [],
@@ -200,11 +201,11 @@ def _wrap_clocks(obj) -> None:
             if step is None:
                 return fn()
             if default and not os.environ.get("RECORD_REAL_CLOCKS"):
-                v = FIXED_EPOCH if key == "epoch" else FIXED_DATETIME if obj.family == "CBFF" else FIXED_CLOCK
+                v = FIXED_EPOCH if key == "epoch" else FIXED_CLOCK if type(obj).__name__ == "AAProtocol" else FIXED_DATETIME
             else:
                 v = fn()
             dated = isinstance(v, datetime.datetime)
-            step.setdefault(key, []).append([v.year, v.month, v.day, v.hour, v.minute] if dated else enc(v))
+            step.setdefault(key, []).append([v.year, v.month, v.day, v.hour, v.minute, v.second] if dated else enc(v))
             return v
 
         reader._vec_wrapped = True
@@ -213,9 +214,10 @@ def _wrap_clocks(obj) -> None:
 
 # -- codecs ----------------------------------------------------------------------
 CODEC_METHODS = ("status_request", "handshake", "take_pending", "parse", "cmd_power",
-                 "cmd_mode", "cmd_level", "cmd_temp", "cmd_setting", "capabilities")
+                 "cmd_mode", "cmd_level", "cmd_temp", "cmd_setting", "note_step_limit", "capabilities")
 CTOR_KEYS = {"AA": ("pin", "allow_ventilation"), "CBFF": ("pin", "mac"),
-             "NEO": ("password",), "ABBA": ()}
+             "NEO": ("password",), "ABBA": (),
+             "HCALORY": (), "HCALORY2": ("pin",), "FDIK": ()}
 _ORIG_CAPS = {}
 
 
@@ -557,13 +559,15 @@ def install() -> None:
         return
     _installed = True
     from heater_app import config, programs, usage
-    from heater_app.protocols import aa, abba, cbff, detect, neo
+    from heater_app.protocols import aa, abba, cbff, detect, fdik, hcalory, neo
 
     cbff.time = _TimeShim()
     abba.time = _TimeShim()
     _install_aa_setattr(aa.AAProtocol)
     for fam, cls in (("AA", aa.AAProtocol), ("CBFF", cbff.CBFFProtocol),
-                     ("NEO", neo.NeoProtocol), ("ABBA", abba.ABBAProtocol)):
+                     ("NEO", neo.NeoProtocol), ("ABBA", abba.ABBAProtocol),
+                     ("HCALORY", hcalory.HcaloryProtocol), ("HCALORY2", hcalory.Hcalory2Protocol),
+                     ("FDIK", fdik.FDIKProtocol)):
         _install_codec(fam, cls)
     _install_engine(programs.ProgramEngine)
     _install_usage(usage.UsageTracker)
@@ -622,7 +626,7 @@ def _dedupe(rows):
 def build_outputs() -> dict:
     """filename -> JSON-ready object."""
     out = {}
-    for fam in ("AA", "CBFF", "NEO", "ABBA"):
+    for fam in REG["codec"]:
         cases = []
         for c in REG["codec"][fam]:
             if not c["steps"]:

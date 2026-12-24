@@ -347,9 +347,11 @@ const val LEAVE_DISCONNECT_WARNING = "The heater keeps running at its current le
 private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>, snap: Snapshot) {
     val poll = cfg.double("poll_interval_s", 1.0)
     val fam = if (snap.link == "connected") snap.family else null
-    val fanEnabled = fam == null || fam in setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF")
+    val fanNative = fam == "ABBA" ||
+        (fam != null && !cfg.bool("fan_only_opt_in") && "ventilation" in snap.caps?.modes.orEmpty())
+    val fanEnabled = !fanNative && (fam == null || fam in setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF"))
     val fanHelp = when {
-        fam == "ABBA" -> "This heater already supports Fan only natively."
+        fanNative -> "This heater already supports Fan only natively."
         fam != null && !fanEnabled -> "Not available over Bluetooth on this heater protocol (AirHeaterBLE / Sunster V2.1 boards only)."
         else -> "Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch."
     }

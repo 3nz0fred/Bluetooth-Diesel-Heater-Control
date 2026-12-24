@@ -22,6 +22,8 @@ object Detect {
         "NEO" to "Sunster Neo (DZ06)",
         "ABBA" to "HeaterCC (ABBA)",
         "HCALORY" to "Hcalory (MVP1)",
+        "HCALORY2" to "Hcalory (MVP2)",
+        "FDIK" to "FDIK A5.0",
         "HEATGENIE" to "HeatGenie / Boygu",
     )
 
@@ -39,13 +41,18 @@ object Detect {
     fun recognisedOnly(chars: Map<String, Set<String>>, services: Set<String>): String? {
         val c = chars.keys.map { it.lowercase() }.toSet()
         val sv = services.map { it.lowercase() }.toSet()
-        if (familiesForGatt(chars).isNotEmpty()) return null
+        if (familiesForGatt(chars).isNotEmpty() || hasHcalory2(chars)) return null
         return when {
             BD39 in sv || (BDF7 in c && BDF8 in c) -> "Hcalory MVP2 (BD39)"
             CRONUS_NOTIFY in c || CRONUS_WRITE in c -> "Webasto Cronus"
             ENV_SENSING in sv -> "HeatGenie / Boygu"
             else -> null
         }
+    }
+
+    private fun hasHcalory2(chars: Map<String, Set<String>>): Boolean {
+        val c = chars.entries.associate { (k, v) -> k.lowercase() to v }
+        return c[BDF7].orEmpty().any { it in WRITES } && c[BDF8].orEmpty().any { it == "notify" || it == "indicate" }
     }
 
     fun unsupportedMessage(family: String): String =
@@ -86,7 +93,9 @@ object Detect {
         val abba = base.firstOrNull { it.family == "ABBA" }
         if (abba != null) {
             base += Candidate("HCALORY", abba.writeUuid, abba.notifyUuid)   // FFF2 write / FFF1 notify, like ABBA
+            base += Candidate("FDIK", abba.writeUuid, abba.notifyUuid)
         }
+        if (hasHcalory2(chars)) base += Candidate("HCALORY2", BDF7, BDF8)
         val sv = services.map { it.lowercase() }.toSet()
         if (ENV_SENSING in sv) {
             val lower = chars.entries.associate { (k, v) -> k.lowercase() to v }
@@ -112,7 +121,8 @@ object Detect {
         if (CbffProtocol(mac = mac).parse(frame)) return "CBFF"
         if (validFeaa(frame) || (!mac.isNullOrEmpty() && validFeaa(crypt(frame, mac)))) return "CBFF"
         if (frame.size >= 2 && frame.u(0) == 0xAB && frame.u(1) == 0xBA) return "ABBA"
-        if (HcaloryProtocol().parse(frame)) return "HCALORY"
+        if (validFdik(frame, setOf(FDIK_STATUS))) return "FDIK"
+        if (frame.hasHcaloryPrefix()) return "HCALORY"
         if (HeatGenieProtocol().parse(frame)) return "HEATGENIE"
         if (frame.size >= 4 && frame.u(0) in NEO_HEADS && frame.u(1) == frame.size - 2) return "NEO"
         return null
@@ -129,6 +139,7 @@ object Detect {
             ?: CbffProtocol(mac = mac).frameLength(head)
             ?: NeoProtocol().frameLength(head)
             ?: AbbaProtocol().frameLength(head)
+            ?: FdikProtocol().frameLength(head)
             ?: HcaloryProtocol().frameLength(head)
             ?: HeatGenieProtocol().frameLength(head)
 
@@ -142,6 +153,8 @@ object Detect {
             "NEO" -> NeoProtocol(password = neoPassword, now = now)
             "ABBA" -> AbbaProtocol()
             "HCALORY" -> HcaloryProtocol()
+            "HCALORY2" -> Hcalory2Protocol(pin = pin)
+            "FDIK" -> FdikProtocol()
             "HEATGENIE" -> HeatGenieProtocol()
             else -> throw IllegalArgumentException("Unknown heater family $family")
         }
@@ -177,6 +190,7 @@ object Detect {
             return frames
         }
         if (family == "NEO") return p.handshake() // its replies identify the heater; polling waits for its altitude
-        return listOf(p.statusRequest())
+        if (family == "FDIK") return List(2) { p.statusRequest() } // it answers with its status and its settings in turn
+        return p.handshake() + listOf(p.statusRequest())
     }
 }

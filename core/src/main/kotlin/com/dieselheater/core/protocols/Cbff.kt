@@ -11,6 +11,9 @@ private val FAULT_FAMILIES = mapOf(128 to "XMZ", 129 to "TY", 130 to "JW")
 private val CBFF_MODES = mapOf(1 to "level", 2 to "temperature", 3 to "ventilation", 4 to "boost")
 private val CBFF_MODE_CODES = CBFF_MODES.entries.associate { (k, v) -> v to k }
 private val ON_STATES = setOf(2, 5, 6)
+private val FAN_BOARDS = setOf(1, 11, 21)            // as the Sunster app offers them
+private val BOOST_BOARDS = setOf(1, 10)
+private val METADATA_AT = setOf(1, 11, 21)           // ask with these status replies until it answers
 
 /** setting key -> (index in the 13-byte 03/01 payload, status byte offset) */
 private val SETTING_SLOTS: Map<String, Pair<Int, Int>> = linkedMapOf(
@@ -53,6 +56,7 @@ private fun ByteArray.s16le(i: Int): Int = u16le(i).toShort().toInt()
 
 fun validFeaa(frame: ByteArray): Boolean {
     if (frame.size < 9 || frame.u(0) != 0xFE || frame.u(1) != 0xAA) return false
+    if (frame.u(2) == 0x0A) return false                 // an air conditioner
     if ((frame.u(4) or (frame.u(5) shl 8)) != frame.size) return false
     var sum = 0
     for (i in 0 until frame.size - 1) sum += frame.u(i)
@@ -83,6 +87,11 @@ class CbffProtocol(
     private var lastHandshake = Double.NEGATIVE_INFINITY
     private var assumeOffUntil = 0.0
     private var assumeOnUntil = 0.0
+    private var board: Int? = null
+    private var languages = 0                  // bit n: language n + 1 is installed; 0 while unknown
+    private var maxLevel = 10
+    private var metadata = false
+    private var statuses = 0
 
     init {
         family = "CBFF"
@@ -172,10 +181,15 @@ class CbffProtocol(
         return run(on, mode, paramFor(mode))
     }
 
-    private fun ventSupported(): Boolean = allowVentilation || state.mode == "ventilation"
+    private fun ventSupported(): Boolean = allowVentilation || board in FAN_BOARDS || state.mode == "ventilation"
 
     override fun cmdMode(mode: String): List<ByteArray> {
         if (mode !in CBFF_MODE_CODES) throw IllegalArgumentException("Unsupported mode $mode")
+        if (mode == "boost") {
+            require(board in BOOST_BOARDS) { "This heater doesn't offer Boost." }
+            require(on()) { "Start the heater before switching to Boost." }
+            return run(true, mode, raw?.u(12) ?: 0)
+        }
         val power = if (mode == "ventilation") true else on()
         return run(power, mode, paramFor(mode))
     }
@@ -236,10 +250,13 @@ class CbffProtocol(
 
     override fun capabilities(): Capabilities {
         val st = state.settings
+        val installed = V21_LANGUAGES.filter { (code, _) ->
+            languages == 0 || code == 0 || code == st["language"] || (languages shr (code - 1)) and 1 == 1
+        }
         val specs = listOf(
             SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
             SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
-            SettingSpec("language", "Voice / display language", "choice", V21_LANGUAGES),
+            SettingSpec("language", "Voice / display language", "choice", installed),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
             SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
             SettingSpec("temp_offset", "Temperature sensor offset", "int", min = -9, max = 9,
@@ -253,8 +270,9 @@ class CbffProtocol(
         )
         val visible = specs.filter { it.key in st }.toMutableList()
         visible.add(SettingSpec("sync_clock", "Sync heater clock to PC", "action"))
-        val modes = if (ventSupported()) listOf("level", "temperature", "ventilation") else listOf("level", "temperature")
-        return Capabilities(modes = modes, settings = visible)
+        val modes = listOf("level", "temperature") + (if (ventSupported()) listOf("ventilation") else emptyList()) +
+            (if (board in BOOST_BOARDS || state.mode == "boost") listOf("boost") else emptyList())
+        return Capabilities(modes = modes, levelRange = 1 to maxLevel, settings = visible)
     }
 
     // -- parsing ------------------------------------------------------------
@@ -281,6 +299,8 @@ class CbffProtocol(
                 locked = 0
                 problem = null
                 decodeStatus(f)
+                statuses += 1
+                if (!metadata && statuses in METADATA_AT) queue(out(buildFeaa(0x00, 0x03)))
                 return true
             }
             if (validFeaa(f)) {
@@ -288,6 +308,10 @@ class CbffProtocol(
                 if (f.u(6) == 0x86 && f.size > 9) {
                     authenticated = f.u(8) == 0x01
                     if (authenticated != true) problem = CBFF_PIN_PROBLEM
+                } else if (f.u(6) == 0x80 && f.u(7) == 0x03 && f.size >= 29) {
+                    metadata = true
+                    languages = f.u16le(16)
+                    maxLevel = when (f.u(27)) { 1 -> 4; 2 -> 5; else -> 10 }
                 }
                 return false
             }
@@ -314,6 +338,7 @@ class CbffProtocol(
         raw = f.copyOf()
         val s = state
         val version = if (f.u(0) == 0xCB) f.u(2) else 0
+        board = if (f.u(0) == 0xFE) f.u(8) else null
         val runState = f.u(10)
         val runMode = f.u(11)
         val runParam = f.u(12)

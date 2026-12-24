@@ -22,7 +22,7 @@ private val SETTING_CMDS = mapOf(
 private val STEPS = mapOf(0 to "standby", 1 to "self_test", 2 to "ignition", 3 to "running",
     4 to "cooldown", 6 to "ventilation")
 private val MODES = mapOf(0 to "manual", 1 to "level", 2 to "temperature", 3 to "ventilation")
-private val MODE_CODES = mapOf("level" to 1, "temperature" to 2, "ventilation" to 3)
+private val MODE_CODES = mapOf("level" to 1, "temperature" to 2, "ventilation" to 3, "boost" to 4)
 
 fun build(cmd: Int, arg: Int, pin: Int = 1234): ByteArray {
     val p = IntArray(8)
@@ -54,6 +54,7 @@ class AaProtocol(
     override val serviceUuid: String = uuid16(0xFFE0)
     var encrypted = false
     private var mainboard: Int? = null
+    private var maxLevel = 10
 
     init {
         family = "AA"
@@ -76,6 +77,10 @@ class AaProtocol(
             throw IllegalArgumentException(
                 "This heater doesn't offer fan-only mode. " +
                     "You can try it via Settings \u2192 Try fan-only on this heater.")
+        }
+        if (mode == "boost") {
+            require(mainboard == MAX_HEAT_BOARD) { "This heater doesn't offer Max Heat." }
+            require(state.powerOn == true) { "Start the heater before switching to Max Heat." }
         }
         return listOf(b(CMD_MODE, code))
     }
@@ -133,8 +138,9 @@ class AaProtocol(
         if (encrypted) { // these heaters report their settings: hide what they don't support
             s = s.filter { it.kind == "action" || it.key in state.settings }
         }
-        val modes = listOf("level", "temperature") + (if (ventSupported()) listOf("ventilation") else emptyList())
-        return Capabilities(modes = modes, settings = s)
+        val modes = listOf("level", "temperature") + (if (ventSupported()) listOf("ventilation") else emptyList()) +
+            (if (mainboard == MAX_HEAT_BOARD) listOf("boost") else emptyList())
+        return Capabilities(modes = modes, levelRange = 1 to maxLevel, settings = s)
     }
 
     /**
@@ -226,6 +232,8 @@ class AaProtocol(
         family = if (aa66) "AA66-enc" else "AA55-enc"
         val s = state
         common(f.u(3), f.u(5), f.u(8))
+        if (f.u(8) == 4) s.mode = "boost"
+        maxLevel = if (f.u(44) == 6) 5 else if (f.u(17) == 0xF0) 4 else 10
         s.altitude = pyRound(f.u16be(6) / 10.0)
         val unitF = f.u(27) == 1
         s.tempUnit = if (unitF) "F" else "C"
@@ -267,5 +275,6 @@ class AaProtocol(
     companion object {
         /** Mainboard versions the reference implementation enables fan-only on. */
         val VENT_BOARDS = setOf(3, 4, 5)
+        const val MAX_HEAT_BOARD = 5
     }
 }

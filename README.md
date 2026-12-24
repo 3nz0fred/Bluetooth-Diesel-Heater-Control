@@ -16,7 +16,7 @@ An open-source **Android Bluetooth Low Energy (BLE) controller** for **2 kW, 5 k
 - **Looking for Windows?** See the companion [Bluetooth Diesel Heater Control for Windows](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows).
 
 <p align="center">
-<img src="docs/screenshots/v30-heater.png" alt="Version 3.0.4 Heater tab: a live cutaway of the heater burning, with readings and controls on glass panels" width="32%">
+<img src="docs/screenshots/v30-heater.png" alt="Version 3.1.0 Heater tab: a live cutaway of the heater burning, with readings and controls on glass panels" width="32%">
 <img src="docs/screenshots/v30-fuel.png" alt="Fuel section: the glass tank" width="32%">
 <img src="docs/screenshots/v30-soot.png" alt="Soot section: inside the burner" width="32%">
 </p>
@@ -97,7 +97,7 @@ The layout keeps clear of rounded screen corners and camera cut-outs on every de
 | **Turbo** | Full power (level 10) for 15, 30, 60 min, a custom duration (1–240 min), or until you change the setting, then back to your previous setting. Hold to start if the heater is off. |
 | **Burn off soot** | Full power for 1 to 60 minutes (default 10) to clear carbon. Can also run automatically after each start and/or before each stop (Settings). Hold to start if the heater is off. |
 | **Stop / shutdown sequence** | Burn-off (if enabled), fuel off, fan cool-down with approximate progress, then standby. Your previous level or target is put back so the next start isn't at full power. |
-| **Fan only** | Supported on `ABBA`; experimental opt-in in Settings ("Try fan-only on this heater") for `AA` and `CBFF` boards. Not exposed over Bluetooth on HeatGenie / Boygu, Sunster Neo, or Hcalory. |
+| **Fan only** | Supported on `ABBA` and on the `AA` and `CBFF` boards known to have it; experimental opt-in in Settings ("Try fan-only on this heater") for other `AA` and `CBFF` boards. Not exposed over Bluetooth on HeatGenie / Boygu, Sunster Neo, Hcalory, or FDIK. |
 | **Fuel pump priming** | Supported on HeatGenie / Boygu via a confirmed two-stage handshake (standby-only, fault-free safety gate with live countdown and Stop priming). |
 | **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). Tap **Refilled** (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
 
@@ -127,9 +127,11 @@ The app supports and auto-detects all of them:
 | Sunster V2.1 "CBFF" (MAC-keyed encryption) | Sunster | Full |
 | Sunster Neo / DZ06 (HTB1, TB10 Pink) | Sunster Neo | Power, mode, target/level, room temp, voltage, altitude, cleaning phase, tank/pump/work-mode settings (shown, not changed). Other readings aren't publicly documented yet; use Settings > Advanced > Export log to capture them |
 | HeaterCC "ABBA" | AirHeaterCC | Full |
-| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Full (readings, power, mode, level, target) |
+| Hcalory MVP1 / W1 ("0E04", service FFF0) | Hcalory | Full (readings, power, mode, level, target, auto start/stop, °C/°F unit) |
+| Hcalory MVP2 (service BD39) | Hcalory | Full, as MVP1 plus PIN and clock. Built from public captures, not yet tried on a real heater |
+| FDIK A5.0 | Parking Heater | Readings, faults, power, mode, level, target. Built from public captures, not yet tried on a real heater |
 | HeatGenie / Boygu ("AA F2", service 181A) | HeatGenie | Full (50/52-byte `F2` status, E01–E16 faults, power, mode, level, target, °C/°F unit, clock sync, and fuel pump priming) |
-| Hcalory MVP2 (BD39), Webasto Cronus | Hcalory, ThermoConnect | **Recognised only:** the app says so and sends nothing. Send a diagnostics log so support can be added |
+| Webasto Cronus | ThermoConnect | **Recognised only:** the app says so and sends nothing. Send a diagnostics log so support can be added |
 
 Protocol details and sources: [protocol-research.md](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/blob/main/docs/protocol-research.md) and [docs/research/more-heater-protocols.md](docs/research/more-heater-protocols.md).
 Settings marked **Experimental** are documented by the community but not confirmed on every model.

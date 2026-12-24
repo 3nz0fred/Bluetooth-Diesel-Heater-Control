@@ -90,7 +90,7 @@ class DetectTest {
     @Test
     fun `hcalory shares the abba layout and is probed after it`() {
         val abba = mapOf(uuid16(0xFFF1) to setOf("notify"), uuid16(0xFFF2) to setOf("write"))
-        assertEquals(listOf("ABBA", "HCALORY"), Detect.candidates(abba).map { it.family })
+        assertEquals(listOf("ABBA", "HCALORY", "FDIK"), Detect.candidates(abba).map { it.family })
         assertEquals(Candidate("HCALORY", uuid16(0xFFF2), uuid16(0xFFF1)), Detect.candidates(abba)[1])
         assertEquals(listOf("ABBA"), Detect.familiesForGatt(abba).map { it.family })   // the legacy list is unchanged
         val neo = mapOf(uuid16(0xFFF1) to setOf("write"), uuid16(0xFFF2) to setOf("notify"))
@@ -113,7 +113,8 @@ class DetectTest {
     fun `recognised-only families`() {
         val bd39 = mapOf("0000bdf7-0000-1000-8000-00805f9b34fb" to setOf("write"),
             "0000bdf8-0000-1000-8000-00805f9b34fb" to setOf("notify"))
-        assertEquals("Hcalory MVP2 (BD39)", Detect.recognisedOnly(bd39, emptySet()))
+        assertNull(Detect.recognisedOnly(bd39, setOf(uuid16(0xBD39))))
+        assertEquals(listOf(Candidate("HCALORY2", uuid16(0xBDF7), uuid16(0xBDF8))), Detect.candidates(bd39))
         assertEquals("Hcalory MVP2 (BD39)", Detect.recognisedOnly(emptyMap(), setOf("0000bd39-0000-1000-8000-00805f9b34fb")))
         assertEquals("HeatGenie / Boygu", Detect.recognisedOnly(emptyMap(), setOf(uuid16(0x181A))))
         val cronus = mapOf("4229d528-33d0-4aa7-9af1-00b03fc128f9" to setOf("notify"),

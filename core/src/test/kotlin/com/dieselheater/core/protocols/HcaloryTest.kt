@@ -12,12 +12,13 @@ internal fun hcaloryStatus(
     caseT: Int = 1234, cabinT: Int = 215,
 ): ByteArray {
     val f = ByteArray(39)
-    H("00020001000100").copyInto(f)
-    f[7] = 0x0E; f[8] = 0x04; f[11] = 26
+    H("00030001000100").copyInto(f)
+    f[7] = 0x23; f[8] = 0x03; f[11] = 26
     f[20] = state.toByte(); f[21] = mode.toByte(); f[22] = setting.toByte()
     f[24] = (volts shr 8).toByte(); f[25] = volts.toByte()
     f[27] = (caseT shr 8).toByte(); f[28] = caseT.toByte()
     f[30] = (cabinT shr 8).toByte(); f[31] = cabinT.toByte()
+    f[38] = (8..37).sumOf { f[it].toInt() and 0xFF }.toByte()
     return f
 }
 

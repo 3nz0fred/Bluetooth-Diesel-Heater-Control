@@ -19,6 +19,12 @@ abstract class Protocol {
      */
     open val controlsLocked: String? get() = null
 
+    /** Start and stop are the same button: never repeat it blindly. */
+    open val togglePower: Boolean get() = false
+
+    /** "level" / "temperature": changed by up/down presses, one step each. */
+    open val stepped: Set<String> get() = emptySet()
+
     private var pending: MutableList<ByteArray> = mutableListOf()
 
     open fun handshake(): List<ByteArray> = emptyList()
@@ -48,6 +54,21 @@ abstract class Protocol {
     open fun cmdPrime(start: Boolean): List<ByteArray> =
         throw IllegalArgumentException("Fuel pump priming is not supported by $family")
     abstract fun capabilities(): Capabilities
+
+    /** The reported value in the heater's own unit; null while it isn't in that mode. */
+    open fun stepValue(kind: String): Int? = null
+
+    fun stepTarget(kind: String, value: Double): Int {
+        val (lo, hi) = if (kind == "level") levelRange() else tempRange()
+        val v = clamp(value, lo, hi)
+        return if (kind == "temperature" && state.tempUnit == "F") cToF(v) else pyRound(v)
+    }
+
+    open fun cmdStep(kind: String, up: Boolean): ByteArray =
+        throw IllegalArgumentException("$family has no $kind steps")
+
+    /** The heater would not go above this value. */
+    open fun noteStepLimit(kind: String, value: Int) {}
 
     /** This command frame is about to be written. */
     open fun noteSending(frame: ByteArray) {}

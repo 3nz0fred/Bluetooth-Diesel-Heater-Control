@@ -6,7 +6,7 @@ Run from the android/ folder:   ..\\.venv\\Scripts\\python.exe tools\\gen_vector
    traces from the deterministic modules become vector cases.
 2. Adds exhaustive sweeps (every command over its whole range from every distinct parsed
    state, seeded random engine walks, config coercion / loading edge cases, detect sweeps).
-3. Writes the eight JSON files (sorted keys, compact) into core/src/test/resources/vectors.
+3. Writes the JSON files (sorted keys, compact) into core/src/test/resources/vectors.
 
 Nothing is written outside android/ (bytecode off, pytest cache off, APPDATA in a temp dir).
 """
@@ -62,8 +62,11 @@ def sweep_codec(rp):
     from heater_app.protocols.abba import ABBAProtocol
     from heater_app.protocols.base import c_to_f, f_to_c as _f
     from heater_app.protocols.cbff import CBFFProtocol
+    from heater_app.protocols.fdik import FDIKProtocol
+    from heater_app.protocols.hcalory import Hcalory2Protocol, HcaloryProtocol
     from heater_app.protocols.neo import NeoProtocol
-    classes = {"AA": AAProtocol, "CBFF": CBFFProtocol, "NEO": NeoProtocol, "ABBA": ABBAProtocol}
+    classes = {"AA": AAProtocol, "CBFF": CBFFProtocol, "NEO": NeoProtocol, "ABBA": ABBAProtocol,
+               "HCALORY": HcaloryProtocol, "HCALORY2": Hcalory2Protocol, "FDIK": FDIKProtocol}
 
     # 1. the distinct parsed states of the corpus (each from a fresh instance + one frame)
     corpus = [(fam, {}, None) for fam in classes]

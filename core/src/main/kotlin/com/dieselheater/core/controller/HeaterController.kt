@@ -100,6 +100,8 @@ const val STILL_RESPONDING = "The heater is still responding to the last start/s
 const val EMERGENCY_BUSY = "An emergency stop is in progress. Wait until the heater confirms it."
 const val NO_PROTOCOL = "Connected, but the device didn't answer in any supported heater protocol. " +
     "Check the PIN in Settings, or look at the raw data on the Diagnostics tab."
+const val STEP_CONFIRM_S = 3.0                // how long one level/target step may take to show in the readings
+const val STEP_TIMEOUT_S = 60.0               // a whole change made in confirmed steps
 const val NOT_CONNECTED = "Not connected to a heater."
 const val NO_PROTOCOL_DETECTED = "No supported heater protocol was detected on this device."
 const val CONNECT_FIRST = "Connect to a heater first."
@@ -128,7 +130,8 @@ val FAMILY_LABELS: Map<String, String> = mapOf(
     "AA55" to "AirHeaterBLE (AA55)", "AA55-enc" to "AirHeaterBLE (AA55, encrypted)",
     "AA66" to "AirHeaterBLE (AA66)", "AA66-enc" to "AirHeaterBLE (AA66, encrypted)",
     "CBFF" to "Sunster V2.1 (CBFF)", "NEO" to "Sunster Neo (DZ06)", "ABBA" to "HeaterCC (ABBA)",
-    "HCALORY" to "Hcalory (MVP1)", "HEATGENIE" to "HeatGenie / Boygu",
+    "HCALORY" to "Hcalory (MVP1)", "HCALORY2" to "Hcalory (MVP2)", "FDIK" to "FDIK A5.0",
+    "HEATGENIE" to "HeatGenie / Boygu",
 )
 
 /** Settings whose change needs a reconnect (Python api.CREDENTIALS). */
@@ -145,6 +148,8 @@ internal fun checkSettingRange(p: Protocol, key: String, value: Int) {
     }
     if (!ok) throw IllegalArgumentException("${spec.label}: $value is out of range.")
 }
+
+private class StepsReplaced : CancellationException("Replaced by a newer change")
 
 private fun desc(e: Throwable): String = e.message?.takeIf { it.isNotEmpty() } ?: (e::class.simpleName ?: "Error")
 
@@ -214,6 +219,8 @@ class HeaterController(
         private set
     var usage: UsageTracker? = null                 // null until a heater is chosen
         private set
+    private val stepJobs = mutableSetOf<Job>()      // level/target changes being made step by step
+    private var stepUnsettled = false               // a step was sent whose effect hasn't been seen
     private var emergencyEpoch = 0                  // bumped by every emergency stop
     private var awake = false
     private var seq = 0
@@ -369,11 +376,12 @@ class HeaterController(
     // user changes win over any running programme (turbo, burn-off, shutdown)
     suspend fun setMode(mode: String): CmdResult = userChange("mode $mode") { it.cmdMode(mode) }
 
-    suspend fun setLevel(n: Int): CmdResult = userChange("level $n") { it.cmdLevel(n) }
+    suspend fun setLevel(n: Int): CmdResult =
+        userChange("level $n", "level", n.toDouble()) { it.cmdLevel(n) }
 
     suspend fun setTemp(c: Double): CmdResult {
         if (!c.isFinite()) return CmdResult(false, "Invalid target temperature.")
-        return userChange("target ${num(c)}°C") { it.cmdTemp(c) }
+        return userChange("target ${num(c)}°C", "temperature", c) { it.cmdTemp(c) }
     }
 
     suspend fun primePump(start: Boolean): CmdResult = onLoop {
@@ -408,7 +416,7 @@ class HeaterController(
         val res = command({ p ->
             checkSettingRange(p, key, value)
             p.cmdSetting(key, value)
-        }, "setting $key=$value")
+        }, "setting $key=$value", keepSteps = true)
         if (res.ok && key == "tank_volume" && value in 1..10) {
             lastHeaterTankIdx = value
             usage?.let { syncTank(it, 5.0 * value) }
@@ -1304,7 +1312,11 @@ class HeaterController(
                         var hit: ByteArray? = null
                         while (hit == null) {
                             val frame = q.receive()
-                            val kind = Detect.classify(frame, mac)?.let { if (it == "CBFF-locked") "CBFF" else it }
+                            val kind = Detect.classify(frame, mac)?.let {
+                                if (it == "CBFF-locked") "CBFF"
+                                else if (it == "HCALORY" && c.family == "HCALORY2") c.family  // same status in both
+                                else it
+                            }
                             // a late reply to an earlier probe is just as good
                             val by = if (kind == c.family) c
                                 else candidates.firstOrNull { it.family == kind && it.notifyUuid == c.notifyUuid }
@@ -1463,7 +1475,7 @@ class HeaterController(
      * toggle could start the heater again.
      */
     private suspend fun resendEmergency(p: Protocol) {
-        if (p.family == "ABBA") return
+        if (p.togglePower) return
         val frames = try {
             p.cmdPower(false)
         } catch (e: IllegalArgumentException) {
@@ -1625,12 +1637,17 @@ class HeaterController(
     }
 
     // commands -------------------------------------------------------------------
-    private suspend fun userChange(label: String, build: (Protocol) -> List<ByteArray>): CmdResult = onLoop {
+    private suspend fun userChange(label: String, kind: String? = null, value: Double = 0.0, build: (Protocol) -> List<ByteArray>): CmdResult = onLoop {
         if (programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)
         // A refused tap (e.g. out of range) must not cancel a programme's owed restore or stop.
         refusal()?.let { return@onLoop it }
         programs.userOverride()                      // no suspension between the checks and this
-        val res = command(build, label)
+        val p = proto
+        val res = if (kind != null && p != null && kind in p.stepped) {
+            command(build, label, timeoutS0 = STEP_TIMEOUT_S, run = { epoch -> runSteps(p, kind, value, label, epoch) })
+        } else {
+            command(build, label)
+        }
         publish()
         res
     }
@@ -1654,13 +1671,17 @@ class HeaterController(
     private suspend fun command(
         builder: (Protocol) -> List<ByteArray>, label: String, epoch0: Int? = null,
         detached: Boolean = false, startLatch: Boolean = false, onSent: (() -> Unit)? = null,
+        timeoutS0: Double = 0.0, keepSteps: Boolean = false, run: (suspend (Int) -> Unit)? = null,
     ): CmdResult {
         val p = proto
         val epoch = epoch0 ?: emergencyEpoch
         refusal()?.let { return it }
         if (p == null) return CmdResult(false, NO_PROTOCOL_DETECTED)
-        val job = scope.async { runCommand(p, builder, label, epoch, startLatch, onSent) }
-        val timeoutS = config.double("command_timeout_s") ?: COMMAND_TIMEOUT_S
+        if (!keepSteps) stepJobs.toList().forEach { it.cancel(StepsReplaced()) }
+        val job = scope.async {
+            if (run != null) run(epoch) else runCommand(p, builder, label, epoch, startLatch, onSent)
+        }
+        val timeoutS = maxOf(timeoutS0, config.double("command_timeout_s") ?: COMMAND_TIMEOUT_S)
         val started = mono.now()
         val failure: Throwable? = try {
             if (withTimeoutOrNull(ms(timeoutS)) { job.await(); true } == null) {
@@ -1697,6 +1718,7 @@ class HeaterController(
                 }
                 throw e
             }
+            if (run != null && epoch == emergencyEpoch) return CmdResult(true)    // a newer change took over
             IllegalStateException(CANCELLED_BY_EMERGENCY)   // the command itself was cancelled
         } catch (e: Exception) {
             e
@@ -1746,23 +1768,24 @@ class HeaterController(
         }
     }
 
-    private suspend fun waitHeatGenieStatus(
-        p: HeatGenieProtocol,
+    private suspend fun <P : Protocol> waitStatus(
+        p: P,
         startSeq: Long,
         pollActive: Boolean = false,
-        predicate: (HeatGenieProtocol) -> Boolean,
+        timeoutMs: Long = 5_000L,
+        predicate: (P) -> Boolean,
     ): Boolean {
         val poller = if (pollActive) {
             scope.launch {
                 while (true) {
                     delay(500L)
                     if (proto !== p || link != "connected") break
-                    try { write(p.writeUuid, p.statusRequest(), "prime status poll") } catch (_: Exception) {}
+                    try { write(p.writeUuid, p.statusRequest(), "status poll") } catch (_: Exception) {}
                 }
             }
         } else null
         return try {
-            withTimeoutOrNull(5_000L) {
+            withTimeoutOrNull(timeoutMs) {
                 statusSeqFlow.first { seq ->
                     seq > startSeq && proto === p && link == "connected" && predicate(p)
                 }
@@ -1770,6 +1793,64 @@ class HeaterController(
             } ?: false
         } finally {
             poller?.cancel()
+        }
+    }
+
+    /**
+     * Move a level or target with up/down presses, one at a time: the next press goes out only once
+     * the heater reports the one before it.
+     */
+    private suspend fun runSteps(p: Protocol, kind: String, value: Double, label: String, epoch: Int) {
+        val job = currentCoroutineContext()[Job]!!
+        cmdJobs += job
+        stepJobs += job
+        val noun = if (kind == "level") "level" else "target"
+        suspend fun reading(predicate: (Protocol) -> Boolean): Boolean {
+            val seq = statusSeqFlow.value
+            write(p.writeUuid, p.statusRequest(), "status request")
+            return waitStatus(p, seq, pollActive = true, timeoutMs = ms(STEP_CONFIRM_S), predicate = predicate)
+        }
+        try {
+            cmdLock.withLock {
+                if (epoch != emergencyEpoch) throw IllegalStateException(CANCELLED_BY_EMERGENCY)
+                if (stepUnsettled) {                // an earlier press may still be on its way into the readings
+                    repeat(2) { reading { true } }
+                    stepUnsettled = false
+                }
+                for (frame in p.cmdMode(kind)) {
+                    write(p.writeUuid, frame, label)
+                    delay(250)
+                }
+                if (!reading { it.stepValue(kind) != null }) {
+                    throw IllegalStateException(
+                        if (p.state.powerOn == false) "Start the heater before changing its $noun."
+                        else "The heater didn't report its $noun, so it was not changed.")
+                }
+                repeat(200) {
+                    val now = p.stepValue(kind) ?: throw IllegalStateException(
+                        "The heater left $kind mode, so its $noun was not changed further.")
+                    val target = p.stepTarget(kind, value)
+                    if (now == target) return
+                    val seq = statusSeqFlow.value
+                    val up = target > now
+                    stepUnsettled = true
+                    write(p.writeUuid, p.cmdStep(kind, up), label)
+                    delay(100)
+                    if (reading { it.stepValue(kind) != now }) {
+                        stepUnsettled = false
+                        return@repeat
+                    }
+                    if (link != "connected" || proto !== p || statusSeqFlow.value - seq < 3) {
+                        throw IllegalStateException("The heater didn't confirm the change; its $noun was last $now.")
+                    }
+                    if (up) p.noteStepLimit(kind, now)
+                    throw IllegalStateException(
+                        "The heater stopped at $noun $now" + if (up) ", which may be its highest." else ".")
+                }
+            }
+        } finally {
+            cmdJobs -= job
+            stepJobs -= job
         }
     }
 
@@ -1786,7 +1867,7 @@ class HeaterController(
                     if (start) {
                         val seq1 = statusSeqFlow.value
                         write(p.writeUuid, p.cmdPrimeSetup(), "prime pump setup")
-                        val ready = waitHeatGenieStatus(p, seq1, pollActive = true) { pr ->
+                        val ready = waitStatus(p, seq1, pollActive = true) { pr ->
                             pr.state.phaseRaw == 7 &&
                                 (pr.state.errorCode ?: 0) == 0 &&
                                 !pr.fanActive && !pr.glowPlugActive && !pr.pumpActive &&
@@ -1800,7 +1881,7 @@ class HeaterController(
                         }
                         val seq2 = statusSeqFlow.value
                         write(p.writeUuid, p.cmdPrimeStart(), "prime pump start")
-                        val started = waitHeatGenieStatus(p, seq2, pollActive = true) { pr ->
+                        val started = waitStatus(p, seq2, pollActive = true) { pr ->
                             pr.state.phaseRaw == 7 && pr.pumpActive
                         }
                         if (!started) {
@@ -1813,12 +1894,12 @@ class HeaterController(
                         if (p.state.phaseRaw == 7 && p.pumpActive) {
                             val seq1 = statusSeqFlow.value
                             write(p.writeUuid, p.cmdPrimeStop(), "stop priming")
-                            waitHeatGenieStatus(p, seq1) { pr -> pr.state.phaseRaw != 7 || !pr.pumpActive }
+                            waitStatus(p, seq1) { pr -> pr.state.phaseRaw != 7 || !pr.pumpActive }
                         }
                         if (p.state.phaseRaw == 7) {
                             val seq2 = statusSeqFlow.value
                             write(p.writeUuid, p.cmdPrimeExit(), "exit priming")
-                            waitHeatGenieStatus(p, seq2) { pr -> pr.state.phaseRaw != 7 }
+                            waitStatus(p, seq2) { pr -> pr.state.phaseRaw != 7 }
                         }
                     }
                 }

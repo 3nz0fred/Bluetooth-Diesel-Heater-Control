@@ -201,7 +201,8 @@ class NeoProtocol(
         s.phaseRaw = raw
         s.phase = NEO_PHASES[raw] ?: "unknown"
         if (raw in NEO_ON_STATES) s.powerOn = true else if (raw in NEO_OFF_STATES) s.powerOn = false
-        s.voltage = pyRound1(f.u(6) / 10.0)
+        val volts = (f.u(5) shl 8) or f.u(6)       // 24 V systems need both bytes; on older units byte 5 is something else
+        s.voltage = pyRound1((if (volts <= 320) volts else f.u(6)) / 10.0)
         val runType = f.u(34)
         if (runType in RUN_TYPES) s.mode = RUN_TYPES[runType]
         if (s.mode == "temperature") {

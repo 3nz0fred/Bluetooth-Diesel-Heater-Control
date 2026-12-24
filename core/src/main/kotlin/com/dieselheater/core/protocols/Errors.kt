@@ -40,6 +40,9 @@ object FaultText {
             5 to "Over-temperature", 6 to "Fan fault", 7 to "Communication fault",
             8 to "Flame-out", 9 to "Sensor fault", 10 to "Startup failure", 11 to "CO alarm",
             192 to "CO alarm"),
+        "FDIK" to mapOf(
+            2 to "Voltage fault", 3 to "Glow plug fault", 4 to "Fuel pump fault", 5 to "Overheating",
+            6 to "Fan fault", 8 to "Flame-out", 9 to "Temperature sensor fault", 10 to "Ignition failed"),
         "NEO" to mapOf(                                                     // air heaters
             1 to "Supply voltage low", 2 to "Supply voltage high", 3 to "Igniter fault", 4 to "Fuel pump fault",
             5 to "Overheating", 6 to "Fan motor fault", 7 to "Wiring fault", 8 to "Flame-out",
