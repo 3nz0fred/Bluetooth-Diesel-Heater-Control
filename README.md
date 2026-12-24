@@ -9,8 +9,6 @@
 <a href="https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows"><img src="https://img.shields.io/badge/Windows-Companion%20App-0078D6" alt="Windows Companion App"></a>
 </p>
 
-> **Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.**
-
 A free, open-source **Android app that controls Chinese diesel heaters over Bluetooth**. It works with 2 kW, 5 kW and 8 kW parking heaters that use the **Vevor, Sunster, AirHeaterBLE, Hcalory, HeatGenie, Boygu, Mudiro, HeaterCC / AirHeaterCC or FDIK** boards and apps, and takes the place of the maker's phone app. Made for campervans, motorhomes, boats, garages and workshops. Needs Android 12 or newer.
 
 **[Download the APK](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/latest)** · [Supported heaters](#supported-heaters) · [What's new](CHANGELOG.md) · [Windows app](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows)
@@ -208,7 +206,7 @@ an `android` folder inside the Windows app's repository (Bluetooth-Diesel-Heater
 > which deletes its settings and fuel history.
 
 ## Licence
-Copyright (c) 2026 3nz0fred.
+Copyright (c) 2026 3nz0fred. Not affiliated with any heater manufacturer. Brand names are used only to describe compatibility.
 
 This app is released under the MIT Licence; see [LICENSE](LICENSE).
 

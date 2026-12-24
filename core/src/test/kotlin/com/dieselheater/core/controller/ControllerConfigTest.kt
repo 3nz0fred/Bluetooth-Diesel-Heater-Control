@@ -96,7 +96,7 @@ class ControllerConfigTest {
         val text = c.exportLogText(zone = ZoneOffset.UTC)
         val lines = text.removeSuffix("\n").split("\n")
         assertEquals("Bluetooth Diesel Heater Control 1.0.0 (revision source) diagnostics log", lines[0])
-        assertEquals("Device: {'address': 'XX:XX:XX:DD:EE:FF', 'name': 'XX:XX:XX:DD:EE:FF'}", lines[1])
+        assertEquals("Device: {'address': '**:**:**:DD:EE:FF', 'name': '**:**:**:DD:EE:FF'}", lines[1])
         assertEquals("Protocol: AirHeaterBLE (AA55)", lines[2])
         assertTrue(lines[3].startsWith("State: {'power_on': True, 'phase': 'running',"), lines[3])
         assertEquals("", lines[4])
@@ -108,12 +108,19 @@ class ControllerConfigTest {
             LogEntry(1, 1800000000.0, "tx", "aa 55 12 34 01 00 00 47", "aa"),
             LogEntry(2, 1800000001.0, "tx", "29 0d 5c 00 6b 00 1e 00 de ad be ef 01 00 00", "neo"),
             LogEntry(3, 1800000002.0, "tx", "fe aa 00 00 0b 00 06 00 22 0c e7", "cbff"),
+            LogEntry(4, 1800000003.0, "tx", "00 02 00 01 00 01 00 0a 0c 00 00 05 01 04 03 02 01 1c", "hcalory pin"),
+            LogEntry(5, 1800000004.0, "rx", "00 03 00 01 00 01 00 0b 0c 00 00 06 01 04 03 02 01 01 1e", "hcalory pin reply"),
+            LogEntry(6, 1800000005.0, "error", "", "Connect to $ADDR failed"),
         )
         val redacted = formatExportLog(connected, secretEntries, zone = ZoneOffset.UTC)
         assertFalse("12 34" in redacted)
         assertFalse("de ad be ef" in redacted)
         assertFalse("22 0c e7" in redacted)
         assertFalse(ADDR in redacted)
+        assertTrue("00 02 00 01 00 01 00 0a 0c 00 00 05 01 ** ** ** ** **" in redacted, redacted)
+        assertTrue("00 03 00 01 00 01 00 0b 0c 00 00 06 01 ** ** ** ** 01 **" in redacted, redacted)
+        assertTrue("aa 55 ** ** 01 00 00 **" in redacted, "the checksum gives the PIN away: $redacted")
+        assertTrue("29 0d 5c 00 6b 00 1e 00 ** ** ** ** 01 ** **" in redacted, redacted)
     }
 
     private fun idleSnapshot() = Snapshot(

@@ -112,7 +112,7 @@ private fun AppPanel() {
         InfoLine("App", "Bluetooth Diesel Heater Control", "info_app")
         InfoLine("Version", BuildConfig.VERSION_NAME, "info_version")
         InfoLine("Build", BuildConfig.VERSION_CODE.toString(), "info_build")
-        Text("Independent, unofficial app. Not affiliated with, endorsed by or connected to Sunster or any heater manufacturer. Brand names are used only to describe compatibility.", Modifier.padding(top = 6.dp).testTag("info_disclaimer"), style = TextStyle(color = LocalHeaterTokens.current.muted, fontFamily = LocalHeaterTokens.current.fonts.body, fontSize = 13.sp))
+        Text("Not affiliated with any heater manufacturer. Brand names are used only to describe compatibility.", Modifier.padding(top = 6.dp).testTag("info_disclaimer"), style = TextStyle(color = LocalHeaterTokens.current.muted, fontFamily = LocalHeaterTokens.current.fonts.body, fontSize = 13.sp))
     }
 }
 

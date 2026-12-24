@@ -19,24 +19,34 @@ const val APP_VERSION = "1.0.0"
 
 private val STAMP = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
 
-private val MAC_PATTERN = Regex("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$")
+private val MAC_PATTERN = Regex("\\b(?:[0-9A-Fa-f]{2}:){3}((?:[0-9A-Fa-f]{2}:){2}[0-9A-Fa-f]{2})\\b")
 
-private fun maskAddress(addr: String): String =
-    if (MAC_PATTERN.matches(addr)) "XX:XX:XX:" + addr.substring(9) else addr
+private fun maskAddress(text: String): String = MAC_PATTERN.replace(text) { "**:**:**:" + it.groupValues[1] }
+
+/** Hcalory MVP2 sign-in: the PIN is in our message and repeated in the heater's reply. */
+private fun redactHcaloryPin(hex: String): String {
+    val parts = hex.trim().split(' ').toMutableList()
+    if (parts.size < 18 || parts[0] != "00" || parts[7].lowercase() !in setOf("0a", "0b") || !parts[8].equals("0c", ignoreCase = true)) return hex
+    for (i in 13..16) parts[i] = "**"
+    parts[parts.lastIndex] = "**"
+    return parts.joinToString(" ")
+}
 
 private fun redactTxHex(hex: String): String {
     if (hex.isBlank()) return hex
-    val parts = hex.trim().split(' ').toMutableList()
-    if (parts.size >= 4 && parts[0].equals("aa", ignoreCase = true) &&
+    val parts = redactHcaloryPin(hex).trim().split(' ').toMutableList()
+    if (parts.size >= 8 && parts[0].equals("aa", ignoreCase = true) &&
         (parts[1].equals("55", ignoreCase = true) || parts[1].equals("66", ignoreCase = true))
     ) {
         parts[2] = "**"
         parts[3] = "**"
-    } else if (parts.size >= 12 && parts[0].equals("29", ignoreCase = true) &&
+        parts[parts.lastIndex] = "**"                 // a checksum over the PIN would give it away
+    } else if (parts.size >= 14 && parts[0].equals("29", ignoreCase = true) &&
         parts[1].equals("0d", ignoreCase = true) &&
         (parts[2].equals("5c", ignoreCase = true) || parts[2].equals("5d", ignoreCase = true))
     ) {
         for (i in 8..11) parts[i] = "**"
+        for (i in parts.size - 2..parts.lastIndex) parts[i] = "**"
     } else if (parts.size >= 11 && parts[0].equals("fe", ignoreCase = true) &&
         parts[1].equals("aa", ignoreCase = true) && parts[4].equals("0b", ignoreCase = true) &&
         parts[6].equals("06", ignoreCase = true) && parts[7].equals("00", ignoreCase = true)
@@ -65,8 +75,8 @@ fun formatExportLog(
     for (e in entries) {
         val time = Instant.ofEpochSecond(floor(e.t).toLong()).atZone(zone)
         val stamp = STAMP.format(time) + "." + String.format(Locale.ROOT, "%03d", (e.t % 1.0 * 1000).toInt())
-        val hexOut = if (e.dir.equals("tx", ignoreCase = true)) redactTxHex(e.hex) else e.hex
-        lines += "$stamp  ${e.dir.uppercase(Locale.ROOT).padEnd(5)}  ${hexOut.padEnd(150)}  ${e.note}".trimEnd()
+        val hexOut = if (e.dir.equals("tx", ignoreCase = true)) redactTxHex(e.hex) else redactHcaloryPin(e.hex)
+        lines += "$stamp  ${e.dir.uppercase(Locale.ROOT).padEnd(5)}  ${hexOut.padEnd(150)}  ${maskAddress(e.note)}".trimEnd()
     }
     return lines.joinToString("\n") + "\n"
 }
@@ -77,7 +87,7 @@ internal fun stateRepr(s: HeaterState): String = pyDict(listOf(
     "set_level" to s.setLevel, "set_temp" to s.setTemp, "gear" to s.gear, "cabin_temp" to s.cabinTemp,
     "case_temp" to s.caseTemp, "voltage" to s.voltage, "altitude" to s.altitude,
     "altitude_unit" to s.altitudeUnit, "temp_unit" to s.tempUnit, "error_code" to s.errorCode,
-    "error_text" to s.errorText, "co_ppm" to s.coPpm, "remaining_min" to s.remainingMin,
+    "error_text" to s.errorText, "co_ppm" to s.coPpm, "remaining_min" to s.remainingMin, "priming_remaining_s" to s.primingRemainingS,
     "settings" to s.settings, "info" to s.info,
 ))
 

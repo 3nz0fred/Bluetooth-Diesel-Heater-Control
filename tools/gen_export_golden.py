@@ -65,6 +65,7 @@ def main() -> None:
             res = Api(_Ctrl(snap), {}, save=lambda c: None, export_dir=Path(tmp) / name).export_log()
             assert res["ok"], res
             text = Path(res["path"]).read_text(encoding="utf-8")
+            text = "Bluetooth Diesel Heater Control 2.0.0 (revision 36cab38) diagnostics log\n" + text.split("\n", 1)[1]   # fixed stamp, as in the test
             (out_dir / f"export_log_{name}.txt").write_bytes(text.encode("utf-8"))
             print(f"wrote export_log_{name}.txt ({len(text)} chars)")
 

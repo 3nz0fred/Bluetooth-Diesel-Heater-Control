@@ -2,6 +2,15 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.1.1] - 2026-12-24
+
+### Fixed
+- **Exported logs no longer show the PIN of Hcalory MVP2 heaters.** If you exported a log from 3.1.0 with one of these heaters, don't share it.
+- Exported logs hide half of the Bluetooth address everywhere, and the checksums that gave clues to a PIN or password. The Windows app already did this.
+
+### Changed
+- Shorter wording about heater brands on the Info tab.
+
 ## [3.1.0] - 2026-12-24
 
 ### Added
@@ -172,7 +181,7 @@ These follow the makers' own apps and public captures, but have not been tried o
 
 ## [2.1.0] - 2026-11-30
 
-The app is now called **Bluetooth Diesel Heater Control**. It is an independent, unofficial app with no ties to any heater maker.
+The app is now called **Bluetooth Diesel Heater Control**. It is an independent app with no ties to any heater maker.
 
 **Install this version by hand once.** 2.0.0's updater looks for the old file name, so it won't find 2.1.0. Download the APK from the Releases page and install it over 2.0.0 (settings are kept). From 2.1.0 on, the updater works again.
 

@@ -63,7 +63,7 @@ is in [docs/plans/ledger.md](docs/plans/ledger.md); the design and plan are in [
 
 
 ## 2026-11-30 — 2.1.0
-- Renamed to Bluetooth Diesel Heater Control in both apps, with an unofficial-app disclaimer. Repositories renamed (`Bluetooth-Diesel-Heater-Control`, `Bluetooth-Diesel-Heater-Control-Windows`); older release titles and file names updated.
+- Renamed to Bluetooth Diesel Heater Control in both apps, with a note that it is not tied to any heater maker. Repositories renamed (`Bluetooth-Diesel-Heater-Control`, `Bluetooth-Diesel-Heater-Control-Windows`); older release titles and file names updated.
 - Signing certificate renamed by APK key rotation (old key, new key and a lineage), checked by installing over 2.0.0; the updater accepts a key rotated forward from its own.
 - Notification settings and the early-ending hint (Sonnet worker); new flame and effects animation and the Neon clean-up (Sonnet worker); Hcalory MVP1, Neo additions and recognise-only families (Sonnet worker).
 - Opus review of the controller changes: the Hcalory opt-in could lock controls while a programme still owed its ending; it now waits until nothing is in progress (test added).
