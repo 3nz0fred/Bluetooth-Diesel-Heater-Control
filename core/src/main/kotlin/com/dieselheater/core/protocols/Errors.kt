@@ -47,6 +47,17 @@ object FaultText {
             1 to "Supply voltage low", 2 to "Supply voltage high", 3 to "Igniter fault", 4 to "Fuel pump fault",
             5 to "Overheating", 6 to "Fan motor fault", 7 to "Wiring fault", 8 to "Flame-out",
             9 to "Case temperature sensor fault", 10 to "Ignition failure"),
+        "HCALORY" to mapOf(       // older models send 1-11; newer ones the same number times 16, plus a detail
+            2 to "Supply voltage fault", 3 to "Glow plug fault", 4 to "Fuel pump fault", 5 to "Overheating",
+            6 to "Fan fault", 7 to "Main board and controller can't communicate", 8 to "Flame-out",
+            9 to "Temperature sensor fault", 10 to "Startup failed", 11 to "CO too high, stopped automatically",
+            0x11 to "CO too high, stopped automatically", 0x21 to "Supply voltage low", 0x22 to "Supply voltage high",
+            0x23 to "Supply voltage abnormal", 0x31 to "Glow plug open circuit", 0x32 to "Glow plug short circuit",
+            0x41 to "Fuel pump open circuit", 0x42 to "Fuel pump short circuit", 0x50 to "Overheating",
+            0x61 to "Fan motor open circuit", 0x62 to "Fan motor short circuit", 0x63 to "Abnormal fan speed",
+            0x70 to "Main board and controller can't communicate", 0x80 to "Flame-out",
+            0x91 to "Temperature sensor open circuit", 0x92 to "Temperature sensor short circuit",
+            0xA0 to "Startup failed", 0xB0 to "CO too high, stopped automatically"),
         "HEATGENIE" to mapOf(
             1 to "E01 - Undervoltage fault", 2 to "E02 - Overvoltage fault",
             4 to "E03 - Ignition plug fault", 8 to "E04 - Oil pump failure",

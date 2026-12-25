@@ -28,7 +28,7 @@ private val OLD_THEMES = mapOf(
 )
 private val BOOLS = setOf(
     "track_fuel_soot",
-    "auto_connect", "fan_only_opt_in",
+    "auto_connect", "auto_sync_clock", "fan_only_opt_in",
     "burn_off_on_start", "burn_off_on_stop",
     "calm_visuals", "battery_prompt_shown", "background_connection", "diagnostics_log", "update_check",
     "notify_alerts", "notify_status", "notify_link", "notify_faults", "notify_fuel", "notify_programme",
@@ -88,6 +88,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             "neo_password" to JsonPrimitive(100000000),
             "mac_override" to JsonPrimitive(""),
             "auto_connect" to JsonPrimitive(true),
+            "auto_sync_clock" to JsonPrimitive(true), // set the heater's clock from this phone on each connection
             "last_device" to JsonPrimitive(""),
             "last_device_name" to JsonPrimitive(""),
             "poll_interval_s" to JsonPrimitive(1.0),
@@ -200,6 +201,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     val neoPassword get() = (effective("neo_password") as JsonPrimitive).long
     val macOverride get() = str("mac_override")
     val autoConnect get() = flag("auto_connect")
+    val autoSyncClock get() = flag("auto_sync_clock")
     val lastDevice get() = str("last_device")
     val lastDeviceName get() = str("last_device_name")
     val pollIntervalS get() = num("poll_interval_s")

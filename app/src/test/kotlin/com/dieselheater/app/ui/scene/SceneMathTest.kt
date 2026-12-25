@@ -42,6 +42,65 @@ class SceneMathTest {
     }
 
     @Test
+    fun one_swipe_moves_one_section() {
+        val tops = floatArrayOf(0f, 800f, 1600f, 2400f)
+        val flat = FloatArray(4)
+        fun stop(from: Float, now: Float, v: Float, extras: FloatArray = flat, t: FloatArray = tops) = stageStop(from, now, v, t, extras, 60f, 800f)
+        assertEquals(800f, stop(0f, 90f, 0f))                 // a short slow drag is enough
+        assertEquals(800f, stop(0f, 30f, 900f))               // and so is a flick
+        assertEquals(800f, stop(0f, 300f, 20_000f))           // however hard: one section
+        assertEquals(800f, stop(1600f, 1500f, -3_000f))
+        assertEquals(0f, stop(0f, 20f, 0f))                   // a touch that hardly moved goes back
+        assertEquals(0f, stop(0f, 300f, -900f))               // changed their mind
+        assertEquals(2400f, stop(2400f, 2400f, 5_000f))
+        assertEquals(0f, stop(0f, 0f, -5_000f))
+        assertEquals(1600f, stop(760f, 880f, 900f))           // swiped again just before it had settled on 800
+    }
+
+    @Test
+    fun a_tall_section_scrolls_to_its_end_before_the_next() {
+        val tops = floatArrayOf(0f, 1300f, 2100f, 2900f)
+        val extras = floatArrayOf(500f, 0f, 0f, 0f)
+        fun stop(from: Float, now: Float, v: Float) = stageStop(from, now, v, tops, extras, 60f, 800f)
+        assertEquals(500f, stop(0f, 200f, 9_000f))
+        assertEquals(500f, stop(0f, 200f, 500f))              // a gentle flick shows the rest of it too
+        assertEquals(500f, stop(0f, 200f, 0f))                // and a finger that stopped before it lifted
+        assertEquals(0f, stop(500f, 300f, 0f))
+        assertEquals(500f, stop(0f, 640f, 0f))                // dragged past its end: the end first
+        assertEquals(0f, stop(0f, 30f, 0f))                   // a touch that hardly moved goes back
+        assertEquals(0f, stop(500f, 300f, -500f))
+        assertEquals(1300f, stop(500f, 640f, 500f))
+        assertEquals(500f, stop(1300f, 1200f, -500f))
+    }
+
+    @Test
+    fun a_very_tall_section_moves_by_a_screen_a_swipe() {
+        val tops = floatArrayOf(0f, 2900f, 3700f, 4500f)
+        val extras = floatArrayOf(2100f, 0f, 0f, 0f)
+        fun stop(from: Float, now: Float, v: Float) = stageStop(from, now, v, tops, extras, 60f, 800f)
+        assertEquals(720f, stop(0f, 200f, 5_000f))            // nine tenths, so nothing is skipped
+        assertEquals(1440f, stop(720f, 900f, 5_000f))
+        assertEquals(2100f, stop(1440f, 1600f, 5_000f))
+        assertEquals(1380f, stop(2100f, 1900f, -5_000f))
+    }
+
+    @Test
+    fun the_picture_scrolls_away_with_a_section_taller_than_the_screen() {
+        fun y(at: Float, lift: Float) = Camera.frame(at, -0.32f, 0.2f, 0f, 400f, 100f, FloatArray(4) { 500f }, 400f, 900f, true, lift).project(floatArrayOf(0f, 0f, 0f))[1]
+        assertEquals(y(0f, 0f) - 250f, y(0f, 250f), 1f)
+        assertEquals(y(1f, 0f), y(1f, 250f), 1f)              // the next section is not moved
+    }
+
+    @Test
+    fun sections_that_share_the_last_screen_do_not_hold_a_swipe_back() {
+        val tops = floatArrayOf(0f, 500f, 700f, 700f)          // the last two both end the pane
+        fun stop(from: Float, now: Float, v: Float) = stageStop(from, now, v, tops, FloatArray(4), 60f, 800f)
+        assertEquals(500f, stop(700f, 600f, -900f))
+        assertEquals(700f, stop(500f, 600f, 900f))
+        assertEquals(0f, stop(0f, 0f, 900f))
+    }
+
+    @Test
     fun a_pane_that_does_not_scroll_stays_on_the_heater() {
         assertEquals(0f, sectionAt(0f, FloatArray(4), FloatArray(4)), 1e-4f)
     }

@@ -84,19 +84,25 @@ class ReplayEpoch(values: List<Long> = emptyList()) : () -> Long {
 class ReplayClocks {
     val mono = ReplayMono()
     val wall = ReplayWallClock()
+    val seconds = ReplayMono()
     val epoch = ReplayEpoch()
+    val nonce = ReplayEpoch()
     fun loadStep(step: JsonObject) {
         mono.load(step["mono"]?.jsonArray?.map { it.jsonPrimitive.double } ?: emptyList())
+        seconds.load(step["wall"]?.jsonArray?.map { it.jsonPrimitive.double } ?: emptyList())
         wall.load(step["clock"]?.jsonArray?.map { reading ->
             val v = reading.jsonArray.map { it.jsonPrimitive.int }           // [h, m], or [year, month, day, h, m, s]
             if (v.size == 2) LocalDateTime.of(2026, 10, 14, v[0], v[1]) else LocalDateTime.of(v[0], v[1], v[2], v[3], v[4], v[5])
         } ?: emptyList())
         epoch.load(step["epoch"]?.jsonArray?.map { it.jsonPrimitive.long } ?: emptyList())
+        nonce.load(step["nonce"]?.jsonArray?.map { it.jsonPrimitive.long } ?: emptyList())
     }
     fun assertConsumed(where: String) {
         assertEquals(0, mono.remaining(), "$where: unconsumed mono readings")
+        assertEquals(0, seconds.remaining(), "$where: unconsumed wall readings")
         assertEquals(0, wall.remaining(), "$where: unconsumed clock readings")
         assertEquals(0, epoch.remaining(), "$where: unconsumed epoch readings")
+        assertEquals(0, nonce.remaining(), "$where: unconsumed nonce readings")
     }
 }
 
@@ -123,6 +129,7 @@ fun replayCodecCase(case: JsonObject, factory: (JsonObject, ReplayClocks) -> Pro
             val v = step.getValue("value")
             when (val attr = step.getValue("attr").jsonPrimitive.content) {
                 "allow_ventilation" -> setAllowVentilation(p, v.jsonPrimitive.boolean)
+                "clock_set" -> p.clockSet = (v as? JsonArray)?.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.double }
                 "state" -> p.state.assignFrom(vectorJson.decodeFromJsonElement<com.dieselheater.core.model.HeaterState>(v))
                 else -> fail("$where: unknown set attr $attr")
             }
@@ -154,6 +161,7 @@ fun replayCodecCase(case: JsonObject, factory: (JsonObject, ReplayClocks) -> Pro
                 "cmd_level" -> out = hexList(p.cmdLevel(args[0].jsonPrimitive.double.toInt()))
                 "cmd_temp" -> out = hexList(p.cmdTemp(args[0].jsonPrimitive.double))
                 "cmd_setting" -> out = hexList(p.cmdSetting(args[0].jsonPrimitive.content, args[1].jsonPrimitive.double.toInt()))
+                "cmd_timers" -> out = hexList(p.cmdTimers(vectorJson.decodeFromJsonElement(args[0])))
                 "note_step_limit" -> p.noteStepLimit(args[0].jsonPrimitive.content, args[1].jsonPrimitive.double.toInt())
                 "capabilities" -> assertJsonEquals(step.getValue("caps"), capsJson(p), "$where.caps")
                 else -> fail("$where: unknown op")

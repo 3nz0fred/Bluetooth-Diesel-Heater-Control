@@ -262,7 +262,7 @@ fun ConnectScreen(vm: HeaterViewModel) {
             if (!busy) {
                 TapButton("Try the demo heater", Modifier.fillMaxWidth(), kind = ActionKind.Turbo) { ensure { vm.startDemo() } }
                 Text(
-                    "The demo heater is a simulated heater inside the app. Nothing is sent over Bluetooth.",
+                    "The demo heater is a simulated heater inside the app. Nothing is sent over Bluetooth. It has the features of every make, so your own heater may show fewer.",
                     style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
                 )
             }

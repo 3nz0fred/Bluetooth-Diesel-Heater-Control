@@ -361,7 +361,7 @@ class ControllerTest {
         val first = fr.indexOfFirst { it.contentEquals(fr.last()) }
         assertFalse(fr.drop(first).any { it[6] == 1.toByte() && it[7] == 1.toByte() })
 
-        val neo = NeoProtocol(); asRunning(neo); neo.state.altitude = 100
+        val neo = NeoProtocol(); asRunning(neo); neo.state.altitude = 100; neo.altSetting = 100
         assertArrayEquals(control(0x5C, 1, 20, 100), HeaterController.framesFor(neo, listOf(Level(5), Power(false))).last())
 
         val ab = AbbaProtocol()
@@ -375,7 +375,7 @@ class ControllerTest {
     fun `test_start_from_off_really_starts_at_full_power`() {
         val cb = CbffProtocol(); asOff(cb)
         assertEquals("0101010a", HeaterController.framesFor(cb, listOf(Level(10), Power(true))).last().slice(6, 10))
-        val neo = NeoProtocol(); asOff(neo); neo.state.altitude = 100
+        val neo = NeoProtocol(); asOff(neo); neo.state.altitude = 100; neo.altSetting = 100
         assertArrayEquals(control(0x5A, 1, 35, 100), HeaterController.framesFor(neo, listOf(Level(10), Power(true))).last())
     }
 

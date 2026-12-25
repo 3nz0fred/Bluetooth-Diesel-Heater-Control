@@ -12,6 +12,8 @@ class AaVectorTest {
         AaProtocol(
             pin = ctor.getValue("pin").jsonPrimitive.int,
             clock = clocks.wall,
+            mono = clocks.mono,
+            wall = { clocks.seconds.now() },
             allowVentilation = ctor.getValue("allow_ventilation").jsonPrimitive.boolean,
         )
     }

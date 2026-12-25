@@ -36,10 +36,10 @@ private val Steps = listOf("Standby", "Self-test", "Ignition", "Heating", "Cool-
 
 /** Index in [Steps] of a core phase name, or -1 (off / fault / unknown: nothing is "now"). */
 internal fun phaseStep(phase: String?): Int = when (phase) {
-    "standby", "priming" -> 0
+    "standby", "priming", "waiting" -> 0
     "self_test" -> 1
     "ignition" -> 2
-    "running", "ventilation" -> 3
+    "running", "ventilation", "cleaning" -> 3
     "cooldown", "shutting_down" -> 4
     else -> -1
 }
@@ -61,7 +61,9 @@ fun PhaseTracker(phase: String?, modifier: Modifier = Modifier) {
         Steps.mapIndexed { i, n ->
             when {
                 i == 0 && phase == "priming" -> "Priming"
+                i == 0 && phase == "waiting" -> "Waiting"
                 i == 3 && phase == "ventilation" -> "Fan only"
+                i == 3 && phase == "cleaning" -> "Clean-out"
                 else -> n
             }
         }

@@ -67,7 +67,7 @@ class HcaloryTest {
         assertEquals(22.0, p.state.setTemp!!, 1e-9)
         p.parse(hcaloryStatus(state = 0x81, mode = 1, setting = 22))
         assertEquals("self_test", p.state.phase)
-        p.parse(hcaloryStatus(state = 0x47))
+        p.parse(hcaloryStatus(state = 0x42))
         assertEquals("shutting_down", p.state.phase)
         assertEquals(false, p.state.powerOn)
         p.parse(hcaloryStatus(state = 0x07, mode = 0))
@@ -80,13 +80,13 @@ class HcaloryTest {
     }
 
     @Test
-    fun `fault state reports the raw code without inventing a table`() {
+    fun `fault state names the fault`() {
         val p = HcaloryProtocol()
         p.parse(hcaloryStatus(state = 0xF0, mode = 2, setting = 8))
         assertEquals("fault", p.state.phase)
         assertEquals(false, p.state.powerOn)
         assertEquals(8, p.state.errorCode)
-        assertEquals("Unknown fault (code 8)", p.state.errorText)
+        assertEquals("Flame-out", p.state.errorText)
     }
 
     @Test
@@ -166,7 +166,7 @@ class HcaloryTest {
     @Test
     fun `capabilities`() {
         val c = HcaloryProtocol().capabilities()
-        assertEquals(listOf("level", "temperature"), c.modes)
+        assertEquals(listOf("level", "temperature", "ventilation", "cleaning"), c.modes)
         assertEquals(1 to 6, c.levelRange)
         assertFalse(c.absoluteLevel)
     }

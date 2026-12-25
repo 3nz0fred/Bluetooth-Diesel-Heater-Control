@@ -148,6 +148,8 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
                       then0: String, reason: String, restore0: Action? = null): List<Action> {
         if (s.phase == "priming") throw IllegalArgumentException("Stop priming the fuel pump first.")
         if (s.phase == "ventilation") throw IllegalArgumentException("Switch fan-only off first.")
+        if (s.phase == "cleaning") throw IllegalArgumentException("Wait for the clean-out to finish, or stop it first.")
+        if (s.mode == "start_stop" && isHeating(s)) throw IllegalArgumentException("Stop automatic start / stop first.")
         if (s.phase == "cooldown" || s.phase == "shutting_down") throw IllegalArgumentException("The heater is cooling down. Start it again once it has finished.")
         val current = active
         if (current != null && current.kind == "shutdown") {
@@ -191,7 +193,8 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
             return finish(prev, now)
         }
         val restore = prev?.restore ?: pendingRestore()
-        if (settings().bool("burn_off_on_stop") && !skipBurnOff && s.phase == "running") {
+        if (settings().bool("burn_off_on_stop") && !skipBurnOff && s.phase == "running" &&
+            s.mode != "start_stop") {
             active = null
             return start("shutdown", s, now, burnOffMinutes(), "stop", "stop", restore0 = restore ?: restoreOf(s))
         }
@@ -345,7 +348,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         }
 
         val started = noteRunning(s)
-        if (started && !burnedThisCycle && settings().bool("burn_off_on_start") &&
+        if (started && !burnedThisCycle && settings().bool("burn_off_on_start") && s.mode != "start_stop" &&
             active == null && actions.isEmpty() && finishing == null) {
             burnedThisCycle = true
             actions += startBurnOff(s, now, reason = "start")

@@ -55,7 +55,7 @@ class Reassembler(
         /** Bytes needed before every family can tell its frame length from the head. */
         const val MIN_HEAD = 6
 
-        /** Longest legitimate frame is 48 bytes; a larger declared length is a garbage head. */
-        const val MAX_FRAME = 64
+        /** A V2.1 heater's list of 15 timers is 130 bytes; a much larger declared length is a garbage head. */
+        const val MAX_FRAME = 160
     }
 }

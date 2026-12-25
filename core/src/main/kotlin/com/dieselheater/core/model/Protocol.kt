@@ -12,6 +12,19 @@ abstract class Protocol {
     val state: HeaterState = HeaterState()
     /** User-facing link problem (e.g. PIN refused). */
     var problem: String? = null
+    /** (minutes, when) of the sync the heater's reported time comes from; kept between connections. */
+    var clockSet: Pair<Int, Double>? = null
+
+    /** The timers last sent to a heater that can't report them; kept between connections. */
+    var savedTimers: List<Timer>? = null
+        protected set
+
+    fun restoreTimers(saved: List<Timer>?) {
+        if (saved == null || capabilities().timers?.reported != false) return
+        val timers = try { checkTimers(saved) } catch (e: IllegalArgumentException) { return }
+        savedTimers = timers
+        state.timers = timers
+    }
 
     /**
      * Non-null while this protocol only reads: the text says why. The controller refuses every command
@@ -41,6 +54,70 @@ abstract class Protocol {
 
     protected fun queue(f: ByteArray) {
         pending.add(f)
+    }
+
+    protected fun queueFirst(frames: List<ByteArray>) {
+        pending.addAll(0, frames)
+    }
+
+    // -- timers and the slower readings ---------------------------------------
+    private var statuses = 0
+
+    protected open fun readTimers(): ByteArray = throw UnsupportedOperationException()
+
+    /** Requests for the slower readings the heater hasn't given yet. */
+    protected open fun unanswered(): List<ByteArray> = if (state.timers != null) emptyList() else listOf(readTimers())
+
+    /** Call once per status. */
+    protected fun ask() {
+        statuses += 1
+        if (statuses in ASK_AT) pending.addAll(unanswered())
+        else if (statuses % REFRESH_EVERY == 0 && state.timers != null) pending.add(readTimers())
+    }
+
+    /** Replace the heater's own timers. */
+    open fun cmdTimers(items: List<Timer>): List<ByteArray> =
+        throw IllegalArgumentException("Timers are not supported by $family")
+
+    /** The requested timers, checked: a timer starts a heater with nobody there, so nothing is guessed. */
+    protected fun checkTimers(items: List<Timer>): List<Timer> {
+        val spec = capabilities().timers
+        require(spec != null && (!spec.reported || state.timers != null)) { "The heater hasn't reported its timers yet." }
+        require(items.size <= spec.count && !((spec.fixed || spec.perDay) && items.size != spec.count)) {
+            "This heater holds ${spec.count} timers."
+        }
+        return items.mapIndexed { i, item ->
+            val days = if (spec.perDay) 1 shl i else if (spec.chooseDays) item.days and 127 else 127
+            require(item.on in 0 until 1440 && item.off in 0 until 1440) { "Timer times must be between 00:00 and 23:59." }
+            var t = item.copy(days = days, repeat = if (spec.perDay && spec.once) item.repeat else days != 0)
+            if (spec.runTime) {
+                t = t.copy(off = 0, minutes = item.minutes ?: 0)
+                require(t.minutes in 0..MAX_RUN_MIN) { "A timer can run for up to $MAX_RUN_MIN minutes." }
+            } else {
+                t = t.copy(minutes = null)
+                require(!t.enabled || t.on != t.off) { "A timer's start and stop times must differ." }
+            }
+            val choose = "Choose what the heater should do when the timer starts it."
+            if (spec.modes.isEmpty()) {
+                t = t.copy(mode = null, value = null)
+            } else if (t.mode == null) {
+                require(!t.enabled) { choose }
+                t = t.copy(value = null)
+            } else {
+                require(t.mode in spec.modes && t.value != null) { choose }
+            }
+            t
+        }
+    }
+
+    protected fun needStandby(what: String) {
+        require(state.powerOn == false && state.phase in setOf("off", "standby")) {
+            "$what can only be started while the heater is off and has cooled down."
+        }
+    }
+
+    protected fun needStop() {
+        require(state.phase !in setOf("ventilation", "cleaning", "waiting")) { "Press Stop first, then choose another mode." }
     }
 
     abstract fun statusRequest(): ByteArray
@@ -90,4 +167,10 @@ abstract class Protocol {
 
     protected fun tempRange(): Pair<Int, Int> = capabilities().tempRange
     protected fun levelRange(): Pair<Int, Int> = capabilities().levelRange
+
+    companion object {
+        const val MAX_RUN_MIN = 600
+        private val ASK_AT = setOf(1, 11, 21)     // ask for the slower readings with these replies until they come
+        const val REFRESH_EVERY = 60      // replies between reads of timers that may be changed on the heater
+    }
 }

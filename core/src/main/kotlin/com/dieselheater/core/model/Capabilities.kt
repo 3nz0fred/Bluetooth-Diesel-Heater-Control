@@ -52,6 +52,21 @@ data class SettingSpec(
     val experimental: Boolean = false,
     val help: String = "",
     val step: Int = 1,
+    val button: String = "",   // an action's button text
+)
+
+@Serializable
+data class TimerSpec(
+    val count: Int,                                                 // how many the heater holds
+    @SerialName("per_day") val perDay: Boolean = false,             // one per weekday, Monday first
+    val fixed: Boolean = false,                                     // always exactly [count] of them
+    @SerialName("choose_days") val chooseDays: Boolean = false,
+    val once: Boolean = false,                                      // perDay only: each can run just once
+    @SerialName("run_time") val runTime: Boolean = false,           // a run time, not an off time
+    @SerialName("run_step") val runStep: Int = 1,
+    @SerialName("minute_step") val minuteStep: Int = 1,
+    val modes: List<String> = emptyList(),
+    val reported: Boolean = true,                                   // false: the heater never says what is set
 )
 
 @Serializable
@@ -59,14 +74,18 @@ data class Capabilities(
     val modes: List<String>,
     @SerialName("level_range")
     @Serializable(with = IntPairSerializer::class) val levelRange: Pair<Int, Int> = 1 to 10,
+    @SerialName("level_step") val levelStep: Int = 1,
     @SerialName("temp_range")
     @Serializable(with = IntPairSerializer::class) val tempRange: Pair<Int, Int> = 8 to 36,
     @SerialName("absolute_level") val absoluteLevel: Boolean = true,
     @SerialName("supports_priming") val supportsPriming: Boolean = false,
     val settings: List<SettingSpec> = emptyList(),
+    val timers: TimerSpec? = null,
+    @SerialName("prime_faults") val primeFaults: List<Int> = emptyList(),   // fault codes that do not stand in the way of priming
 )
 
-val LANGUAGES = listOf(0 to "English", 1 to "Chinese", 2 to "Russian", 3 to "Silent", 4 to "German")
+val LANGUAGES = listOf(0 to "English", 1 to "Chinese", 2 to "Russian", 3 to "Silent", 4 to "German",
+    5 to "Turkish", 6 to "Korean")
 
 /** Sunster V2.1 numbers them differently. */
 val V21_LANGUAGES = listOf("Off", "English", "Chinese", "Russian", "German", "Turkish", "Korean", "French", "Polish")

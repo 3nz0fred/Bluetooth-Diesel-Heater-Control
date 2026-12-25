@@ -4,11 +4,15 @@ import android.Manifest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.center
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -51,6 +55,7 @@ class DashboardTest {
     @Before
     fun setUp() {
         vm = newViewModel()
+        vm.dismissEndingHint(false)                      // an earlier test may have left it waiting; it would cover the screen
         rule.setContent { HeaterRoot(vm, widthOverrideDp = widthDp, forceCalm = calm) }
         runBlocking { vm.startDemoNow() }
         rule.waitUntil(30_000) { vm.snapshot.value.let { it.link == "connected" && it.state != null && it.fresh } }
@@ -174,13 +179,56 @@ class DashboardTest {
         calm = false
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         rule.waitUntil(15_000) { device.hasObject(By.descStartsWith("Live picture")) }
-        for (what in listOf(By.textContains("old to start"), By.textContains("Turbo"), By.descStartsWith("Room temperature"), By.text("Thermostat"), By.desc("Emergency stop"))) {
+        val modes = By.text("Thermostat")
+        for (what in listOf(By.textContains("old to start"), By.textContains("Turbo"), By.descStartsWith("Room temperature"), By.desc("Emergency stop"), modes)) {
+            // on a small screen the modes are on the next screenful
+            if (what === modes && !device.hasObject(what)) rule.onNodeWithTag("live_scroll").performTouchInput { swipeUp(startY = height * 0.45f, endY = height * 0.15f, durationMillis = 60) }
             try {
-                rule.waitUntil(3_000) { device.hasObject(what) }
+                rule.waitUntil(3_000) {
+                    // Compose only announces scrolling to a real screen reader, so this tool's copy of the screen goes stale
+                    InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
+                    device.hasObject(what)
+                }
             } catch (e: Throwable) {
                 throw AssertionError("not reachable: $what", e)
             }
         }
+    }
+
+    /** The extra readings must not push Start and Stop off a short screen (this emulator's). */
+    @Test
+    fun start_button_is_on_screen_over_the_live_picture() {
+        runBlocking { vm.saveConfigNow(mapOf("calm_visuals" to JsonPrimitive(false))) }
+        calm = false
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("reading_facts").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        val button = rule.onNodeWithTag("power_button").getBoundsInRoot()
+        val nav = rule.onNodeWithTag("nav_bar").getBoundsInRoot()
+        assertTrue("start button ends at ${button.bottom}, the tab bar starts at ${nav.top}", button.bottom <= nav.top)
+    }
+
+    /** However hard the swipe over the live picture, it goes on by one section. */
+    @Test
+    fun one_swipe_shows_the_next_section() {
+        widthDp = 400
+        runBlocking { vm.saveConfigNow(mapOf("calm_visuals" to JsonPrimitive(false))) }
+        calm = false
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("section_1").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitForIdle()
+        fun scrolled() = rule.onNodeWithTag("live_scroll").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        fun swipe(up: Boolean, ms: Long) {
+            rule.onNodeWithTag("live_scroll").performTouchInput {
+                if (up) swipeUp(startY = height * 0.45f, endY = height * 0.15f, durationMillis = ms) else swipeDown(startY = height * 0.15f, endY = height * 0.45f, durationMillis = ms)
+            }
+            rule.waitForIdle()
+        }
+        val stops = mutableListOf(scrolled().value())
+        while (stops.last() < scrolled().maxValue() - 2 && stops.size < 9) { swipe(up = true, ms = 60); stops += scrolled().value() }
+        assertEquals("the swipes reach the last section: $stops", scrolled().maxValue(), stops.last(), 2f)
+        // four sections, and one swipe more when the first is taller than the screen
+        assertTrue("one section a swipe: $stops", stops.size in 4..5 && stops.zipWithNext().all { (a, b) -> b > a + 100 })
+        swipe(up = false, ms = 60)
+        assertEquals("$stops", stops[stops.size - 2], scrolled().value(), 2f)
     }
 
     @Test

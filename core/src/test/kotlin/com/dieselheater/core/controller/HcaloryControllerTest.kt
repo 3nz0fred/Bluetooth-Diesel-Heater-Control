@@ -1,5 +1,6 @@
 package com.dieselheater.core.controller
 
+import com.dieselheater.core.model.Timer
 import com.dieselheater.core.model.unhex
 import com.dieselheater.core.model.uuid16
 import com.dieselheater.core.protocols.Detect
@@ -120,6 +121,23 @@ class HcaloryControllerTest {
         assertEquals(STILL_RESPONDING, c.power(true).error)        // the stop/start latch applies
         assertTrue(c.emergencyStop().ok)
         assertTrue(t.count(buildHcalory(0x01)) >= 2)
+    }
+
+    @Test
+    fun `the heater's own timers are read, shown and only sent once reported`() = ctest { r ->
+        val (c, t) = r.make(HcaloryTransport(r.ts.backgroundScope))
+        c.connect(ADDR)
+        assertTrue(waitFor(10.0) { c.snapshot.value.family == "HCALORY" && c.snapshot.value.fresh })
+        val wanted = listOf(Timer(enabled = true, on = 390, off = 465))
+        assertTrue("hasn't reported its timers" in c.setTimers(wanted).error!!)
+        assertTrue(waitFor(10.0) { t.writes.any { it.size > 8 && it[8] == 5.toByte() } })          // the app asks for them by itself
+        val f = "0003000100010010050000".unhex() + byteArrayOf(11, 0, 0, 0, 0, 0, 6, 30, 7, 45, 1, 0xFE.toByte())
+        t.reply(f + byteArrayOf((8 until f.size).sumOf { f[it].toInt() and 0xFF }.toByte()))
+        assertTrue(waitFor(10.0) { c.snapshot.value.state?.timers != null })
+        assertEquals(wanted, c.snapshot.value.state!!.timers)
+        assertTrue(c.setTimers(wanted).ok)
+        assertTrue(t.writes.any { it.size > 22 && it[8] == 5.toByte() })
+        assertFalse(c.setTimers(List(11) { wanted[0] }).ok)
     }
 
     @Test

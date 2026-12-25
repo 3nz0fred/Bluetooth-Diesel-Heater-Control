@@ -3,6 +3,10 @@ package com.dieselheater.app.ui.screens
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -40,6 +45,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -59,6 +65,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dieselheater.app.ui.DialMath
@@ -77,9 +84,11 @@ import com.dieselheater.app.ui.scene.SceneHost
 import com.dieselheater.app.ui.scene.heaterParts
 import com.dieselheater.app.ui.scene.partWords
 import com.dieselheater.app.ui.scene.sectionAt
+import com.dieselheater.app.ui.scene.stageStop
 import com.dieselheater.app.ui.stale
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.core.controller.Snapshot
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -87,7 +96,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val SECTIONS = 4
-private val SectionNames = listOf("Heater", "Fuel", "Soot", "More readings")
+private val LABEL_ROOM = 170.dp
+private val SectionNames = listOf("Heater", "Fuel", "Soot", "Last 15 minutes")
 
 /** Where things are in the window (px), and the view of the heater that follows from it and from the scroll position. */
 @Stable
@@ -110,16 +120,29 @@ private class LiveLayout(val scroll: ScrollState, val twoPane: Boolean) {
             if (i == 0 || scroll.maxValue == Int.MAX_VALUE) 0f else (marks[i] + heights[i] / 2 - viewport / 2).coerceIn(min(most, scroll.maxValue * (i - 1) / 3f), most)
         }
     }
-    private val extras by derivedStateOf { FloatArray(SECTIONS) { if (twoPane) 0f else max(0f, heights[it] - viewport) } }
+    /** Where the page last rested, or is gliding to (scroll px): a swipe counts from there. */
+    var from = 0f
+    val extras: FloatArray by derivedStateOf { FloatArray(SECTIONS) { if (twoPane) 0f else max(0f, heights[it] - viewport) } }
+    /** Where a swipe takes each section to, and how far it then scrolls inside itself: side by side, from the card's own top, so none of it is passed over. */
+    val stops: FloatArray by derivedStateOf { if (!twoPane) tops else FloatArray(SECTIONS) { if (it == 0) 0f else marks[it].coerceIn(0f, scroll.maxValue.toFloat()) } }
+    val inside: FloatArray by derivedStateOf {
+        if (!twoPane) extras else FloatArray(SECTIONS) { max(0f, (marks[it] + heights[it] - viewport).coerceAtMost(scroll.maxValue.toFloat()) - stops[it]) }
+    }
     val at: Float by derivedStateOf { sectionAt(scroll.value.toFloat(), tops, extras) }
+
+    /** How far the first section, taller than the screen, has scrolled inside itself (px). */
+    val lift: Float get() = if (twoPane) 0f else min(scroll.value.toFloat(), extras[0])
 
     fun camera(host: SceneHost): Camera? {
         if (window == Size.Zero || stage.isEmpty || (!twoPane && heights[0] == 0f)) return null
         val top = stage.top + if (twoPane) 0f else clear
         val bottoms = FloatArray(SECTIONS) { if (twoPane) stage.bottom else stage.top + marks[it] }
         val narrow = stage.width / window.height < 1.1f
-        return Camera.frame(at, host.yaw, host.pitch, stage.left, stage.right, top, bottoms, window.width, window.height, narrow)
+        return Camera.frame(at, host.yaw, host.pitch, stage.left, stage.right, top, bottoms, window.width, window.height, narrow, lift)
     }
+
+    /** Whether the picture has room for its labels (px). Without them the readings card takes the values over; that only makes the card taller, so it settles. */
+    fun labelled(room: Float): Boolean = if (twoPane) stage.isEmpty || stage.height >= room else marks[0] == 0f || marks[0] - clear >= room
 
     /** A section fades as the next one takes over; side by side they all stay. */
     fun shown(i: Int): Float = if (twoPane) 1f else max(0f, 1 - abs(at - i) * 2.4f)
@@ -127,7 +150,7 @@ private class LiveLayout(val scroll: ScrollState, val twoPane: Boolean) {
 
 /**
  * The Heater tab with the live cutaway: the heater itself fills the screen and the controls lie over it as glass. Scrolling moves the
- * camera from the heater to the tank, into the burner for the soot, and back out for the remaining readings; a sideways drag turns it.
+ * camera from the heater to the tank, into the burner for the soot, and back out for the last 15 minutes; a sideways drag turns it.
  * Wide windows ([twoPane]) keep the heater on the left and the controls on the right.
  */
 @Composable
@@ -164,9 +187,11 @@ fun LiveDashboard(vm: HeaterViewModel, twoPane: Boolean) {
                     StatusLine(snap)
                     PhaseTracker(snap.state?.phase, Modifier.alpha(if (snap.controllable) 1f else 0.55f))
                 }
-                Column(
-                    Modifier.weight(1f).fillMaxHeight().onGloballyPositioned { lay.viewport = it.size.height.toFloat() }
-                        .verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 8.dp),
+                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                  val short = isShort(maxHeight)
+                  Column(
+                    Modifier.fillMaxSize().onGloballyPositioned { lay.viewport = it.size.height.toFloat() }
+                        .testTag("live_scroll").verticalScroll(scroll, flingBehavior = rememberStageFling(lay)).padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     for (i in 0 until SECTIONS) Column(
@@ -175,13 +200,15 @@ fun LiveDashboard(vm: HeaterViewModel, twoPane: Boolean) {
                             lay.heights[i] = it.size.height.toFloat()
                         },
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) { SectionCards(i, vm, snap) }
+                    ) { SectionCards(i, vm, snap, lay, short) }
+                  }
                 }
             }
         } else {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { lay.stage = it.boundsInRoot(); lay.viewport = it.size.height.toFloat() }) {
                 val page = maxHeight
-                Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                val short = isShort(page)
+                Column(Modifier.fillMaxSize().testTag("live_scroll").verticalScroll(scroll, flingBehavior = rememberStageFling(lay))) {
                     for (i in 0 until SECTIONS) CompositionLocalProvider(LocalSection provides i) {
                         Column(
                             Modifier.fillMaxWidth().heightIn(min = page).onGloballyPositioned { lay.heights[i] = it.size.height.toFloat() }
@@ -201,7 +228,7 @@ fun LiveDashboard(vm: HeaterViewModel, twoPane: Boolean) {
                                     StatusLine(snap)
                                     PhaseTracker(snap.state?.phase, Modifier.alpha(if (snap.controllable) 1f else 0.55f))
                                 }
-                                SectionCards(i, vm, snap)
+                                SectionCards(i, vm, snap, lay, short)
                             }
                         }
                     }
@@ -214,23 +241,28 @@ fun LiveDashboard(vm: HeaterViewModel, twoPane: Boolean) {
     }
 }
 
-/** What each section holds: the controls, the tank, the soot, and everything else. */
+/** On a short screen the extra readings wait below the controls, so Start and Stop stay in view. */
 @Composable
-private fun SectionCards(i: Int, vm: HeaterViewModel, snap: Snapshot) {
+private fun isShort(height: Dp): Boolean = height / LocalDensity.current.fontScale < 560.dp
+
+/** What each section holds: the readings and controls, the tank, the soot, and the last 15 minutes. */
+@Composable
+private fun SectionCards(i: Int, vm: HeaterViewModel, snap: Snapshot, lay: LiveLayout, short: Boolean) {
     val cfg by vm.config.collectAsState()
     when (i) {
         0 -> {
-            CoreReadings(snap)
+            val density = LocalDensity.current
+            val room = with(density) { LABEL_ROOM.toPx() }
+            val labelled by remember(lay, room) { derivedStateOf { lay.labelled(room) } }
+            CoreReadings(snap, labelled, extras = !short)
             ActionButtons(vm, snap, turboMinutes = cfg.int("turbo_minutes", 30), burnMinutes = cfg.int("burn_off_minutes", 10))
             programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling, phase = snap.state?.phase) }
             ModeSection(vm, snap)
+            if (short) Panel(Modifier.fillMaxWidth()) { ExtraReadings(snap, labelled, small = true) }
         }
         1 -> FuelCard(vm, snap)
         2 -> SootCard(vm, snap)
-        else -> {
-            MoreReadingsCard(snap)
-            RoomTrend(vm, snap.state?.tempUnit ?: "C")
-        }
+        else -> RoomTrend(vm, snap.state?.tempUnit ?: "C")
     }
 }
 
@@ -244,9 +276,9 @@ private fun StatusLine(snap: Snapshot) {
     )
 }
 
-/** The room temperature, large, with the three readings people check most. */
+/** The room temperature, large, with the three readings people check most, then all the others. */
 @Composable
-private fun CoreReadings(snap: Snapshot) {
+private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
     val t = LocalHeaterTokens.current
     val s = snap.state ?: return
     val unit = s.tempUnit ?: "C"
@@ -269,7 +301,8 @@ private fun CoreReadings(snap: Snapshot) {
         }
     }
     Panel(Modifier.fillMaxWidth()) {
-        BoxWithConstraints {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          BoxWithConstraints {
             // side by side where they fit at this text size, else the room on a line of its own
             if (maxWidth / LocalDensity.current.fontScale >= 300.dp) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -282,6 +315,11 @@ private fun CoreReadings(snap: Snapshot) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { tiles() }
                 }
             }
+          }
+          if (extras) {
+              HorizontalDivider(color = t.muted.copy(alpha = 0.25f))
+              ExtraReadings(snap, labelled, small = true)
+          }
         }
     }
 }
@@ -316,15 +354,14 @@ private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) {
     val name = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp)
     val value = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp)
     val texts = remember(words, t) { PARTS.keys.map { measurer.measure(it, name) to measurer.measure(words.getValue(it), value) } }
-    Canvas(Modifier.fillMaxSize()) {
+    Canvas(Modifier.fillMaxSize().clipToBounds()) {
         val a = max(0f, 1 - lay.at * 3)
         val cam = lay.camera(host) ?: return@Canvas
-        val free = if (lay.twoPane) size.height else lay.marks[0] - lay.clear
-        if (a == 0f || free < 170.dp.toPx()) return@Canvas
+        if (a == 0f || !lay.labelled(LABEL_ROOM.toPx())) return@Canvas
         val pts = PARTS.values.map { p -> cam.project(p).let { Offset(it[0] - lay.stage.left, it[1] - lay.stage.top) } }
-        val end = if (lay.twoPane) size.height else lay.marks[0]
+        val end = if (lay.twoPane) size.height else lay.marks[0] - lay.lift
         var taken = 0f                                // right edge of the label before
-        val row = max(pts.dropLast(1).minOf { it.y } - 14.dp.toPx(), (if (lay.twoPane) 0f else lay.clear) + 34.dp.toPx())
+        val row = max(pts.dropLast(1).minOf { it.y } - 14.dp.toPx(), (if (lay.twoPane) 0f else lay.clear - lay.lift) + 34.dp.toPx())
         pts.forEachIndexed { i, p ->
             val (n, v) = texts[i]
             val w = max(n.size.width, v.size.width).toFloat()
@@ -358,6 +395,33 @@ private fun SectionDots(lay: LiveLayout, modifier: Modifier) {
                     drawCircle(t.muted, 2.5.dp.toPx())
                     drawCircle(t.accent, 4.dp.toPx() * on)
                 }
+            }
+        }
+    }
+}
+
+/** One swipe moves one section, quickly and smoothly ([stageStop]). */
+@Composable
+private fun rememberStageFling(lay: LiveLayout): FlingBehavior {
+    val slop = with(LocalDensity.current) { 32.dp.toPx() }
+    val moving = lay.scroll.isScrollInProgress
+    LaunchedEffect(lay, moving) {
+        if (!moving) {
+            delay(80)                                   // not the moment between a drag and its glide
+            lay.from = lay.scroll.value.toFloat()
+        }
+    }
+    return remember(lay, slop) {
+        object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                val now = lay.scroll.value.toFloat()
+                val to = stageStop(lay.from, now, initialVelocity, lay.stops, lay.inside, slop, lay.viewport)
+                lay.from = to                           // a swipe that catches this glide goes on from where it was heading
+                var last = now
+                animate(now, to, initialVelocity, spring(stiffness = 260f, visibilityThreshold = 0.5f)) { value, _ ->
+                    last += scrollBy(value - last)
+                }
+                return 0f
             }
         }
     }

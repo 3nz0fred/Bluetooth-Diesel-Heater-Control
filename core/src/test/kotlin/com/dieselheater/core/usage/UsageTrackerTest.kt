@@ -66,6 +66,23 @@ class UsageTrackerTest {
     }
 
     @Test
+    fun `remembers when the heater clock was set`() {
+        val store = MemoryUsageStore()
+        val t = UsageTracker(store, "A")
+        t.save()
+        assertNull(t.clockSet)
+        assertFalse("clock_set" in store.text!!)
+        t.setClock(1346 to 1.7e9)
+        assertEquals(1346 to 1.7e9, UsageTracker(store, "A").clockSet)
+        assertNull(UsageTracker(store, "B").clockSet)
+        for (bad in listOf("\"x\"", "[1346]", "[1440, 1.0]", "[-1, 1.0]", "[true, 1.0]", "[5, \"x\"]", "[5, null]", "[1.5, 1.0]", "{\"a\": 1}")) {
+            assertNull(UsageTracker(MemoryUsageStore("{\"A\": {\"clock_set\": $bad}}"), "A").clockSet, bad)
+        }
+        t.setClock(null)
+        assertFalse("clock_set" in store.text!!)
+    }
+
+    @Test
     fun `test_gear_wins_over_set_level`() {
         val t = UsageTracker(null, "a")
         t.update(HeaterState(phase = "running", gear = 10, setLevel = 1), 0.0)

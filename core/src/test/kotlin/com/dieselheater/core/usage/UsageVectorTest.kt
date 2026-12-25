@@ -50,6 +50,7 @@ class UsageVectorTest {
                 "set_rates" -> t.setRates(args.getValue("lph_min").jsonPrimitive.double,
                     args.getValue("lph_max").jsonPrimitive.double)
                 "set_fuel_type" -> t.setFuelType(args.getValue("fuel_type").jsonPrimitive.content)
+                "set_clock" -> t.setClock((args["clock_set"] as? JsonArray)?.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.double })
                 "reset_soot" -> t.resetSoot()
                 "reset_total" -> t.resetTotal()
                 "save" -> t.save()

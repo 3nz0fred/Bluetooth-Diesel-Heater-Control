@@ -13,7 +13,12 @@ private val CBFF_MODE_CODES = CBFF_MODES.entries.associate { (k, v) -> v to k }
 private val ON_STATES = setOf(2, 5, 6)
 private val FAN_BOARDS = setOf(1, 11, 21)            // as the Sunster app offers them
 private val BOOST_BOARDS = setOf(1, 10)
-private val METADATA_AT = setOf(1, 11, 21)           // ask with these status replies until it answers
+private const val NO_TANK_OR_PUMP = 0x11240905L      // a model whose tank and pump values mean nothing
+private const val CO_NONE = 65530                    // tenths of a ppm; from here up there is no sensor
+private const val EVERY_DAY = 255                    // a timer's day byte; else bit 0 is Monday, and
+private const val BOOST_PARAM = 11                    // what the maker's app sends with a boost timer
+private val ONCE = setOf(0, 254)                     // these mean just once
+private const val BY_TIMES = 128                     // set in a timer that has an end time, not a run time
 
 /** setting key -> (index in the 13-byte 03/01 payload, status byte offset) */
 private val SETTING_SLOTS: Map<String, Pair<Int, Int>> = linkedMapOf(
@@ -91,7 +96,11 @@ class CbffProtocol(
     private var languages = 0                  // bit n: language n + 1 is installed; 0 while unknown
     private var maxLevel = 10
     private var metadata = false
-    private var statuses = 0
+    private var modes: Int? = null             // bit 2: fan only, bit 3: boost; null: go by the board
+    private var part = 0L
+    private var timerKind = 0                  // 1: timers without a mode of their own
+    private var timerSlots: List<ByteArray> = emptyList()
+    private var fineTimers = false             // start times to 5 minutes, run times to 10
 
     init {
         family = "CBFF"
@@ -158,11 +167,6 @@ class CbffProtocol(
         return if (lvl == 0) 5 else lvl
     }
 
-    private fun currentMode(): String {
-        val m = state.mode
-        return if (m != null && m in CBFF_MODE_CODES) m else "level"
-    }
-
     /**
      * Power state to put in a setpoint frame. Every frame carries it, so right after a
      * stop (before the heater has reported it) it must say 'off', or it restarts the heater;
@@ -177,16 +181,22 @@ class CbffProtocol(
     override fun cmdPower(on: Boolean): List<ByteArray> {
         assumeOffUntil = if (on) 0.0 else mono.now() + STOP_GRACE_S
         assumeOnUntil = if (on) mono.now() + START_GRACE_S else 0.0
-        val mode = currentMode()
-        return run(on, mode, paramFor(mode))
+        val mode = state.mode
+        if (mode == "level" || mode == "temperature" || mode == "ventilation") return run(on, mode, paramFor(mode))
+        val named = raw?.takeIf { it.u(11) != 0 }          // none: let the heater use its own
+        val payload = named?.let { byteArrayOf(it[11], it[12], 0xFF.toByte(), 0xFF.toByte()) } ?: ByteArray(0)
+        return listOf(out(buildFeaa(0x01, if (on) 0x01 else 0x00, payload)))
     }
 
-    private fun ventSupported(): Boolean = allowVentilation || board in FAN_BOARDS || state.mode == "ventilation"
+    private fun ventSupported(): Boolean = allowVentilation || state.mode == "ventilation" ||
+        (modes?.let { it and 4 != 0 } ?: (board in FAN_BOARDS))
+
+    private fun boostSupported(): Boolean = modes?.let { it and 8 != 0 } ?: (board in BOOST_BOARDS)
 
     override fun cmdMode(mode: String): List<ByteArray> {
         if (mode !in CBFF_MODE_CODES) throw IllegalArgumentException("Unsupported mode $mode")
         if (mode == "boost") {
-            require(board in BOOST_BOARDS) { "This heater doesn't offer Boost." }
+            require(boostSupported()) { "This heater doesn't offer Boost." }
             require(on()) { "Start the heater before switching to Boost." }
             return run(true, mode, raw?.u(12) ?: 0)
         }
@@ -217,9 +227,17 @@ class CbffProtocol(
             throw IllegalArgumentException("The heater reports '$key' as unsupported")
         }
         val payload = settingsPayload()
-        val marked = (key == "temp_unit" || key == "altitude_unit") && (payload[slot.first].toInt() and 0xFF) in 128..129
-        payload[slot.first] = (if (marked) 128 + (value and 1) else value and 0xFF).toByte()
+        if (key == "temp_unit" && value != payload[slot.first].toInt()) convertDifferences(payload, value != 0)
+        payload[slot.first] = value.toByte()
         return listOf(out(buildFeaa(0x03, 0x01, payload)))
+    }
+
+    /** Offset and differences go along with a new unit, converted as the maker's app does. */
+    private fun convertDifferences(p: ByteArray, toF: Boolean) {
+        for (idx in listOf(4, 9, 10)) {
+            val v = if (idx == 4) p[idx].toInt() else p[idx].toInt() and 0xFF
+            if (idx == 4 || v != 255) p[idx] = Math.floor((if (toF) v * 1.8 else v / 1.8) + 0.5).toInt().toByte()
+        }
     }
 
     /** The heater's settings as last reported. Bytes 2-3 stay 0: a time there makes it a clock write. */
@@ -227,12 +245,14 @@ class CbffProtocol(
         val r = raw ?: ByteArray(47)
         val p = ByteArray(13)
         for ((idx, off) in SETTING_SLOTS.values) {
-            p[idx] = if (off == 17 || off == 20) unitSlot(r[off].toInt() and 0xFF, off == 20).toByte() else r[off]
+            p[idx] = if (off == 17 || off == 20) (r[off].toInt() and 0x0F).toByte() else r[off]
         }
+        if (p[5] == 0xFF.toByte()) p[5] = 0               // no language: the maker's app writes 0
+        if (part == NO_TANK_OR_PUMP) p.fill(0xFF.toByte(), 6, 8)
         return p
     }
 
-    /** A unit byte as the 03/01 write wants it: the status marks some with a high nibble of F. */
+    /** A unit byte as shown: the status marks a fixed one with a high nibble of F. 255: not supported. */
     private fun unitSlot(v: Int, altitude: Boolean): Int {
         val unit = v and 0x0F
         return if (v shr 4 != 0x0F) unit else if (unit < (if (altitude) 4 else 2)) 128 + (unit and 1) else 255
@@ -250,6 +270,10 @@ class CbffProtocol(
 
     override fun capabilities(): Capabilities {
         val st = state.settings
+        val inF = state.tempUnit == "F"            // offsets and differences are in the heater's own unit
+        val unit = if (inF) "°F" else "°C"
+        val offset = if (inF) 27 else 15
+        val (startMin, diffMax) = if (inF) 2 to 18 else 1 to 10
         val installed = V21_LANGUAGES.filter { (code, _) ->
             languages == 0 || code == 0 || code == st["language"] || (languages shr (code - 1)) and 1 == 1
         }
@@ -259,20 +283,80 @@ class CbffProtocol(
             SettingSpec("language", "Voice / display language", "choice", installed),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
             SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
-            SettingSpec("temp_offset", "Temperature sensor offset", "int", min = -9, max = 9,
-                help = "Calibrates the room-temperature reading (°C)."),
+            SettingSpec("temp_offset", "Temperature sensor offset", "int", min = -offset, max = offset,
+                help = "Calibrates the room-temperature reading ($unit)."),
             SettingSpec("auto_start_stop", "Auto start / stop", "bool",
                 help = "Heater stops when the room is warm and restarts when it cools."),
-            SettingSpec("startup_temp_diff", "Restart below target by (°C)", "int", min = 1, max = 10),
-            SettingSpec("shutdown_temp_diff", "Stop above target by (°C)", "int", min = 1, max = 10),
+            SettingSpec("startup_temp_diff", "Restart below target by ($unit)", "int", min = startMin, max = diffMax),
+            SettingSpec("shutdown_temp_diff", "Stop above target by ($unit)", "int", min = 0, max = diffMax),
             SettingSpec("backlight", "Display backlight", "int", min = 0, max = 10),
             SettingSpec("wifi", "Wi-Fi module", "bool"),
         )
         val visible = specs.filter { it.key in st }.toMutableList()
         visible.add(SettingSpec("sync_clock", "Sync heater clock to PC", "action"))
         val modes = listOf("level", "temperature") + (if (ventSupported()) listOf("ventilation") else emptyList()) +
-            (if (board in BOOST_BOARDS || state.mode == "boost") listOf("boost") else emptyList())
-        return Capabilities(modes = modes, levelRange = 1 to maxLevel, settings = visible)
+            (if (boostSupported() || state.mode == "boost") listOf("boost") else emptyList())
+        return Capabilities(modes = modes, levelRange = 1 to maxLevel, settings = visible, timers = timerSpec())
+    }
+
+    // -- timers ---------------------------------------------------------------
+    override fun readTimers(): ByteArray = out(buildFeaa(0x02, 0x00))
+
+    override fun unanswered(): List<ByteArray> =
+        (if (metadata) emptyList() else listOf(out(buildFeaa(0x00, 0x03)))) +
+            (if (raw?.u(0) == 0xFE) super.unanswered() else emptyList())
+
+    private fun parseTimers(f: ByteArray) {
+        val count = f.u(8) and 0x0F
+        val size = if (f.u(8) shr 4 == 1) 6 else 8
+        if (f.size != 10 + count * size) return
+        timerKind = f.u(8) shr 4
+        timerSlots = (0 until count).map { f.copyOfRange(9 + it * size, 9 + (it + 1) * size) }
+        state.timers = timerSlots.map { timer(it) }
+    }
+
+    private fun timer(t: ByteArray): Timer {
+        val byTimes = t.u(0) and BY_TIMES != 0
+        val mode = if (t.size == 8) CBFF_MODES[t.u(6)] else null
+        return Timer(t.u(0) and 1 != 0, if (t.u(1) == EVERY_DAY) 127 else if (t.u(1) in ONCE) 0 else t.u(1) and 127,
+            (t.u(2) * 60 + t.u(3)) % 1440, off = if (byTimes) (t.u(4) * 60 + t.u(5)) % 1440 else 0,
+            minutes = if (byTimes) null else t.u16le(4), repeat = t.u(1) !in ONCE,
+            mode = mode, value = if (mode != null) t.u(7) else null)
+    }
+
+    private fun timerSpec(): TimerSpec? {
+        if (timerSlots.isEmpty()) return null
+        val modes = (if (timerKind == 1) emptyList() else listOf("level", "temperature")) +
+            (if (timerKind != 1 && timerSlots.size > 1) listOfNotNull("ventilation".takeIf { ventSupported() },
+                "boost".takeIf { boostSupported() }) else emptyList())
+        return TimerSpec(timerSlots.size, fixed = true, chooseDays = timerSlots.size > 1,
+            runTime = timerSlots.none { it.u(0) and BY_TIMES != 0 },
+            modes = (modes + state.timers.orEmpty().mapNotNull { it.mode }).distinct(),
+            minuteStep = if (fineTimers) 5 else 1, runStep = if (fineTimers) 10 else 30)
+    }
+
+    override fun cmdTimers(items: List<Timer>): List<ByteArray> {
+        val wanted = checkTimers(items)
+        val inF = state.tempUnit == "F"
+        val (lo, hi) = tempRange().let { (a, b) -> if (inF) cToF(a.toDouble()) to cToF(b.toDouble()) else a to b }
+        val frames = mutableListOf<ByteArray>()
+        for ((i, item) in wanted.withIndex()) {
+            val old = timerSlots[i]
+            if (item == timer(old)) continue
+            val t = if (item.mode == "boost") item.copy(value = BOOST_PARAM) else item
+            val top = when (t.mode) { "temperature" -> lo to hi; "level", "ventilation" -> 1 to maxLevel; else -> null }
+            require(top == null || (t.value ?: 0) in top.first..top.second) {
+                "The timer's ${if (t.mode == "temperature") "target" else "level"} must be between ${top!!.first} and ${top.second}."
+            }
+            val week = if (t.days == 127 && wanted.size == 1) EVERY_DAY else if (t.days != 0) t.days else 254
+            val end = t.minutes?.let { listOf(it and 0xFF, it shr 8) } ?: listOf(t.off / 60, t.off % 60)
+            val body = mutableListOf(timerKind shl 4 or wanted.size)
+            if (wanted.size > 1) body += i
+            body += listOf(if (t.enabled) 1 else 0, week, t.on / 60, t.on % 60) + end
+            if (timerKind != 1) body += t.mode?.let { listOf(CBFF_MODE_CODES.getValue(it), t.value ?: 0) } ?: listOf(255, 255)
+            frames += out(buildFeaa(0x02, 0x02, ByteArray(body.size) { body[it].toByte() }))
+        }
+        return cmdSetting("sync_clock", 0) + frames + readTimers()
     }
 
     // -- parsing ------------------------------------------------------------
@@ -299,8 +383,7 @@ class CbffProtocol(
                 locked = 0
                 problem = null
                 decodeStatus(f)
-                statuses += 1
-                if (!metadata && statuses in METADATA_AT) queue(out(buildFeaa(0x00, 0x03)))
+                ask()
                 return true
             }
             if (validFeaa(f)) {
@@ -308,10 +391,20 @@ class CbffProtocol(
                 if (f.u(6) == 0x86 && f.size > 9) {
                     authenticated = f.u(8) == 0x01
                     if (authenticated != true) problem = CBFF_PIN_PROBLEM
+                } else if (f.u(6) == 0x82 && f.u(7) <= 4 && f.size >= 10) {
+                    parseTimers(f)
                 } else if (f.u(6) == 0x80 && f.u(7) == 0x03 && f.size >= 29) {
                     metadata = true
+                    fineTimers = f.size > 29 && f.u(28) == 1
                     languages = f.u16le(16)
                     maxLevel = when (f.u(27)) { 1 -> 4; 2 -> 5; else -> 10 }
+                    modes = f.u(26).takeIf { it and 0x80 != 0 }
+                    part = f.u16le(8).toLong() or (f.u16le(10).toLong() shl 16)
+                    if (part != 0L) state.info["Part number"] = part.toString(16).uppercase().padStart(8, '0')
+                    if (part == NO_TANK_OR_PUMP) {
+                        state.settings.remove("tank_volume")
+                        state.settings.remove("pump_type")
+                    }
                 }
                 return false
             }
@@ -346,11 +439,21 @@ class CbffProtocol(
         s.powerOn = runState in ON_STATES && step !in listOf(4, 5)
         s.phaseRaw = step
         s.mode = CBFF_MODES[runMode] ?: s.mode
+        val resting = runState == 5 && s.mode != "ventilation"
+        if (resting) s.powerOn = true          // "Standby" in the maker's app, which counts the heater as on
         s.phase = when {
+            resting -> "waiting"
             step == 4 -> "cooldown"           // run_step 4 'Cooling down' (Booyood app)
             step == 5 -> "shutting_down"
-            s.powerOn == true ->
-                if (s.mode == "ventilation" || step == 6 || step == 7) "ventilation" else "running"
+            runState == 6 && (s.mode != "ventilation" || f.u(15) != 0) -> "fault"
+            s.powerOn == true -> when {
+                s.mode == "ventilation" || step == 6 || step == 7 -> "ventilation"
+                step == 1 -> "self_test"
+                step == 2 -> "ignition"
+                else -> "running"
+            }
+            runState == 3 -> "cooldown"
+            runState == 4 -> "priming"
             else -> "standby"
         }
         s.tempUnit = if ((f.u(17) and 0x0F) == 1) "F" else "C"
@@ -360,14 +463,18 @@ class CbffProtocol(
             s.setLevel = runParam
         }
         s.gear = if (f.u(13) != 0) f.u(13) else null
-        s.cabinTemp = f.s16le(18).toDouble()
+        s.cabinTemp = f.s16le(18).toDouble()               // in the unit the heater shows
         s.altitudeUnit = if ((unitSlot(f.u(20), true) and 0x0F) == 1) "ft" else "m"
         val alt = f.u16le(21)
         s.altitude = if (version == 1) alt else pyRound(alt / 10.0)
         s.voltage = pyRound1(f.u16le(23) / 10.0)
         s.caseTemp = pyRound1(f.s16le(25) / 10.0)
+        if (s.tempUnit == "F") {
+            s.cabinTemp = s.cabinTemp?.let { fToC(it) }
+            s.caseTemp = s.caseTemp?.let { fToC(it) }
+        }
         val co = f.u16le(27)
-        s.coPpm = if (co >= 6553) null else pyRound1(co / 10.0)
+        s.coPpm = if (co >= CO_NONE) null else pyRound1(co / 10.0)
         val remain = if (f.size >= 46) f.u16le(44) else 65535
         s.remainingMin = if (remain <= 1440) remain else null
 
@@ -382,6 +489,7 @@ class CbffProtocol(
             val unit = key == "temp_unit" || key == "altitude_unit"
             if (unit) v = unitSlot(v, key == "altitude_unit")
             if (v == 255 || (key == "pump_type" && v in 20..21)) continue   // 20/21: remote control off/on, not a pump
+            if ((key == "tank_volume" || key == "pump_type") && part == NO_TANK_OR_PUMP) continue
             if (unit) v = v and 0x0F
             st[key] = v
         }
@@ -412,7 +520,7 @@ class CbffProtocol(
             code = b15 and 0x3F
         } else {
             table = "TY"
-            code = b16
+            code = 0                           // a low number here is no fault in the maker's app
         }
         s.errorCode = code
         s.errorText = FaultText.of(table, code)

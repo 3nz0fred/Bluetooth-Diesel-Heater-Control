@@ -23,6 +23,7 @@ object Detect {
         "ABBA" to "HeaterCC (ABBA)",
         "HCALORY" to "Hcalory (MVP1)",
         "HCALORY2" to "Hcalory (MVP2)",
+        "HCALORY12" to "Hcalory (MVP1.2)",
         "FDIK" to "FDIK A5.0",
         "HEATGENIE" to "HeatGenie / Boygu",
     )
@@ -70,6 +71,7 @@ object Detect {
         if (FFE1 in c) {
             out += Candidate("AA", FFE1, FFE1)
             out += Candidate("CBFF", FFE1, FFE1)
+            out += Candidate("ABBA", FFE1, FFE1)        // AirHeaterCC takes this layout too
         }
         val p1 = c[FFF1]
         val p2 = c[FFF2]
@@ -90,10 +92,12 @@ object Detect {
         serviceChars: Map<String, Set<String>> = emptyMap(),
     ): List<Candidate> {
         val base = familiesForGatt(chars).toMutableList()
-        val abba = base.firstOrNull { it.family == "ABBA" }
+        val abba = base.firstOrNull { it.family == "ABBA" && it.writeUuid == FFF2 }
         if (abba != null) {
             base += Candidate("HCALORY", abba.writeUuid, abba.notifyUuid)   // FFF2 write / FFF1 notify, like ABBA
             base += Candidate("FDIK", abba.writeUuid, abba.notifyUuid)
+            base += Candidate("NEO", abba.writeUuid, abba.notifyUuid)        // older units, as the maker's app falls back to
+            base += Candidate("HCALORY12", abba.writeUuid, abba.notifyUuid)
         }
         if (hasHcalory2(chars)) base += Candidate("HCALORY2", BDF7, BDF8)
         val sv = services.map { it.lowercase() }.toSet()
@@ -111,6 +115,15 @@ object Detect {
             }
         }
         return base
+    }
+
+    /**
+     * Twice round: a first reply that was slow or lost must not write off a working heater. The later Hcalory
+     * models come after that: an older one that was only slow would be taken for them.
+     */
+    fun probeOrder(candidates: List<Candidate>): List<Candidate> {
+        val (last, first) = candidates.partition { it.family == "HCALORY12" }
+        return first + first + last
     }
 
     fun classify(frame: ByteArray, mac: String?): String? {
@@ -149,11 +162,13 @@ object Detect {
     ): Protocol {
         val p: Protocol = when (family) {
             "AA" -> AaProtocol(pin = pin, allowVentilation = fanOnlyOptIn)
+            "DEMO" -> DemoProtocol(pin = pin)      // never detected: the controller picks it for the simulated heater
             "CBFF" -> CbffProtocol(pin = pin, mac = mac, allowVentilation = fanOnlyOptIn)
             "NEO" -> NeoProtocol(password = neoPassword, now = now)
             "ABBA" -> AbbaProtocol()
             "HCALORY" -> HcaloryProtocol()
             "HCALORY2" -> Hcalory2Protocol(pin = pin)
+            "HCALORY12" -> Hcalory12Protocol(pin = pin)
             "FDIK" -> FdikProtocol()
             "HEATGENIE" -> HeatGenieProtocol()
             else -> throw IllegalArgumentException("Unknown heater family $family")

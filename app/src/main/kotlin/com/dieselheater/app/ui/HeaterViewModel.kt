@@ -29,12 +29,14 @@ import com.dieselheater.core.hints.HINT_PROGRAMME_ENDING
 import com.dieselheater.core.hints.HINTS_DISMISSED_KEY
 import com.dieselheater.core.hints.withHintDismissed
 import com.dieselheater.app.service.shouldReturnConnect
+import com.dieselheater.core.controller.CANCELLED_BY_EMERGENCY
 import com.dieselheater.core.controller.CmdResult
 import com.dieselheater.core.controller.ConfigResult
 import com.dieselheater.core.controller.HeaterController
 import com.dieselheater.core.controller.HistoryPoint
 import com.dieselheater.core.controller.LogEntry
 import com.dieselheater.core.controller.Snapshot
+import com.dieselheater.core.model.Timer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
@@ -302,7 +304,8 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         val res = call(block)
         if (!res.ok) {
             if (pendKey != null) pending.remove(pendKey)
-            message("Couldn't $what: ${res.error ?: "no response"}", error = true)
+            // the emergency stop's own message says what happened; the command it cancelled must not cover that up
+            if (res.error != CANCELLED_BY_EMERGENCY) message("Couldn't $what: ${res.error ?: "no response"}", error = true)
         } else {
             onOk?.invoke(res)
         }
@@ -670,6 +673,34 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         command("change ${label.lowercase()}", "set:$key", value, pendLabel = label.lowercase()) { it.setSetting(key, value) }
     }
 
+    /** Timers being edited; null shows what the heater reports. */
+    var timerDraft by mutableStateOf<TimerDraft?>(null)
+        private set
+
+    fun editTimers(address: String?, items: List<Timer>) {
+        timerDraft = TimerDraft(address, items, dirty = true)
+    }
+
+    fun undoTimers() {
+        timerDraft = null
+    }
+
+    fun saveTimers(reported: Boolean) {
+        val sent = timerDraft ?: return
+        viewModelScope.launch {
+            if (snapshot.value.device?.address != sent.address) return@launch
+            val res = call { it.setTimers(sent.items) }
+            if (!res.ok) return@launch message("Couldn't save the timers: ${res.error ?: "no response"}", error = true)
+            message("Timers sent to the heater.")
+            if (timerDraft != sent) return@launch
+            val shown = sent.copy(dirty = false)
+            timerDraft = shown
+            if (!reported) return@launch               // it can't tell us: keep showing what was sent
+            delay(TIMER_READ_BACK_MS)
+            if (timerDraft == shown) timerDraft = null  // from here on, only what the heater itself says
+        }
+    }
+
     /** The custom colour being picked and not saved yet: the theme shows it live. */
     var lookPreview by mutableStateOf<Color?>(null)
         private set
@@ -730,6 +761,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
 }
 
 private const val DOUBLE_TAP_MS = 1_500L
+private const val TIMER_READ_BACK_MS = 4_000L
 
 /** The mode names the Windows UI uses (app.js `MODE_NAMES`). */
 fun modeName(mode: String): String = when (mode) {
@@ -737,6 +769,8 @@ fun modeName(mode: String): String = when (mode) {
     "level" -> "Fixed level"
     "ventilation" -> "Fan only"
     "boost" -> "Boost"
+    "start_stop" -> "Auto start/stop"
+    "cleaning" -> "Clean-out"
     else -> mode
 }
 

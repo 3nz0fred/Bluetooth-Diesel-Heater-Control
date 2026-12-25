@@ -92,7 +92,7 @@ class EngineVectorTest {
     @TestFactory
     fun `engine vectors`(): List<DynamicTest> {
         val traces = loadVectors("engine").getValue("traces").jsonArray
-        assertEquals(240, traces.size, "engine.json trace count")
+        assertEquals(244, traces.size, "engine.json trace count")
         return traces.map { t ->
             val trace = t.jsonObject
             DynamicTest.dynamicTest(trace.getValue("name").jsonPrimitive.content) { replay(trace) }

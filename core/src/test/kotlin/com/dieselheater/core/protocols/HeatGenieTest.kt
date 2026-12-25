@@ -46,6 +46,7 @@ class HeatGenieTest {
         put16le(16, intake)
         put16le(18, outlet)
         put16le(20, errMask)
+        f[reg + 23] = 0x80.toByte()          // an altitude sensor is fitted
         f[reg + 32] = setLevel.toByte()
         f[reg + 33] = setTemp.toByte()
         val crc = heatGenieCrc16(f, size - 2)

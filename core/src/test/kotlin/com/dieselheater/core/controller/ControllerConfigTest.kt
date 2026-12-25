@@ -2,8 +2,13 @@ package com.dieselheater.core.controller
 
 import com.dieselheater.core.config.AppConfig
 import com.dieselheater.core.protocols.AaProtocol
+import com.dieselheater.core.protocols.build
+import com.dieselheater.core.protocols.xorPassword
 import com.dieselheater.core.sim.SimHeater
 import com.dieselheater.core.sim.SimTransport
+import com.dieselheater.core.model.unhex
+import com.dieselheater.core.usage.MemoryUsageStore
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -111,12 +116,18 @@ class ControllerConfigTest {
             LogEntry(4, 1800000003.0, "tx", "00 02 00 01 00 01 00 0a 0c 00 00 05 01 04 03 02 01 1c", "hcalory pin"),
             LogEntry(5, 1800000004.0, "rx", "00 03 00 01 00 01 00 0b 0c 00 00 06 01 04 03 02 01 01 1e", "hcalory pin reply"),
             LogEntry(6, 1800000005.0, "error", "", "Connect to $ADDR failed"),
+            LogEntry(7, 1800000006.0, "info", "", "Connecting to BYD-aabbccddeeff"),
+            LogEntry(8, 1800000007.0, "info", "", "Service 0000ffe0-0000-1000-8000-00805f9b34fb"),
         )
         val redacted = formatExportLog(connected, secretEntries, zone = ZoneOffset.UTC)
         assertFalse("12 34" in redacted)
         assertFalse("de ad be ef" in redacted)
         assertFalse("22 0c e7" in redacted)
         assertFalse(ADDR in redacted)
+        assertTrue("Connecting to BYD-******ddeeff" in redacted, redacted)
+        assertTrue("0000ffe0-0000-1000-8000-00805f9b34fb" in redacted, "a service id isn't an address")
+        val named = connected.copy(device = DeviceRef(ADDR, "BYD-AABBCCDDEEFF"))
+        assertTrue("'name': 'BYD-******DDEEFF'" in formatExportLog(named, emptyList(), zone = ZoneOffset.UTC))
         assertTrue("00 02 00 01 00 01 00 0a 0c 00 00 05 01 ** ** ** ** **" in redacted, redacted)
         assertTrue("00 03 00 01 00 01 00 0b 0c 00 00 06 01 ** ** ** ** 01 **" in redacted, redacted)
         assertTrue("aa 55 ** ** 01 00 00 **" in redacted, "the checksum gives the PIN away: $redacted")
@@ -148,5 +159,110 @@ class ControllerConfigTest {
         c.setConfig(buildJsonObject { put("diagnostics_log", true) })
         c.disconnect()
         assertTrue(waitFor { c.log.value.isNotEmpty() })
+    }
+
+    private fun FakeTransport.clockWrites() = writes.filter { it.size == 8 && it[4].toInt() == 10 }
+
+    @Test
+    fun `auto sync sets the clock once per connection`() = ctest { r ->
+        val t = r.fake()
+        val c = r.controller({ t }, cfg = mapOf("auto_sync_clock" to true))
+        c.connect(ADDR)
+        assertTrue(waitFor { t.clockWrites().size == 1 })
+        delay(3_000)
+        assertEquals(1, t.clockWrites().size)
+        t.onDisconnect!!()
+        assertTrue(waitFor { t.clockWrites().size == 2 })      // and after a reconnect
+        assertFalse(t.wrote(build(3, 1)) || t.wrote(build(3, 0)))
+        delay(3_610_000)
+        assertEquals(3, t.clockWrites().size)                  // then every hour
+    }
+
+    @Test
+    fun `a clock sync is remembered for the next connection`() = ctest { r ->
+        fun frame(minutes: Int): ByteArray {
+            val f = xorPassword("da077172776c7e08712c7073e16ff964456171739d6e1c6470607372627a8d648f978c73a76f72647361516277627264".unhex())
+            f[19] = (minutes shr 8).toByte(); f[20] = minutes.toByte()
+            return xorPassword(f)
+        }
+        val store = MemoryUsageStore()
+        val t = r.fake()
+        t.sample = frame(600)
+        val c = r.controller({ t }, usageStoreFor = { store })
+        c.connect(ADDR)
+        assertTrue(waitFor { c.snap().fresh })
+        assertTrue(c.setSetting("sync_clock", 0).ok)
+        val sent = t.writes.last { it.size == 8 && it[4].toInt() == 10 }
+        val minutes = (sent[5].toInt() and 0xFF) or ((sent[6].toInt() and 0xFF) shl 8)
+        t.sample = frame(minutes)
+        assertTrue(waitFor { "clock_set" in store.text.orEmpty() })
+        c.disconnect()
+        val then = System.currentTimeMillis() / 1000.0 - 7210                          // two hours pass
+        store.text = store.text!!.replace(Regex("\"clock_set\":\\s*\\[[^]]*]"), "\"clock_set\": [$minutes, $then]")
+        val t2 = r.fake()
+        t2.sample = frame(minutes)
+        val c2 = r.controller({ t2 }, usageStoreFor = { store })
+        c2.connect(ADDR)
+        assertTrue(waitFor { c2.snap().fresh })
+        val later = (minutes + 120) % 1440
+        assertEquals("%02d:%02d".format(later / 60, later % 60), c2.snap().state!!.info["Heater clock (est.)"])
+    }
+
+    @Test
+    fun `auto sync is on by default`() = assertTrue(AppConfig.load(null).autoSyncClock)
+
+    @Test
+    fun `auto sync waits until priming ends`() = ctest { r ->
+        val c = r.controller({ SimTransport(1.0, SimHeater(random = Random(9)), backgroundScope) }, cfg = mapOf("auto_sync_clock" to false), saveConfig = {})
+        fun synced() = c.log.value.any { "automatic clock sync" in it.note }
+        c.startDemo()
+        assertTrue(waitFor { c.snap().fresh })
+        assertTrue(c.primePump(true).ok)
+        assertTrue(waitFor { c.snap().state?.phase == "priming" })
+        c.setConfig(buildJsonObject { put("auto_sync_clock", true) })
+        delay(4_000)
+        assertEquals("priming", c.snap().state?.phase)
+        assertFalse(synced())
+        assertTrue(c.primePump(false).ok)
+        assertTrue(waitFor { synced() })
+    }
+
+    @Test
+    fun `auto sync can be off and starts when switched on`() = ctest { r ->
+        val t = r.fake()
+        val c = r.controller({ t }, cfg = mapOf("auto_sync_clock" to false), saveConfig = {})
+        c.connect(ADDR)
+        assertTrue(waitFor { c.snap().fresh })
+        delay(3_000)
+        assertTrue(t.clockWrites().isEmpty())
+        c.setConfig(buildJsonObject { put("auto_sync_clock", true) })
+        assertTrue(waitFor { t.clockWrites().size == 1 })
+    }
+
+    @Test
+    fun `auto sync waits for an emergency stop`() = ctest { r ->
+        val t = r.fake()
+        val c = r.controller({ t }, cfg = mapOf("auto_sync_clock" to false), saveConfig = {})
+        c.connect(ADDR)
+        assertTrue(waitFor { c.snap().fresh })
+        assertTrue(c.emergencyStop().ok)                       // the sample keeps saying "running": still stopping
+        c.setConfig(buildJsonObject { put("auto_sync_clock", true) })
+        delay(2_000)
+        assertTrue(t.clockWrites().isEmpty())
+    }
+
+    @Test
+    fun `a failed auto sync is only logged`() = ctest { r ->
+        val t = object : FakeTransport(backgroundScope) {
+            override suspend fun write(uuid: String, data: ByteArray) {
+                if (data[4].toInt() == 10) throw java.io.IOException("write failed")
+                super.write(uuid, data)
+            }
+        }
+        val c = r.controller({ t }, cfg = mapOf("auto_sync_clock" to true))
+        c.connect(ADDR)
+        assertTrue(waitFor { c.log.value.any { it.dir == "error" && "clock" in it.note.lowercase() } })
+        assertEquals("connected", c.snap().link)
+        assertNull(c.snap().error)
     }
 }

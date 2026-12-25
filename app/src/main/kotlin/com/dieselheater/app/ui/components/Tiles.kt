@@ -62,7 +62,7 @@ internal fun Modifier.glass(radius: Dp, shape: Shape): Modifier {
  * both read at >= 4.5:1 in every look. [plain] leaves the card out, for readings that share one.
  */
 @Composable
-fun ReadingTile(key: String, value: String, stale: Boolean = false, modifier: Modifier = Modifier, warn: Boolean = false, plain: Boolean = false) {
+fun ReadingTile(key: String, value: String, stale: Boolean = false, modifier: Modifier = Modifier, warn: Boolean = false, plain: Boolean = false, small: Boolean = false) {
     val t = LocalHeaterTokens.current
     val said = modifier.semantics(mergeDescendants = true) {
         contentDescription = buildString {
@@ -73,7 +73,7 @@ fun ReadingTile(key: String, value: String, stale: Boolean = false, modifier: Mo
     }
     val body: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(key, Modifier.weight(1f, fill = false), style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 11.sp), maxLines = 1)
+            Text(key, Modifier.weight(1f, fill = false), style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = if (small) 10.sp else 11.sp), maxLines = 1)
             if (stale) Text(
                 "STALE",
                 style = TextStyle(color = t.dangerText, fontFamily = t.fonts.display, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
@@ -83,7 +83,7 @@ fun ReadingTile(key: String, value: String, stale: Boolean = false, modifier: Mo
             value,
             modifier = Modifier.padding(top = 1.dp),
             style = TextStyle(
-                color = if (warn) t.dangerText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
+                color = if (warn) t.dangerText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.SemiBold, fontSize = if (small) 14.sp else 17.sp,
                 fontFeatureSettings = "tnum",
             ),
             maxLines = 1,

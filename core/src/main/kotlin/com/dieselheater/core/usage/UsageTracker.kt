@@ -1,6 +1,7 @@
 package com.dieselheater.core.usage
 
 import com.dieselheater.core.model.HeaterState
+import com.dieselheater.core.model.Timer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -81,6 +82,10 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
     var fuelType = "diesel"; private set
     var sootPct = 0.0; private set
     var rateLph: Double? = null; private set
+    /** The time last sent to the heater's clock (minutes), and when. */
+    var clockSet: Pair<Int, Double>? = null; private set
+    /** The timers last sent to a heater that can't report them. */
+    var timers: List<Timer>? = null; private set
     /** False: no fuel or soot estimate; the saved one waits unchanged. */
     var tracking = true
     private var lastNow: Double? = null
@@ -120,13 +125,22 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         val ft = (rec["fuel_type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         fuelType = if (ft != null && ft in FUEL_PROFILES) ft else "diesel"
         sootPct = clamp(num("soot_pct") ?: 0.0, 0.0, 100.0)
+        val c = (rec["clock_set"] as? JsonArray)?.map { it as? JsonPrimitive }
+        if (c != null && c.size == 2 && c.none { it == null || it.isString }) {
+            val minutes = c[0]!!.content.toIntOrNull()?.takeIf { it in 0 until 1440 }
+            val at = c[1]!!.content.toDoubleOrNull()?.takeIf { it.isFinite() }
+            if (minutes != null && at != null) clockSet = minutes to at
+        }
+        timers = (rec["timers"] as? JsonArray)?.let { list ->       // checked by the protocol before use
+            try { list.map { Json.decodeFromJsonElement(TimerRecord.serializer(), it).timer() } } catch (e: IllegalArgumentException) { null }
+        }
     }
 
     fun save() {
         val st = store ?: return
         try {
             val data = LinkedHashMap(readAll())
-            data[deviceKey] = JsonObject(linkedMapOf(
+            val rec = linkedMapOf<String, JsonElement>(
                 "total_run_s" to JsonPrimitive(totalRunS),
                 "tank_l" to (tankL?.let(::JsonPrimitive) ?: JsonNull),
                 "fuel_left_l" to (fuelLeftL?.let(::JsonPrimitive) ?: JsonNull),
@@ -136,7 +150,10 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
                 "used_since_refill" to JsonPrimitive(usedSinceRefill),
                 "fuel_type" to JsonPrimitive(fuelType),
                 "soot_pct" to JsonPrimitive(sootPct),
-            ))
+            )
+            clockSet?.let { (m, at) -> rec["clock_set"] = JsonArray(listOf(JsonPrimitive(m), JsonPrimitive(at))) }
+            timers?.let { list -> rec["timers"] = JsonArray(list.map { Json.encodeToJsonElement(TimerRecord.serializer(), TimerRecord(it)) }) }
+            data[deviceKey] = JsonObject(rec)
             st.write(JsonObject(data))
         } catch (e: IOException) {
             // like Python's OSError: usage tracking must never break the app
@@ -260,6 +277,20 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         }
     }
 
+    fun setClock(set: Pair<Int, Double>?) {
+        if (set != clockSet) {
+            clockSet = set
+            save()
+        }
+    }
+
+    fun setTimers(list: List<Timer>?) {
+        if (!list.isNullOrEmpty() && list != timers) {
+            timers = list
+            save()
+        }
+    }
+
     fun resetSoot() {
         sootPct = 0.0
         save()
@@ -292,4 +323,11 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
             tracking = tracking,
         )
     }
+}
+
+/** A saved timer, as the Windows app writes it. */
+@kotlinx.serialization.Serializable
+private data class TimerRecord(val enabled: Boolean = false, val on: Int = 0, val off: Int = 0, val repeat: Boolean = true) {
+    constructor(t: Timer) : this(t.enabled, t.on, t.off, t.repeat)
+    fun timer() = Timer(enabled = enabled, on = on, off = off, repeat = repeat)
 }

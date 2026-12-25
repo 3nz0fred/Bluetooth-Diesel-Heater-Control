@@ -335,7 +335,7 @@ fun PhaseGlyph(
             phase == "ignition" -> GlowPlug(size = size, clock = clock)
             phase == "cooldown" || phase == "ventilation" || phase == "shutting_down" -> SpinningFan(size = size, clock = clock)
             phase == "running" && mode == "ventilation" -> SpinningFan(size = size, clock = clock)
-            phase == "running" -> Flame(size = size, intensity = intensity, clock = clock)
+            phase == "running" || phase == "cleaning" -> Flame(size = size, intensity = intensity, clock = clock)
             else -> Unit
         }
     }

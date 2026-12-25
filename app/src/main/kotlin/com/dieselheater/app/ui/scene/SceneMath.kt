@@ -1,6 +1,7 @@
 package com.dieselheater.app.ui.scene
 
 import com.dieselheater.app.ui.DialMath
+import com.dieselheater.app.ui.partWord
 import com.dieselheater.core.model.HeaterState
 import kotlin.math.cos
 import kotlin.math.floor
@@ -61,10 +62,11 @@ class Camera(val eye: FloatArray, val axes: FloatArray, val fov: Float, val ox: 
 
         /**
          * The view for scroll position [at] (0..3, one stop per section), turned by [yaw] and [pitch], with the subject framed in the
-         * free space from [left] to [right] and from [top] to the current section's entry of [bottoms].
+         * free space from [left] to [right] and from [top] to the current section's entry of [bottoms]. [lift] is how far (px) the first
+         * section has scrolled inside itself: the picture goes up with it.
          */
         fun frame(
-            at: Float, yaw: Float, pitch: Float, left: Float, right: Float, top: Float, bottoms: FloatArray, w: Float, h: Float, narrow: Boolean,
+            at: Float, yaw: Float, pitch: Float, left: Float, right: Float, top: Float, bottoms: FloatArray, w: Float, h: Float, narrow: Boolean, lift: Float = 0f,
         ): Camera {
             val stops = if (narrow) Narrow else Wide
             val i = floor(at).toInt().coerceIn(0, 2)
@@ -74,7 +76,7 @@ class Camera(val eye: FloatArray, val axes: FloatArray, val fov: Float, val ox: 
             val p = stops[i]
             val q = stops[i + 1]
             val bottom = mix(bottoms[i], bottoms[i + 1])
-            val mid = (top + bottom) / 2
+            val mid = (top + bottom) / 2 - if (i == 0) lift * (1 - k) else 0f
             val room = max(h * 0.1f, bottom - top)
             val aspect = (right - left) / h
             fun fit(s: Stop) = max(s.halfW / aspect, s.halfH * h / room)
@@ -105,10 +107,36 @@ fun sectionAt(scroll: Float, tops: FloatArray, extras: FloatArray): Float {
     return 0f
 }
 
+/**
+ * Where a swipe ends: one swipe, one section (stages.js `next`). It began at scroll position [from] and let go at [now], moving at
+ * [velocity] px/s; [slop] is how far counts as meant. A section taller than the screen ([view]) first shows the rest of itself, a screen at a time.
+ */
+fun stageStop(from: Float, now: Float, velocity: Float, tops: FloatArray, extras: FloatArray, slop: Float, view: Float): Float {
+    var i = tops.size - 1
+    while (i > 0 && tops[i] > from + slop) i--             // nearly there counts: the next swipe may come before the last has settled
+    val end = tops[i] + extras[i]
+    val start = if (from > end + 2f) end else tops[i]                      // it began between two sections: on from there
+    if (now in start..end) return when {
+        velocity > 200f || (velocity > -200f && now - from >= slop) -> if (end - from <= view * 1.1f) end else (from + view * 0.9f).coerceAtLeast(now)
+        velocity < -200f || (velocity < 200f && from - now >= slop) -> if (from - start <= view * 1.1f) start else (from - view * 0.9f).coerceAtMost(now)
+        else -> from.coerceIn(start, end)
+    }
+    if (now > end && end - from > slop) return end                         // the rest of it had not been seen yet
+    if (now < start && from - start > slop) return start
+    if (now > end) {
+        val back = velocity < -200f || (now - end < slop && velocity < 200f)
+        return if (back || i == tops.size - 1) end else tops[i + 1]
+    }
+    val back = velocity > 200f || (start - now < slop && velocity > -200f)
+    if (back) return start
+    while (i > 0 && tops[i - 1] + extras[i - 1] > start - slop) i--        // side by side, the last few can share a screen
+    return if (i == 0) start else tops[i - 1] + extras[i - 1]
+}
+
 /** What each label says (app.js `partWords`), keyed like [PARTS]. */
 fun partWords(s: HeaterState?, p: Parts): Map<String, String> = mapOf(
-    "Fan" to if (p.fan > 0) "Running" else "Off",
-    "Glow plug" to if (p.glow > 0.3f) "On" else "Off",
+    "Fan" to partWord(s?.info?.get("Fan speed"), if (p.fan > 0) "Running" else "Off"),
+    "Glow plug" to partWord(s?.info?.get("Glow plug"), if (p.glow > 0.3f) "On" else "Off"),
     "Burner" to when {
         p.flame > 0.2f && s?.phase == "cleaning" -> "Cleaning"
         p.flame > 0.2f -> "Level ${s?.gear?.takeIf { it != 0 } ?: s?.setLevel?.takeIf { it != 0 } ?: "--"}"
@@ -116,5 +144,5 @@ fun partWords(s: HeaterState?, p: Parts): Map<String, String> = mapOf(
         else -> "Off"
     },
     "Exchanger" to (s?.caseTemp?.let { DialMath.formatTemp(it, s.tempUnit ?: "C") + "°" } ?: "--"),
-    "Fuel pump" to if (p.pump > 0) "Running" else "Off",
+    "Fuel pump" to partWord(s?.info?.get("Fuel pump"), if (p.pump > 0) "Running" else "Off"),
 )

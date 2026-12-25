@@ -10,8 +10,8 @@ Design notes
   calls and objects built inside e.g. detect.classify are not recorded.
 - Arguments and results are deep-copied (enc()) at call time: HeaterState objects are
   mutated later by the tests.
-- Clock readings are recorded, per step: "mono" (time.monotonic), "clock" (AA/CBFF _clock)
-  and "epoch" (Neo _now).  Instance clocks are wrapped after construction; the module
+- Clock readings are recorded, per step: "mono" (time.monotonic, and AA _mono), "clock" (AA/CBFF _clock)
+  "wall" (AA _wall) and "epoch" (Neo _now).  Instance clocks are wrapped after construction; the module
   functions are not touched.  Readings of the *default* (real-time) clocks are replaced by
   fixed values so a re-run is byte-identical, unless RECORD_REAL_CLOCKS=1 is set.  Test-
   supplied clocks are always passed through unchanged.
@@ -46,9 +46,11 @@ sys.dont_write_bytecode = True
 FIXED_CLOCK = (12, 0)
 FIXED_DATETIME = datetime.datetime(2026, 10, 14, 12, 0)
 FIXED_EPOCH = 1795132800
+FIXED_MONO = 1000.0
 
 ALLOWED = {
-    "codec": {"test_aa", "test_cbff", "test_neo", "test_abba", "test_hcalory", "test_fdik", "sweep"},
+    "codec": {"test_aa", "test_cbff", "test_neo", "test_abba", "test_hcalory", "test_fdik",
+              "test_timers_and_extras", "sweep"},
     "detect": {"test_detect", "sweep"},
     "engine": {"test_programs", "sweep"},
     "usage": {"test_usage"},
@@ -65,7 +67,7 @@ _real_urandom = os.urandom
 
 REG = {
     "codec": {"AA": [], "CBFF": [], "NEO": [], "ABBA": [],
-              "HCALORY": [], "HCALORY2": [], "FDIK": []},
+              "HCALORY": [], "HCALORY2": [], "FDIK": [], "HEATGENIE": []},
     "detect": {"gatt": [], "classify": [], "probe": []},
     "engine": [],
     "usage": [],
@@ -190,7 +192,7 @@ class _TimeShim:
 
 
 def _wrap_clocks(obj) -> None:
-    for attr, key in (("_clock", "clock"), ("_now", "epoch")):
+    for attr, key in (("_clock", "clock"), ("_now", "epoch"), ("_mono", "mono"), ("_wall", "wall"), ("_next_nonce", "nonce")):
         fn = obj.__dict__.get(attr)
         if fn is None or getattr(fn, "_vec_wrapped", False):
             continue
@@ -200,8 +202,8 @@ def _wrap_clocks(obj) -> None:
             step = getattr(_tls, "step", None)
             if step is None:
                 return fn()
-            if default and not os.environ.get("RECORD_REAL_CLOCKS"):
-                v = FIXED_EPOCH if key == "epoch" else FIXED_CLOCK if type(obj).__name__ == "AAProtocol" else FIXED_DATETIME
+            if default and key != "nonce" and not os.environ.get("RECORD_REAL_CLOCKS"):
+                v = FIXED_MONO if key == "mono" else FIXED_EPOCH if key in ("epoch", "wall") else FIXED_CLOCK if type(obj).__name__ == "AAProtocol" else FIXED_DATETIME
             else:
                 v = fn()
             dated = isinstance(v, datetime.datetime)
@@ -214,10 +216,10 @@ def _wrap_clocks(obj) -> None:
 
 # -- codecs ----------------------------------------------------------------------
 CODEC_METHODS = ("status_request", "handshake", "take_pending", "parse", "cmd_power",
-                 "cmd_mode", "cmd_level", "cmd_temp", "cmd_setting", "note_step_limit", "capabilities")
+                 "cmd_mode", "cmd_level", "cmd_temp", "cmd_setting", "cmd_timers", "note_step_limit", "capabilities")
 CTOR_KEYS = {"AA": ("pin", "allow_ventilation"), "CBFF": ("pin", "mac"),
              "NEO": ("password",), "ABBA": (),
-             "HCALORY": (), "HCALORY2": ("pin",), "FDIK": ()}
+             "HCALORY": (), "HCALORY2": ("pin",), "FDIK": (), "HEATGENIE": ()}
 _ORIG_CAPS = {}
 
 
@@ -298,7 +300,7 @@ def _wrap_codec_method(cls, name) -> None:
         else:
             rec.update(args=args, out=enc(res))
         rec["mono"] = step["mono"]
-        for key in ("clock", "epoch"):
+        for key in ("clock", "wall", "epoch", "nonce"):
             if key in step:
                 rec[key] = step[key]
         case["steps"].append(rec)
@@ -315,7 +317,7 @@ def _install_aa_setattr(cls) -> None:
 
     def __setattr__(self, name, value):
         orig(self, name, value)
-        if name == "allow_ventilation" and _depth() == 0:
+        if name in ("allow_ventilation", "clock_set") and _depth() == 0:
             case = self.__dict__.get("_vec_case")
             if case is not None:
                 _sync_state(self, case)
@@ -400,7 +402,7 @@ def _wrap_engine_op(cls, name) -> None:
 
 
 # -- usage tracker ----------------------------------------------------------------
-USAGE_OPS = ("update", "refill", "set_tank", "set_fuel_left", "set_rates", "set_fuel_type", "reset_soot", "reset_total",
+USAGE_OPS = ("update", "refill", "set_tank", "set_fuel_left", "set_rates", "set_fuel_type", "reset_soot", "reset_total", "set_clock",
              "save", "snapshot")
 
 
@@ -559,7 +561,7 @@ def install() -> None:
         return
     _installed = True
     from heater_app import config, programs, usage
-    from heater_app.protocols import aa, abba, cbff, detect, fdik, hcalory, neo
+    from heater_app.protocols import aa, abba, cbff, detect, fdik, hcalory, heatgenie, neo
 
     cbff.time = _TimeShim()
     abba.time = _TimeShim()
@@ -567,7 +569,7 @@ def install() -> None:
     for fam, cls in (("AA", aa.AAProtocol), ("CBFF", cbff.CBFFProtocol),
                      ("NEO", neo.NeoProtocol), ("ABBA", abba.ABBAProtocol),
                      ("HCALORY", hcalory.HcaloryProtocol), ("HCALORY2", hcalory.Hcalory2Protocol),
-                     ("FDIK", fdik.FDIKProtocol)):
+                     ("FDIK", fdik.FDIKProtocol), ("HEATGENIE", heatgenie.HeatGenieProtocol)):
         _install_codec(fam, cls)
     _install_engine(programs.ProgramEngine)
     _install_usage(usage.UsageTracker)

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -25,18 +26,21 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dieselheater.app.ui.scene.heaterParts
 import com.dieselheater.app.ui.scene.partWords
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.core.controller.Snapshot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 private val FuelColours = mapOf(
     "red_diesel" to Color(0xFFE11D48), "winter_diesel" to Color(0xFF0EA5E9), "kerosene" to Color(0xFF38BDF8), "hvo" to Color(0xFF10B981),
 )
 
-/** Calm mode's still drawing of the cutaway: colour and size carry the state, nothing moves. Drawn on a 900 x 190 board. */
+/** Calm mode's still drawing of the cutaway: colour and size carry the state, nothing moves. Drawn on a 900 x 156 board, labelled above and below. */
 @Composable
 fun HeaterStill(snap: Snapshot, modifier: Modifier = Modifier) {
     val t = LocalHeaterTokens.current
@@ -47,17 +51,17 @@ fun HeaterStill(snap: Snapshot, modifier: Modifier = Modifier) {
     val soot = ((u?.sootPct ?: 0.0) / 100).toFloat().coerceIn(0f, 1f)
     val tankWord = if (u == null) "--" else if (u.tracking) "${(tank * 100).roundToInt()} %" else "Not tracked"
     val measurer = rememberTextMeasurer()
-    val labels = listOf(
-        Triple(110f, "Fan", w.getValue("Fan")), Triple(314f, "Burner", w.getValue("Burner")),
-        Triple(534f, "Exchanger", w.getValue("Exchanger")), Triple(783f, "Tank", tankWord),
-    )
+    val above = listOf(Triple(212f, "Glow plug", w.getValue("Glow plug")), Triple(783f, "Tank", tankWord))
+    val below = listOf("Fan" to 104f, "Burner" to 280f, "Fuel pump" to 440f, "Exchanger" to 600f).map { (n, x) -> Triple(x, n, w.getValue(n)) }
     Spacer(
-        modifier.fillMaxWidth().aspectRatio(900f / 236f)
-            .semantics { contentDescription = "Drawing of the heater. " + labels.joinToString { "${it.second} ${it.third.lowercase()}" } }
+        modifier.fillMaxWidth().aspectRatio(900f / 316f)
+            .semantics { contentDescription = "Drawing of the heater. " + (below + above).joinToString { "${it.second} ${it.third.lowercase()}" } }
             .drawWithCache {
-                val name = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp)
-                val value = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                val texts = labels.map { Triple(it.first, measurer.measure(it.second, name), measurer.measure(it.third, value)) }
+                val fit = min(1f, 1.3f / fontScale)          // the drawing doesn't grow with the text, so very large text stops here
+                val name = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp * fit)
+                val value = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp * fit)
+                fun measure(l: List<Triple<Float, String, String>>) = l.map { Triple(it.first, measurer.measure(it.second, name), measurer.measure(it.third, value)) }
+                val rows = listOf(measure(above) to true, measure(below) to false)
                 val line = t.muted
                 val off = t.track
                 val fuel = FuelColours[u?.fuelType] ?: Color(0xFFD97706)
@@ -88,7 +92,8 @@ fun HeaterStill(snap: Snapshot, modifier: Modifier = Modifier) {
                 val tankShape = Path().apply { addRoundRect(RoundRect(Rect(690f, 22f, 876f, 132f), CornerRadius(20f, 20f))) }
                 val round = StrokeCap.Round
                 onDrawBehind {
-                    scale(size.width / 900f, Offset.Zero) {
+                    val k = size.width / 900f
+                    translate(top = 80f * k) { scale(k, Offset.Zero) {
                         drawRoundRect(t.text.copy(alpha = 0.05f), Offset(24f, 16f), Size(616f, 116f), CornerRadius(54f, 54f))
                         drawRoundRect(line, Offset(24f, 16f), Size(616f, 116f), CornerRadius(54f, 54f), style = Stroke(2.5f))
                         drawLine(t.text.copy(alpha = 0.35f), Offset(70f, 26f), Offset(520f, 26f), 3f, round)
@@ -108,11 +113,17 @@ fun HeaterStill(snap: Snapshot, modifier: Modifier = Modifier) {
                         clipPath(tankShape) { drawRect(if (u?.low == true) t.dangerText else fuel, Offset(690f, 132 - 110 * tank), Size(186f, 110 * tank)) }
                         drawPath(tankShape, line, style = Stroke(2.5f))
                         drawRoundRect(line, Offset(820f, 10f), Size(34f, 12f), CornerRadius(4f, 4f))
-                    }
-                    for ((x, n, v) in texts) {
-                        val cx = x * size.width / 900f
-                        drawText(n, topLeft = Offset(cx - n.size.width / 2f, size.height - n.size.height - v.size.height))
-                        drawText(v, topLeft = Offset(cx - v.size.width / 2f, size.height - v.size.height))
+                    } }
+                    for ((texts, top) in rows) {
+                        var taken = -6.dp.toPx()                 // right edge of the label before
+                        for ((x, n, v) in texts) {
+                            val half = max(n.size.width, v.size.width) / 2f
+                            val cx = max(x * k, taken + 6.dp.toPx() + half)
+                            taken = cx + half
+                            val y = if (top) 0f else size.height - n.size.height - v.size.height
+                            drawText(n, topLeft = Offset(cx - n.size.width / 2f, y))
+                            drawText(v, topLeft = Offset(cx - v.size.width / 2f, y + n.size.height))
+                        }
                     }
                 }
             },

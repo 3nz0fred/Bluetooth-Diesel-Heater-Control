@@ -4,7 +4,20 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 val PHASES = listOf("off", "standby", "self_test", "ignition", "running", "cooldown",
-    "ventilation", "priming", "shutting_down", "fault", "unknown")
+    "ventilation", "priming", "cleaning", "waiting", "shutting_down", "fault", "unknown")
+
+/** One start, by the heater's own clock. Days: bit 0 Monday to bit 6 Sunday; 0: once, at the next such time. */
+@Serializable
+data class Timer(
+    val enabled: Boolean = false,
+    val days: Int = 127,
+    val on: Int = 0,                          // minutes after midnight
+    val off: Int = 0,
+    val minutes: Int? = null,                 // a run time in place of the off time; 0: until stopped
+    val repeat: Boolean = true,               // every week, not just once
+    val mode: String? = null,
+    val value: Int? = null,                   // level, or target in the heater's own unit
+)
 
 @Serializable
 class HeaterState(
@@ -28,11 +41,12 @@ class HeaterState(
     @SerialName("priming_remaining_s") var primingRemainingS: Int? = null,
     var settings: MutableMap<String, Int> = mutableMapOf(),
     var info: MutableMap<String, String> = mutableMapOf(),
+    var timers: List<Timer>? = null,          // null: not reported (yet)
 ) {
     fun copyDeep(): HeaterState = HeaterState(
         powerOn, phase, phaseRaw, mode, setLevel, setTemp, gear, cabinTemp, caseTemp, voltage,
         altitude, altitudeUnit, tempUnit, errorCode, errorText, coPpm, remainingMin, primingRemainingS,
-        LinkedHashMap(settings), LinkedHashMap(info),
+        LinkedHashMap(settings), LinkedHashMap(info), timers,
     )
 
     /** Replace every field with those of [o] (deep-copied). */
@@ -44,6 +58,6 @@ class HeaterState(
         altitudeUnit = c.altitudeUnit; tempUnit = c.tempUnit; errorCode = c.errorCode
         errorText = c.errorText; coPpm = c.coPpm; remainingMin = c.remainingMin
         primingRemainingS = c.primingRemainingS
-        settings = c.settings; info = c.info
+        settings = c.settings; info = c.info; timers = c.timers
     }
 }

@@ -16,6 +16,7 @@ import json
 import os
 import random
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -32,7 +33,7 @@ for p in (str(TOOLS), str(ROOT)):
         sys.path.insert(0, p)
 
 MAC = "DC:32:62:35:28:D3"
-MAX_FILE_BYTES = 5_000_000
+MAX_FILE_BYTES = 6_000_000
 
 
 # -- sweeps ----------------------------------------------------------------------
@@ -64,9 +65,11 @@ def sweep_codec(rp):
     from heater_app.protocols.cbff import CBFFProtocol
     from heater_app.protocols.fdik import FDIKProtocol
     from heater_app.protocols.hcalory import Hcalory2Protocol, HcaloryProtocol
+    from heater_app.protocols.heatgenie import HeatGenieProtocol
     from heater_app.protocols.neo import NeoProtocol
     classes = {"AA": AAProtocol, "CBFF": CBFFProtocol, "NEO": NeoProtocol, "ABBA": ABBAProtocol,
-               "HCALORY": HcaloryProtocol, "HCALORY2": Hcalory2Protocol, "FDIK": FDIKProtocol}
+               "HCALORY": HcaloryProtocol, "HCALORY2": Hcalory2Protocol, "FDIK": FDIKProtocol,
+               "HEATGENIE": HeatGenieProtocol}
 
     # 1. the distinct parsed states of the corpus (each from a fresh instance + one frame)
     corpus = [(fam, {}, None) for fam in classes]
@@ -128,7 +131,7 @@ def sweep_codec(rp):
             calls_temp += [("cmd_temp", (_f(f),)) for f in fs]
         calls_level = [("cmd_level", (n,)) for n in
                        list(range(lo_l - 1, hi_l + 2)) + [-5, 100]]
-        modes = list(dict.fromkeys(caps["modes"] + ["level", "temperature", "ventilation",
+        modes = list(dict.fromkeys(caps["modes"] + ["level", "temperature", "ventilation", "cleaning", "start_stop",
                                                     "boost", "manual", "bogus"]))
         calls_mode = [("cmd_mode", (m,)) for m in modes]
         calls_set = []
@@ -174,7 +177,7 @@ def sweep_codec(rp):
 
 
 PHASES = ("off", "standby", "self_test", "ignition", "running", "cooldown",
-          "ventilation", "shutting_down", "fault", "unknown")
+          "ventilation", "cleaning", "waiting", "shutting_down", "fault", "unknown")
 CYCLE = ("standby", "ignition", "running", "cooldown", "standby")
 
 
@@ -189,13 +192,13 @@ def sweep_engine(rp, walks=200, steps=30):
         if rng.random() < 0.05:
             del cfg["burn_off_minutes"]
         phase = rng.choice(PHASES)
-        mode, level = rng.choice(["level", "temperature", None]), rng.randint(1, 10)
+        mode, level = rng.choice(["level", "temperature", "start_stop", None]), rng.randint(1, 10)
         temp = float(rng.randint(8, 36)) + rng.choice([0.0, 0.5])
         now = 1_000_000.0 + rng.randint(0, 100)
         saved = []
 
         def state():
-            on = phase in ("self_test", "ignition", "running", "ventilation")
+            on = phase in ("self_test", "ignition", "running", "ventilation", "cleaning", "waiting")
             if rng.random() < 0.05:
                 on = not on
             return HeaterState(
@@ -336,6 +339,22 @@ def sweep_detect(rp):
 
 
 # -- main ------------------------------------------------------------------------
+def _start_others(files, tmp: Path, parts: int = 4) -> list:
+    """The test files that record nothing, split by test into processes of their own."""
+    base = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+    ids = [i.strip() for i in subprocess.run(
+        base + ["--collect-only", *map(str, files)], cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout.splitlines() if "::" in i]
+    out = []
+    for n in range(parts):
+        home = tmp / f"appdata{n}"
+        home.mkdir()
+        out.append(subprocess.Popen(base + [f"--basetemp={tmp / f'pytest{n}'}", *ids[n::parts]], cwd=ROOT, text=True,
+                                    env=dict(os.environ, APPDATA=str(home)),
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT))
+    return out
+
+
 def main() -> int:
     if "--real-clocks" in sys.argv:
         os.environ["RECORD_REAL_CLOCKS"] = "1"
@@ -344,9 +363,17 @@ def main() -> int:
     (tmp / "appdata").mkdir()
     try:
         import pytest
-        rc = pytest.main(["-q", "-p", "no:cacheprovider", "-p", "record_plugin",
-                          f"--basetemp={tmp / 'pytest'}", str(ROOT / "tests")])
         import record_plugin as rp
+        recorded = set().union(*rp.ALLOWED.values())
+        rest = [p for p in sorted((ROOT / "tests").glob("test_*.py")) if p.stem not in recorded]
+        others = _start_others(rest, tmp)          # the tests that record nothing run alongside
+        rc = pytest.main(["-q", "-p", "no:cacheprovider", "-p", "record_plugin",
+                          f"--basetemp={tmp / 'pytest'}", str(ROOT / "tests"),
+                          *(f"--ignore={p}" for p in rest)])
+        for proc in others:
+            out = proc.communicate()[0]
+            print(out.strip().splitlines()[-1] if proc.returncode == 0 else out)
+            rc = rc or proc.returncode
         if rc != 0:
             print(f"pytest failed (exit {rc})", file=sys.stderr)
             return 1

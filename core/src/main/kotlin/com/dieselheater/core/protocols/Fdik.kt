@@ -106,14 +106,14 @@ class FdikProtocol(mono: Mono = SystemMono) : ToggleProtocol(mono) {
                 }
             }
             FDIK_SETTING -> {
-                if (a !in 0..1 || c !in 1..6) return false
+                if (a !in 0..1 || (a == 0 && b !in 1..6)) return false
                 if (a == 1) {
                     s.mode = "temperature"
                     s.setTemp = b.toDouble()
                     s.gear = c
                 } else {
                     s.mode = "level"
-                    s.setLevel = c
+                    s.setLevel = b              // c only picks a picture in the maker's app
                     s.gear = null
                 }
             }

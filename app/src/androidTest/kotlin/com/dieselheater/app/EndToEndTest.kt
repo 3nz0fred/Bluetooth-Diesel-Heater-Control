@@ -165,8 +165,9 @@ class EndToEndTest {
         try {
             val emergency = By.text(Pattern.compile("(?i)emergency stop"))
             var shown = device.wait(Until.hasObject(emergency), 6_000)
-            if (!shown) {
-                // the notification can be collapsed: drag it open and look again
+            for (attempt in 1..3) {
+                if (shown) break
+                // the system's own notices can leave ours collapsed, and a drag does not always take: open it and look again
                 val card = device.findObject(By.pkg("com.android.systemui").text(Pattern.compile("(?i).*(heating|standby|igniting|self-test|sunster|demo).*")))
                 card?.let { val b = it.visibleBounds; device.swipe(b.centerX(), b.centerY(), b.centerX(), b.centerY() + 300, 15) }
                 shown = device.wait(Until.hasObject(emergency), 6_000)

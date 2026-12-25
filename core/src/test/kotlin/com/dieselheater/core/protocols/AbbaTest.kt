@@ -11,7 +11,7 @@ private fun assertFrames(exp: List<ByteArray>, act: List<ByteArray>) {
 }
 
 private val S1 = H("abba11cc01000700010c002e02bc000104d2000000")
-private val S2 = H("abba11cc06ff2a00010c002d012c00010000000000")
+private val S2 = H("abba11cc06ff2a00000c002d012c00010000000000")
 
 /** Mono frozen in time, so the toggle confirmation window never expires. */
 private class FixedMono(var t: Double = 1000.0) : Mono {
@@ -91,7 +91,7 @@ class AbbaTest {
         val p = AbbaProtocol()
         p.parse(S1)  // level mode
         assertFrames(listOf(buildAbba(0xBB, 0xAD), buildAbba(0xDB, 22)), p.cmdTemp(22.0))
-        assertEquals(buildAbba(0xDB, 36).hex(), p.cmdTemp(99.0).last().hex())
+        assertEquals(buildAbba(0xDB, 40).hex(), p.cmdTemp(99.0).last().hex())
     }
 
     @Test
@@ -121,7 +121,8 @@ class AbbaTest {
         assertEquals(21, p.frameLength(H("abba11")))
         assertNull(p.frameLength(H("abba")))
         assertNull(p.frameLength(H("baab04cc")))
-        assertNull(p.frameLength(H("abba24ec")))
+        assertEquals(40, p.frameLength(H("abba24ec")))        // timers
+        assertEquals(8, p.frameLength(H("abba04dc")))         // start and stop differences
     }
 
     @Test

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,6 +61,7 @@ import com.dieselheater.app.ui.int
 import com.dieselheater.app.ui.isOn
 import com.dieselheater.app.ui.controllable
 import com.dieselheater.app.ui.modeName
+import com.dieselheater.app.ui.splitReadings
 import com.dieselheater.app.ui.stale
 import com.dieselheater.app.ui.scene.LocalScene
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
@@ -72,11 +75,11 @@ internal fun ControlsSection(vm: HeaterViewModel, snap: Snapshot, still: Boolean
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // first, so Start and Stop are on screen without scrolling on a small phone
         ActionButtons(vm, snap, turboMinutes = cfg.int("turbo_minutes", 30), burnMinutes = cfg.int("burn_off_minutes", 10))
-        ReadingTiles(snap)
         programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling, phase = snap.state?.phase) }
+        ReadingTiles(snap)
+        if (still) Panel(Modifier.fillMaxWidth()) { DashboardStill(snap, Modifier) }
+        Panel(Modifier.fillMaxWidth()) { ExtraReadings(snap, labelled = true, small = false) }
         ModeSection(vm, snap)
-        if (still) DashboardStill(snap, Modifier)
-        MoreReadings(snap)
         FuelCard(vm, snap)
         SootCard(vm, snap)
     }
@@ -130,69 +133,53 @@ private fun ReadingTiles(snap: Snapshot) {
     val s = snap.state ?: return
     val unit = s.tempUnit ?: "C"
     val stale = snap.stale || snap.link == "reconnecting"
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ReadingTile(
-            "Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f),
-        )
-        ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = isLowSupplyVoltage(s.voltage))
-        if (snap.usage?.tracking != false) ReadingTile(
-            "Fuel est.", snap.usage?.let { "%.1f L".format(it.fuelLeftL) } ?: "--", stale, Modifier.weight(1f),
-            warn = snap.usage?.low == true,
-        )
+    Panel(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f), plain = true)
+            ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = isLowSupplyVoltage(s.voltage), plain = true)
+            if (snap.usage?.tracking != false) ReadingTile(
+                "Fuel est.", snap.usage?.let { "%.1f L".format(it.fuelLeftL) } ?: "--", stale, Modifier.weight(1f),
+                warn = snap.usage?.low == true, plain = true,
+            )
+        }
     }
 }
 
-/** The readings most people look at least, for "More readings". */
-private fun moreItems(snap: Snapshot): List<ReadingItem> = buildList {
+/** Everything beyond the main three, but for what the drawing's own labels show. */
+private fun extraItems(snap: Snapshot, live: List<Pair<String, String>>): List<ReadingItem> = buildList {
     val s = snap.state ?: return@buildList
     s.coPpm?.let { co -> add(ReadingItem("CO", "${Math.round(co)} ppm", warn = co >= 50.0)) }
     if (s.altitude != null) add(ReadingItem("Altitude", "${s.altitude} ${if (s.altitudeUnit == "ft") "ft" else "m"}"))
     if (s.remainingMin != null) add(ReadingItem("Run time left", "%d:%02d h".format(s.remainingMin!! / 60, s.remainingMin!! % 60)))
-    s.info["Heater clock"]?.let { add(ReadingItem("Heater clock", it)) }
     snap.usage?.let { u ->
         add(ReadingItem("Heating time", fmtDur(u.sessionRunS)))
         add(ReadingItem("Total run time", "%.1f h".format(u.totalRunS / 3600)))
         if (u.tracking) add(ReadingItem("Time left (est.)", if (isOn(s)) fmtHours(u.hoursLeft) else "--"))
     }
+    live.forEach { (name, value) -> add(ReadingItem(name, value)) }
 }
 
-/** All of them on one card: the live dashboard's last section. */
+/** The extra readings in columns, then the things that rarely change on a line of their own. [labelled]: see [splitReadings]. */
 @Composable
-internal fun MoreReadingsCard(snap: Snapshot) {
-    val items = moreItems(snap)
-    if (items.isEmpty()) return
+internal fun ExtraReadings(snap: Snapshot, labelled: Boolean, small: Boolean) {
+    val t = LocalHeaterTokens.current
     val stale = snap.stale || snap.link == "reconnecting"
-    Panel(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items.chunked(2).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { item -> ReadingTile(item.label, item.value, stale, Modifier.weight(1f), warn = item.warn, plain = true) }
-                    repeat(2 - row.size) { Box(Modifier.weight(1f)) }
+    val split = splitReadings(snap.state?.info.orEmpty(), labelled)
+    val items = extraItems(snap, split.live)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val fit = maxWidth / LocalDensity.current.fontScale
+        val columns = if (small && fit >= 310.dp) 4 else if (fit >= 240.dp) 3 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(if (small) 5.dp else 8.dp)) {
+            items.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { item -> ReadingTile(item.label, item.value, stale, Modifier.weight(1f), warn = item.warn, plain = true, small = small) }
+                    repeat(columns - row.size) { Box(Modifier.weight(1f)) }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MoreReadings(snap: Snapshot) {
-    val t = LocalHeaterTokens.current
-    var open by rememberSaveable { mutableStateOf(false) }
-    val stale = snap.stale || snap.link == "reconnecting"
-    val items = moreItems(snap)
-    if (items.isEmpty()) return
-    Text(
-        if (open) "Fewer readings" else "More readings",
-        Modifier.clickable(role = Role.Button) { open = !open }.heightIn(min = 40.dp).padding(horizontal = 2.dp)
-            .semantics { contentDescription = if (open) "Fewer readings" else "More readings" },
-        style = TextStyle(color = t.accentText, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
-    )
-    if (open) {
-        items.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { item -> ReadingTile(item.label, item.value, stale, Modifier.weight(1f), warn = item.warn) }
-                repeat(3 - row.size) { Box(Modifier.weight(1f)) }
-            }
+            if (split.facts.isNotEmpty()) Text(
+                split.facts.joinToString("  ·  ") { "${it.first} ${it.second}" }, Modifier.fillMaxWidth().testTag("reading_facts"),
+                style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 11.sp, fontFeatureSettings = "tnum"),
+            )
         }
     }
 }
@@ -219,10 +206,11 @@ internal fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: In
     val pendingPrime = vm.pendingFor("prime")
     val priming = (pendingPrime?.value as? Boolean) ?: (s.phase == "priming")
     val canPrime = live && !emergency && prog?.program == null && prog?.finishing == null &&
-        (s.errorCode ?: 0) == 0 && !on && s.phase in setOf("off", "standby")
+        (s.errorCode ?: 0) in snap.caps?.primeFaults.orEmpty() + 0 && !on && s.phase in setOf("off", "standby")
     // never offer full power while stopping, cooling, fan-only, priming, or mid start/stop
     val blocked = emergency || shutdown || pendingPower != null || priming ||
-        s.phase in setOf("cooldown", "ventilation", "priming", "shutting_down")
+        s.phase in setOf("cooldown", "ventilation", "priming", "shutting_down", "cleaning", "waiting") ||
+        (s.mode == "start_stop" && isOn(s))
     var turboSheet by rememberSaveable { mutableStateOf(false) }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -321,13 +309,15 @@ internal fun ModeSection(vm: HeaterViewModel, snap: Snapshot) {
     val live = snap.controllable
     val unit = s.tempUnit ?: "C"
     val caps = snap.caps
-    val order = listOf("temperature", "level", "ventilation", "boost").filter { caps == null || it in caps.modes }
+    val order = listOf("temperature", "level", "start_stop", "ventilation", "cleaning", "boost").filter { caps == null || it in caps.modes }
     val pendingMode = vm.pendingFor("mode")?.value as? String
     val mode = pendingMode ?: s.mode
     Panel(Modifier.fillMaxWidth().alpha(if (live) 1f else 0.6f)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth().semantics { contentDescription = "Mode" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                order.forEach { m ->
+            // more than four names don't fit on one line of a phone
+            order.chunked(if (order.size > 4) 3 else 4).forEach { line ->
+              Row(Modifier.fillMaxWidth().semantics { contentDescription = "Mode" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                line.forEach { m ->
                     val on = m == mode
                     val sending = on && pendingMode != null
                     val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
@@ -349,11 +339,12 @@ internal fun ModeSection(vm: HeaterViewModel, snap: Snapshot) {
                         )
                     }
                 }
+              }
             }
             if (pendingMode != null) Hint("Sending")
             when {
-                mode == "temperature" -> TargetStepper(vm, snap, unit, live)
-                mode == "level" || (mode == "ventilation" && snap.family in setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF")) ->
+                mode == "temperature" || mode == "start_stop" -> TargetStepper(vm, snap, unit, live)
+                mode == "level" || (mode == "ventilation" && snap.family in setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF", "HEATGENIE")) ->
                     LevelPicker(vm, snap, live)
                 else -> {}
             }
@@ -367,6 +358,8 @@ internal fun modeHelp(mode: String?): String? = when (mode) {
     "level" -> "Runs at a constant heat output."
     "ventilation" -> "Moves air without burning fuel."
     "boost" -> "Maximum output."
+    "start_stop" -> "Stops when the room is warm and lights by itself when it cools. The heater can start with nobody there."
+    "cleaning" -> "The heater clears itself out, then stops."
     "auto" -> "Adjusts its output automatically."
     else -> null
 }
@@ -423,7 +416,7 @@ private fun LevelPicker(vm: HeaterViewModel, snap: Snapshot, live: Boolean) {
         style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 18.sp),
     )
     Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
-        for (i in lo..hi) {
+        for (i in lo..hi step (snap.caps?.levelStep ?: 1)) {
             val frac = 0.28f + 0.72f * (i - lo) / Math.max(1, hi - lo)
             val filled = level != null && i <= level
             Box(

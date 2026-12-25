@@ -8,6 +8,7 @@ import com.dieselheater.core.model.HeaterState
 import com.dieselheater.core.model.Mono
 import com.dieselheater.core.model.Protocol
 import com.dieselheater.core.model.SystemMono
+import com.dieselheater.core.model.Timer
 import com.dieselheater.core.model.pyRound1
 import com.dieselheater.core.programs.Action
 import com.dieselheater.core.programs.EngineState
@@ -86,6 +87,7 @@ const val CONNECT_TIMEOUT_S = 25.0           // foreground (user) connects
 const val BACKGROUND_CONNECT_S = 60.0        // each background reconnect attempt, then re-issued
 const val WRITE_TIMEOUT_S = 5.0
 const val COMMAND_TIMEOUT_S = 15.0
+const val CLOCK_SYNC_EVERY_S = 3600.0
 const val MAX_RECONNECT_DELAY_S = 15.0
 const val STATUS_WATCHDOG_S = 30.0           // connected, but no status for this long: the link is treated as lost
 const val QUIET_EMERGENCY_S = 4.0            // no answer for this long during an emergency stop: renew the link
@@ -130,7 +132,7 @@ val FAMILY_LABELS: Map<String, String> = mapOf(
     "AA55" to "AirHeaterBLE (AA55)", "AA55-enc" to "AirHeaterBLE (AA55, encrypted)",
     "AA66" to "AirHeaterBLE (AA66)", "AA66-enc" to "AirHeaterBLE (AA66, encrypted)",
     "CBFF" to "Sunster V2.1 (CBFF)", "NEO" to "Sunster Neo (DZ06)", "ABBA" to "HeaterCC (ABBA)",
-    "HCALORY" to "Hcalory (MVP1)", "HCALORY2" to "Hcalory (MVP2)", "FDIK" to "FDIK A5.0",
+    "HCALORY" to "Hcalory (MVP1)", "HCALORY2" to "Hcalory (MVP2)", "HCALORY12" to "Hcalory (MVP1.2)", "FDIK" to "FDIK A5.0",
     "HEATGENIE" to "HeatGenie / Boygu",
 )
 
@@ -244,6 +246,7 @@ class HeaterController(
     private var detectQ: Channel<ByteArray>? = null
     private var unsupportedFamily: String? = null   // the last detection recognised a family we can't speak
     private var fresh = false                       // a status arrived since the last (re)connect
+    private var clockDue = 0.0                      // when auto_sync_clock may next run; 0 on a new connection
     private var lastPower: Pair<Boolean, Double>? = null   // (on, mono) of the last power command
     private var lastHeaterTankIdx: Int? = null
     private var gen = 0                             // connect generation; bumps supersede older attempts
@@ -395,7 +398,7 @@ class HeaterController(
             if (programs.busy()) {
                 return@onLoop CmdResult(false, "Wait for the active programme to finish before priming.")
             }
-            if ((p.state.errorCode ?: 0) != 0 || p.state.phase == "fault") {
+            if ((p.state.errorCode ?: 0) !in p.capabilities().primeFaults + 0 || p.state.phase == "fault") {
                 return@onLoop CmdResult(false, "Clear the heater fault before priming the fuel pump.")
             }
             if (p.state.powerOn == true || p.state.phase !in setOf("off", "standby")) {
@@ -423,6 +426,12 @@ class HeaterController(
             publish()
         }
         res
+    }
+
+    /** Replace the heater's own timers with these. */
+    suspend fun setTimers(items: List<Timer>): CmdResult = onLoop {
+        if (programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)
+        command({ it.cmdTimers(items) }, "timers", keepSteps = true)
     }
 
     // programmes ---------------------------------------------------------------
@@ -845,7 +854,7 @@ class HeaterController(
         val at = statusAt
         return Snapshot(
             seq = seq, link = link, demo = demo, device = device, family = fam,
-            familyLabel = if (label != null && demo) "Demo heater, $label" else label,
+            familyLabel = if (label != null && demo) "Demo heater (every feature)" else label,
             state = p?.state?.copyDeep(),
             caps = p?.capabilities(),
             statusAge = at?.let { pyRound1(wall() - it) },
@@ -1273,8 +1282,7 @@ class HeaterController(
         }
         val mac = mac()
         val notifying = mutableSetOf<String>()
-        // Twice round: a first reply that was slow or lost must not write off a working heater.
-        for (c in candidates + candidates) {
+        for (c in Detect.probeOrder(candidates)) {
             if (!live()) return null
             info("Trying ${Detect.LABELS[c.family] ?: c.family}…")
             val q = Channel<ByteArray>(Channel.UNLIMITED)
@@ -1314,7 +1322,7 @@ class HeaterController(
                             val frame = q.receive()
                             val kind = Detect.classify(frame, mac)?.let {
                                 if (it == "CBFF-locked") "CBFF"
-                                else if (it == "HCALORY" && c.family == "HCALORY2") c.family  // same status in both
+                                else if (it == "HCALORY" && c.family in setOf("HCALORY2", "HCALORY12")) c.family  // same status in all
                                 else it
                             }
                             // a late reply to an earlier probe is just as good
@@ -1331,7 +1339,9 @@ class HeaterController(
                     if (match != null) break
                 }
                 if (match == null) continue
-                val p = Detect.make(found.family, config, mac, found.writeUuid to found.notifyUuid)
+                val p = Detect.make(if (demo && found.family == "AA") "DEMO" else found.family, config, mac, found.writeUuid to found.notifyUuid)
+                p.clockSet = usage?.clockSet
+                p.restoreTimers(usage?.timers)
                 // Hand the match and everything queued behind it to the codec (e.g. Neo's settings
                 // reply carries the altitude), then route later frames straight to it via onFrame.
                 val backlog = mutableListOf(match)
@@ -1390,6 +1400,8 @@ class HeaterController(
                     val act = programs.saveState().active
                     val burnOffActive = act != null && act.kind in setOf("burn_off", "shutdown")
                     u.update(p.state, m, burnOffActive = burnOffActive)
+                    u.setClock(p.clockSet)
+                    u.setTimers(p.savedTimers)
                     val idx = p.state.settings["tank_volume"]
                     if (idx != null && idx in 1..10) {
                         if (lastHeaterTankIdx == null) {
@@ -1419,14 +1431,36 @@ class HeaterController(
             for (f in pending) scope.launch { quietWrite(p.writeUuid, f, "handshake") }
             if (ok) keepAwake(busy)
             if (actions.isNotEmpty()) scope.launch { runProgramActions(p, actions, "programme", epoch) }
+            else if (ok) autoSyncClock(p, epoch)
             if (!problem.isNullOrEmpty() && problem != error) setError(problem)
         }
         addLog("rx", data, note)
         detectQ?.trySend(data)
     }
 
+    /**
+     * Set the heater's clock on connecting and every hour, as the maker's own app does, if the user asked
+     * for it. Anything that controls the heater goes first: this waits for a reading with nothing else to do.
+     */
+    private fun autoSyncClock(p: Protocol, epoch: Int) {
+        if (mono.now() < clockDue || link != "connected" || !config.autoSyncClock || p.controlsLocked != null ||
+            programs.emergencyActive() || p.state.phase == "priming") return
+        clockDue = mono.now() + CLOCK_SYNC_EVERY_S
+        if (p.capabilities().settings.none { it.key == "sync_clock" }) return
+        scope.launch {
+            try {
+                runCommand(p, { it.cmdSetting("sync_clock", 0) }, "automatic clock sync", epoch)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                addLog("error", note = "Automatic clock sync failed: ${desc(e)}")
+            }
+        }
+    }
+
     // polling / reconnect ------------------------------------------------------
     private fun startPoll() {
+        clockDue = 0.0
         lastProgress = mono.now()
         pollJob?.cancel()
         pollJob = scope.launch { pollLoop() }
@@ -1869,7 +1903,7 @@ class HeaterController(
                         write(p.writeUuid, p.cmdPrimeSetup(), "prime pump setup")
                         val ready = waitStatus(p, seq1, pollActive = true) { pr ->
                             pr.state.phaseRaw == 7 &&
-                                (pr.state.errorCode ?: 0) == 0 &&
+                                (pr.state.errorCode ?: 0) in pr.capabilities().primeFaults + 0 &&
                                 !pr.fanActive && !pr.glowPlugActive && !pr.pumpActive &&
                                 (pr.state.primingRemainingS ?: 0) > 0
                         }

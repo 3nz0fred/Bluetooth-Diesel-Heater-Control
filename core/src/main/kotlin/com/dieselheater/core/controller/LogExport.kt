@@ -21,7 +21,12 @@ private val STAMP = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
 
 private val MAC_PATTERN = Regex("\\b(?:[0-9A-Fa-f]{2}:){3}((?:[0-9A-Fa-f]{2}:){2}[0-9A-Fa-f]{2})\\b")
 
-private fun maskAddress(text: String): String = MAC_PATTERN.replace(text) { "**:**:**:" + it.groupValues[1] }
+/** Some heaters carry their address in their name, such as BYD-AABBCCDDEEFF (but leave UUIDs alone). */
+private val BARE_MAC_PATTERN =
+    Regex("(?<![0-9A-Fa-f])(?<![0-9A-Fa-f]{4}-)[0-9A-Fa-f]{6,}([0-9A-Fa-f]{6})(?![0-9A-Fa-f])")
+
+private fun maskAddress(text: String): String = BARE_MAC_PATTERN.replace(
+    MAC_PATTERN.replace(text) { "**:**:**:" + it.groupValues[1] }) { "******" + it.groupValues[1] }
 
 /** Hcalory MVP2 sign-in: the PIN is in our message and repeated in the heater's reply. */
 private fun redactHcaloryPin(hex: String): String {
@@ -29,6 +34,14 @@ private fun redactHcaloryPin(hex: String): String {
     if (parts.size < 18 || parts[0] != "00" || parts[7].lowercase() !in setOf("0a", "0b") || !parts[8].equals("0c", ignoreCase = true)) return hex
     for (i in 13..16) parts[i] = "**"
     parts[parts.lastIndex] = "**"
+    return parts.joinToString(" ")
+}
+
+/** Replies that repeat a PIN or password: Hcalory's sign-in and Sunster Neo's settings. */
+internal fun redactRxHex(hex: String): String {
+    val parts = redactHcaloryPin(hex).trim().split(' ').toMutableList()
+    if (parts.size < 23 || !parts[0].equals("5c", ignoreCase = true) || parts[1].toIntOrNull(16) != parts.size - 2) return redactHcaloryPin(hex)
+    for (i in (17..20) + (parts.size - 2..parts.lastIndex)) parts[i] = "**"       // the check bytes would give it away
     return parts.joinToString(" ")
 }
 
@@ -75,7 +88,7 @@ fun formatExportLog(
     for (e in entries) {
         val time = Instant.ofEpochSecond(floor(e.t).toLong()).atZone(zone)
         val stamp = STAMP.format(time) + "." + String.format(Locale.ROOT, "%03d", (e.t % 1.0 * 1000).toInt())
-        val hexOut = if (e.dir.equals("tx", ignoreCase = true)) redactTxHex(e.hex) else redactHcaloryPin(e.hex)
+        val hexOut = if (e.dir.equals("tx", ignoreCase = true)) redactTxHex(e.hex) else redactRxHex(e.hex)
         lines += "$stamp  ${e.dir.uppercase(Locale.ROOT).padEnd(5)}  ${hexOut.padEnd(150)}  ${maskAddress(e.note)}".trimEnd()
     }
     return lines.joinToString("\n") + "\n"

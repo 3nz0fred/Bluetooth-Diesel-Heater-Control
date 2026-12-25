@@ -34,7 +34,7 @@ class DetectTest {
     @Test
     fun `test_gatt_layouts`() {
         val ffe1 = mapOf(uuid16(0xFFE1) to setOf("read", "write", "notify"))
-        assertEquals(listOf("AA", "CBFF"), Detect.familiesForGatt(ffe1).map { it.family })
+        assertEquals(listOf("AA", "CBFF", "ABBA"), Detect.familiesForGatt(ffe1).map { it.family })
 
         val neo = mapOf(uuid16(0xFFF1) to setOf("write", "write-without-response"), uuid16(0xFFF2) to setOf("notify"))
         assertEquals(listOf(Candidate("NEO", uuid16(0xFFF1), uuid16(0xFFF2))), Detect.familiesForGatt(neo))
@@ -90,7 +90,7 @@ class DetectTest {
     @Test
     fun `hcalory shares the abba layout and is probed after it`() {
         val abba = mapOf(uuid16(0xFFF1) to setOf("notify"), uuid16(0xFFF2) to setOf("write"))
-        assertEquals(listOf("ABBA", "HCALORY", "FDIK"), Detect.candidates(abba).map { it.family })
+        assertEquals(listOf("ABBA", "HCALORY", "FDIK", "NEO", "HCALORY12"), Detect.candidates(abba).map { it.family })
         assertEquals(Candidate("HCALORY", uuid16(0xFFF2), uuid16(0xFFF1)), Detect.candidates(abba)[1])
         assertEquals(listOf("ABBA"), Detect.familiesForGatt(abba).map { it.family })   // the legacy list is unchanged
         val neo = mapOf(uuid16(0xFFF1) to setOf("write"), uuid16(0xFFF2) to setOf("notify"))

@@ -132,7 +132,7 @@
       "state": {
         "powerOn": true,
         "phase": "cleaning",
-        "mode": "level",
+        "mode": "cleaning",
         "setLevel": 4,
         "cabinTemp": -18.0,
         "voltage": 12.6,

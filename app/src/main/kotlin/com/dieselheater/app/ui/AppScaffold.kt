@@ -64,6 +64,7 @@ import com.dieselheater.app.ui.scene.ProvideScene
 import com.dieselheater.app.ui.screens.LiveDashboard
 import com.dieselheater.app.ui.theme.LocalCalm
 import androidx.compose.foundation.isSystemInDarkTheme
+import kotlinx.coroutines.flow.collectLatest
 
 /** Window width classes (Material): compact < 600 dp, medium < 840 dp, expanded from there. */
 enum class WidthClass {
@@ -129,8 +130,7 @@ fun AppScaffold(vm: HeaterViewModel, widthOverrideDp: Int? = null) {
     val t = LocalHeaterTokens.current
 
     LaunchedEffect(vm) {
-        vm.messages.collect { m ->
-            snackbar.currentSnackbarData?.dismiss()
+        vm.messages.collectLatest { m ->                // the newest replaces what is showing: "Emergency stop sent" must not queue
             snackbar.showSnackbar(m.text, duration = if (m.error) SnackbarDuration.Long else SnackbarDuration.Short)
         }
     }

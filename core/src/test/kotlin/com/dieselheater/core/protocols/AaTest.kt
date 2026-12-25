@@ -14,6 +14,7 @@ private fun assertFrames(exp: List<ByteArray>, act: List<ByteArray>) {
     assertEquals(exp.map { it.hex() }, act.map { it.hex() })
 }
 
+private val FIVE_PAST_ONE = WallClock { java.time.LocalDateTime.of(2026, 12, 25, 13, 5) }
 private const val PLAIN55 = "aa5500010303e8030108007e00c800190000"
 
 class AaTest {
@@ -203,6 +204,54 @@ class AaTest {
         assertTrue(p.capabilities().settings.map { it.key }.containsAll(listOf("timer_start", "timer_duration", "timer_enabled")))
     }
 
+    private fun sent(frames: List<ByteArray>) = frames.map { (it[4].toInt() and 0xFF) to ((it[5].toInt() and 0xFF) or ((it[6].toInt() and 0xFF) shl 8)) }
+
+    /** 13:05 by the clock, with a timer for 06:06, 90 minutes, off. */
+    private var at = 100.0
+    private fun timerHeater() = AaProtocol(clock = FIVE_PAST_ONE, mono = Mono { at }).also {
+        val f = xorPassword(REAL_AA66_ENC)
+        for ((i, v) in listOf(21 to 1, 22 to 110, 23 to 0, 24 to 90, 25 to 0)) f[i] = v.toByte()
+        assertTrue(it.parse(xorPassword(f)))
+    }
+
+    @Test
+    fun `a timer change sends the clock, the start and the run time together`() {
+        assertEquals(listOf(10 to 785, 11 to 420, 12 to 90), sent(timerHeater().cmdSetting("timer_start", 420)))
+        assertEquals(listOf(10 to 785, 11 to 366, 12 to 0), sent(timerHeater().cmdSetting("timer_duration", 0)))
+    }
+
+    @Test
+    fun `two quick timer changes do not undo each other`() {
+        val p = timerHeater()
+        p.cmdSetting("timer_start", 420)
+        assertEquals(listOf(10 to 785, 11 to 420, 12 to 30), sent(p.cmdSetting("timer_duration", 30)))
+        at += 60
+        assertEquals(listOf(10 to 785, 11 to 366, 12 to 60), sent(p.cmdSetting("timer_duration", 60)))
+    }
+
+    @Test
+    fun `switching the timer on sets the clock first`() {
+        assertEquals(listOf(10 to 785, 13 to 1), sent(timerHeater().cmdSetting("timer_enabled", 1)))
+        assertEquals(listOf(13 to 0), sent(timerHeater().cmdSetting("timer_enabled", 0)))
+    }
+
+    @Test
+    fun `a timer value the heater never told us is not made up`() {
+        val p = AaProtocol(clock = FIVE_PAST_ONE)
+        assertTrue(p.parse(H(PLAIN55)))
+        assertEquals(listOf(10 to 785, 11 to 420), sent(p.cmdSetting("timer_start", 420)))
+        assertEquals(listOf(10 to 785, 11 to 420, 12 to 60), sent(p.cmdSetting("timer_duration", 60)))
+    }
+
+    @Test
+    fun `switched on but resting is not shown as off`() {
+        for (step in listOf(0, 3, 4)) {
+            val s = captureWith(3 to 3, 5 to step).state
+            assertEquals(true, s.powerOn)
+            assertEquals("waiting", s.phase)
+        }
+    }
+
     @Test
     fun `a heater without a timer shows no timer rows`() {
         assertTrue(captureWith(25 to 255).state.settings.keys.none { it.startsWith("timer_") })
@@ -215,6 +264,134 @@ class AaTest {
         assertFalse("Heater clock" in s.info)
         assertEquals(65535, s.settings["timer_duration"])                       // runs with no time limit
         assertEquals(0, s.settings["timer_enabled"])
+    }
+
+    // From a public report: this board sends the same clock value for as long as it runs,
+    // 208 for its brightest backlight, and 21 ("Bluetooth on") in place of a tank size.
+    private val FROZEN_CLOCK = H("da077172776c7e08712c7073e16ff964456171739d6e1c6470607372627a8d648f978c73a76f" +
+        "72647361516277627264")
+
+    private fun clockFrame(minutes: Int): ByteArray {
+        val f = xorPassword(FROZEN_CLOCK)
+        f[19] = (minutes shr 8).toByte(); f[20] = minutes.toByte()
+        return xorPassword(f)
+    }
+
+    private fun syncHelp(p: AaProtocol) = p.capabilities().settings.first { it.key == "sync_clock" }.help
+
+    @Test
+    fun `a clock that never moves is not shown as the time`() {
+        var now = 1000.0
+        val p = AaProtocol(mono = { now })
+        assertTrue(p.parse(FROZEN_CLOCK))
+        assertEquals("03:54", p.state.info["Heater clock"])
+        now += 75
+        p.parse(FROZEN_CLOCK)
+        assertEquals("03:54", p.state.info["Heater clock"])          // a minute can pass between two readings
+        now += 20
+        p.parse(FROZEN_CLOCK)
+        assertNull(p.state.info["Heater clock"]); assertEquals("03:54", p.state.info["Clock last set"])
+        assertTrue("last set" in syncHelp(p))
+        p.parse(clockFrame(8 * 60))                                   // a sync moves it once: still not a clock
+        assertNull(p.state.info["Heater clock"]); assertEquals("08:00", p.state.info["Clock last set"])
+        now += 60
+        p.parse(clockFrame(8 * 60 + 1))                               // ticking on by a minute is a clock
+        assertEquals("08:01", p.state.info["Heater clock"]); assertNull(p.state.info["Clock last set"])
+        assertFalse("last set" in syncHelp(p))
+    }
+
+    /** A heater, its clock (seconds) and the phone's time of day, all set by the test. */
+    private inner class Timed {
+        var now = 1000.0
+        var time: java.time.LocalDateTime = java.time.LocalDateTime.of(2026, 10, 14, 22, 26)
+        val p = AaProtocol(clock = { time }, mono = { now }, wall = { 5e8 + now })
+        fun reads(minutes: Int): Map<String, String> { p.parse(clockFrame(minutes)); return p.state.info.filterKeys { "clock" in it.lowercase() } }
+        fun sync() { p.cmdSetting("sync_clock", 0) }
+    }
+
+    @Test
+    fun `a heater that hides its time is counted on from our sync`() {
+        val h = Timed()
+        h.reads(600)
+        h.sync()
+        h.reads(600)                                                  // not taken yet: nothing to count from
+        assertNull(h.p.clockSet)
+        assertEquals(mapOf("Heater clock" to "22:26"), h.reads(1346)) // it may still turn out to run
+        h.now += 125
+        assertEquals(mapOf("Heater clock (est.)" to "22:28"), h.reads(1346))
+        assertTrue("last set" in syncHelp(h.p))
+        h.now += 7200
+        assertEquals(mapOf("Heater clock (est.)" to "00:28"), h.reads(1346))
+        assertEquals(mapOf("Clock last set" to "08:00"), h.reads(480)) // set by something else: we can't know its time
+    }
+
+    @Test
+    fun `a failed sync keeps the estimate and a second one is not a tick`() {
+        val h = Timed()
+        h.sync()
+        h.reads(1346)
+        h.now += 3600
+        h.time = h.time.withHour(23)
+        h.sync()                                                      // never arrives
+        assertEquals(mapOf("Heater clock (est.)" to "23:26"), h.reads(1346))
+        h.time = h.time.withHour(22).withMinute(27)
+        h.sync()                                                      // one minute on from the last sync
+        assertEquals(mapOf("Heater clock (est.)" to "22:27"), h.reads(1347))
+    }
+
+    @Test
+    fun `a remembered sync counts at once and a running clock never does`() {
+        val h = Timed()
+        h.p.clockSet = 1346 to 5e8 + 1000 - 7200                      // kept from an earlier connection
+        assertEquals(mapOf("Heater clock (est.)" to "00:26"), h.reads(1346))
+        h.now += 60
+        assertEquals(mapOf("Heater clock" to "22:27"), h.reads(1347)) // it ticked: believe the heater
+        assertNull(h.p.clockSet)
+        h.p.clockSet = 1347 to 5e8 + 1e6                              // the phone's clock went backwards
+        assertEquals(mapOf("Heater clock" to "22:27"), h.reads(1347))
+    }
+
+    private fun powerFrame(volts10: Int, case: Int): ByteArray {
+        val f = xorPassword(FROZEN_CLOCK)
+        f[11] = (volts10 shr 8).toByte(); f[12] = volts10.toByte()
+        f[13] = (case shr 8).toByte(); f[14] = case.toByte()
+        return xorPassword(f)
+    }
+
+    @Test
+    fun `exchanger is blank when a resting heater measures nothing`() {
+        val p = AaProtocol()
+        p.parse(powerFrame(0, 0))              // standby on some boards: supply and exchanger both 0
+        assertNull(p.state.caseTemp)
+        p.parse(powerFrame(124, 0))            // measuring: a real 0 degrees
+        assertEquals(0.0, p.state.caseTemp)
+        p.parse(powerFrame(0, 40))
+        assertEquals(40.0, p.state.caseTemp)
+    }
+
+    @Test
+    fun `a ticking clock stays shown past midnight`() {
+        var now = 0.0
+        val p = AaProtocol(mono = { now })
+        for (i in 0 until 10) {
+            val m = (1435 + i) % 1440
+            p.parse(clockFrame(m))
+            assertEquals("%02d:%02d".format(m / 60, m % 60), p.state.info["Heater clock"])
+            now += 60
+        }
+    }
+
+    @Test
+    fun `the backlight has two scales and Bluetooth is not a tank size`() {
+        val p = AaProtocol()
+        p.parse(FROZEN_CLOCK)
+        assertFalse("tank_volume" in p.state.settings)
+        assertTrue(p.capabilities().settings.none { it.key == "tank_volume" })
+        assertEquals(208, p.state.settings["backlight"])
+        val options = p.capabilities().settings.first { it.key == "backlight" }.options!!
+        assertEquals((200..208).toList(), options.map { it.first })
+        val ok = captureWith(28 to 10, 36 to 100).state.settings
+        assertEquals(10, ok["tank_volume"]); assertEquals(100, ok["backlight"])
     }
 
     @Test
@@ -259,9 +436,9 @@ class AaTest {
     }
 
     @Test
-    fun `test_backlight_range_is_percent`() {
+    fun `the backlight goes up to 100 until the heater says otherwise`() {
         val spec = AaProtocol().capabilities().settings.associateBy { it.key }
-        assertEquals(100, spec.getValue("backlight").max)
+        assertEquals(100 to "100", spec.getValue("backlight").options!!.last())
     }
 
     @Test

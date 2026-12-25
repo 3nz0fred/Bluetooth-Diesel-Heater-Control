@@ -35,7 +35,8 @@ const val NOTIFICATION_APP_TITLE = "Diesel Heater Control"
 
 private val PHASE_LABELS = mapOf(
     "off" to "Off", "standby" to "Standby", "self_test" to "Self-test", "ignition" to "Igniting",
-    "running" to "Heating", "cooldown" to "Cooling down", "ventilation" to "Fan only", "priming" to "Priming", "cleaning" to "Cleaning",
+    "running" to "Heating", "cooldown" to "Cooling down", "ventilation" to "Fan only", "priming" to "Priming", "cleaning" to "Clean-out",
+    "waiting" to "Waiting to start",
     "shutting_down" to "Shutting down", "fault" to "Fault", "unknown" to "Connected",
 )
 
@@ -75,7 +76,7 @@ private fun temperatures(st: HeaterState): String? {
     val now = degrees(cabin)
     if (st.powerOn != true) return now
     return when {
-        st.mode == "temperature" && st.setTemp != null -> "$now → ${setpoint(st.setTemp!!)}"
+        st.mode in setOf("temperature", "start_stop") && st.setTemp != null -> "$now → ${setpoint(st.setTemp!!)}"
         st.mode == "level" && st.setLevel != null -> "$now · level ${st.setLevel}"
         else -> now
     }

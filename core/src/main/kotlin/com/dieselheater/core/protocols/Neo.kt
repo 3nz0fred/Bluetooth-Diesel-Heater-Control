@@ -14,6 +14,16 @@ const val OP_POLL = 0x00
 const val OP_SET = 0x51
 const val OP_ON = 0x5A
 const val OP_OFF = 0x5C
+private const val OP_FUEL_RESET = 0x50
+private const val OP_CLEAN = 0xA1
+private const val OP_FAN = 0xAB
+private val NEO_EXTRA_MODES = mapOf("ventilation" to (OP_FAN to "Fan only"), "cleaning" to (OP_CLEAN to "Clean-out"))
+private const val FACTORY_PASSWORD = 100000000L
+const val NEO_PASSWORD_PROBLEM = "This heater has its own password. Enter it in Settings, then reconnect."
+private val NEO_FUELS = mapOf(1 to "Diesel", 2 to "Petrol", 3 to "Methanol")
+/** Bytes of the 5C (configuration) and 5D (board) replies. */
+private val CONFIG_SLOTS = mapOf("max_heat" to 13, "auto_start_stop" to 14, "neo_tank" to 15, "pump_flow" to 16)
+private val BOARD_SLOTS = mapOf("temp_unit" to 17, "altitude_unit" to 18, "sound" to 20)
 private val RUN_TYPES = mapOf(1 to "level", 2 to "temperature")
 private val RUN_CODES = mapOf("level" to 1, "temperature" to 2)
 private val NEO_PHASES = mapOf(0 to "off", 1 to "self_test", 2 to "ignition", 3 to "ignition", 4 to "ignition", 5 to "running",
@@ -35,6 +45,8 @@ private fun choice(raw: Int, options: List<Int>, unit: String): String =
     options.getOrNull(raw)?.let { "$it $unit" } ?: "Unknown ($raw)"
 
 private fun ByteArray.u(i: Int): Int = this[i].toInt() and 0xFF
+private fun ByteArray.u16(i: Int): Int = (u(i) shl 8) or u(i + 1)
+private fun Byte.hex2(): String = (toInt() and 0xFF).toString(16).padStart(2, '0')
 
 fun crc16Modbus(data: ByteArray): Int {
     var crc = 0xFFFF
@@ -74,6 +86,13 @@ class NeoProtocol(
     private var range: Pair<Int, Int> = 8 to 36
     private var manual: Int? = null                             // the target last reported in level mode
     private var air = false
+    private var lastRun = 1                                     // the run type last reported
+    private var config: ByteArray? = null
+    private var boardInfo: ByteArray? = null
+    internal var altSetting: Int? = null         // the altitude setting, from the A5 reply; the status holds the measured one
+    private var measured: Int? = null           // metres
+    private var lastTarget: Int? = null
+    private var asked = 0
 
     init {
         family = "NEO"
@@ -91,7 +110,7 @@ class NeoProtocol(
     override fun handshake(): List<ByteArray> =
         listOf(startup(0x5C, true), startup(0xFF, false), startup(0x5D, true))
 
-    private fun runType(): Int = RUN_CODES[state.mode ?: ""] ?: 1
+    private fun runType(): Int = RUN_CODES[state.mode ?: ""] ?: lastRun
 
     private fun target(runType: Int): Int {
         val s = state
@@ -107,7 +126,12 @@ class NeoProtocol(
         state.setLevel = neoLevel(target) ?: state.setLevel
     }
 
-    private fun alt(): Int = state.altitude ?: 0
+    private fun alt(): Int = altSetting ?: measured ?: 0
+
+    private fun noteAltitude(metres: Int) {
+        measured = metres
+        state.altitude = if (state.altitudeUnit == "ft") (metres * 3.28084).toInt() else metres
+    }
 
     private fun ctl(opcode: Int, runType: Int? = null, target: Int? = null): ByteArray {
         if (opcode != OP_POLL && opcode != OP_OFF && state.altitude == null) {
@@ -136,8 +160,14 @@ class NeoProtocol(
     override fun cmdPower(on: Boolean): List<ByteArray> = listOf(ctl(if (on) OP_ON else OP_OFF))
 
     override fun cmdMode(mode: String): List<ByteArray> {
+        NEO_EXTRA_MODES[mode]?.let { (opcode, name) ->
+            if (state.mode == mode) return emptyList()
+            needStandby(name)
+            return listOf(ctl(opcode))
+        }
         val rt = RUN_CODES[mode] ?: throw IllegalArgumentException("Unsupported mode $mode")
-        return listOf(ctl(OP_SET, rt, target(rt)))
+        needStop()
+        return listOf(ctl(OP_SET, rt, lastTarget ?: target(rt)))        // the target stays, as in the maker's app
     }
 
     override fun cmdLevel(n: Int): List<ByteArray> {
@@ -150,8 +180,57 @@ class NeoProtocol(
         return listOf(ctl(OP_SET, 2, pyRound(clamp(c, lo, hi))))
     }
 
-    override fun capabilities(): Capabilities =
-        Capabilities(modes = listOf("level", "temperature"), tempRange = range, settings = emptyList())
+    override fun cmdSetting(key: String, value: Int): List<ByteArray> {
+        if (key == "reset_fuel") return listOf(ctl(OP_FUEL_RESET))
+        CONFIG_SLOTS[key]?.let { at ->
+            val c = (config ?: throw IllegalArgumentException("Waiting for the heater to report its settings first."))
+                .copyOfRange(2, 17)
+            c[at - 2] = (if (key == "max_heat") value + 1 else value).toByte()
+            return listOf(withCrc(byteArrayOf(0x26, 0x12) + c + byteArrayOf(1)), startup(0x5C, true))
+        }
+        if (key in BOARD_SLOTS) {
+            val b = boardInfo ?: throw IllegalArgumentException("Waiting for the heater to report its settings first.")
+            fun now(k: String): Byte = when {
+                k != key -> b[BOARD_SLOTS.getValue(k)]
+                k == "sound" -> if (value != 0) 1 else 0
+                else -> if (value != 0) 2 else 1
+            }
+            return listOf(withCrc(byteArrayOf(0x28, 0x0C, 0x01, now("temp_unit"), now("altitude_unit"), 0xFF.toByte(),
+                now("sound"), 0, 0, 0, 0, 1)), startup(0x5D, true))
+        }
+        return super.cmdSetting(key, value)
+    }
+
+    override fun cmdTimers(items: List<Timer>): List<ByteArray> {
+        val wanted = checkTimers(items)
+        state.timers = wanted
+        savedTimers = wanted
+        val words = wanted.flatMap { t ->
+            val flags = (if (t.enabled) 0x8000 else 0) or (if (t.repeat) 0x4000 else 0)
+            listOf(flags or t.on, flags or t.off)
+        }
+        return listOf(withCrc(byteArrayOf(0x25, 0x1F) +
+            words.flatMap { listOf((it shr 8).toByte(), it.toByte()) }.toByteArray() + byteArrayOf(1)))
+    }
+
+    override fun capabilities(): Capabilities {
+        val specs = listOf(
+            SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
+            SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
+            SettingSpec("sound", "Voice prompts", "bool"),
+            SettingSpec("auto_start_stop", "Auto start / stop", "bool",
+                help = "In Thermostat mode the heater stops when the room is warm and restarts when it cools."),
+            SettingSpec("max_heat", "Maximum heat", "bool", help = "Lets the heater run at its highest output."),
+            SettingSpec("neo_tank", "Fuel tank volume", "choice", NEO_TANKS.mapIndexed { i, n -> i to "$n L" }),
+            SettingSpec("pump_flow", "Fuel pump size", "choice", NEO_PUMPS.mapIndexed { i, n -> i to "$n ml" },
+                help = "Must match the pump that is fitted."),
+        ).filter { it.key in state.settings }
+        val refuel = SettingSpec("reset_fuel", "Heater's fuel level", "action", button = "Set to full",
+            help = "Tells the heater its tank has just been filled.")
+        return Capabilities(modes = listOf("level", "temperature", "ventilation", "cleaning"), tempRange = range,
+            settings = if (state.altitude == null) specs else specs + refuel,
+            timers = TimerSpec(7, perDay = true, once = true, reported = false))
+    }
 
     // -- parsing ------------------------------------------------------------
     override fun parse(frame: ByteArray): Boolean {
@@ -160,6 +239,11 @@ class NeoProtocol(
             val head = frame.u(0)
             if (head == 0x5A && frame.size == 39) {
                 parseStatus(frame)
+                asked += 1
+                if (asked % REFRESH_EVERY == 0) {           // buttons on the heater change these too
+                    queue(startup(0x5C, true))
+                    queue(startup(0x5D, true))
+                }
                 return true
             }
             if (head == 0x5C && frame.size >= 6) {
@@ -168,16 +252,20 @@ class NeoProtocol(
                 val hi = frame.u(5)
                 if (lo in 1 until hi && hi <= 99) range = lo to hi
                 if (frame.size >= 17) parseConfig(frame)
+                if (frame.size >= 23) {                      // a warning only: a stop must always go out
+                    val own = (frame.u16(17).toLong() shl 16) or frame.u16(19).toLong()
+                    problem = if (own == 0L || own == FACTORY_PASSWORD || own == (password and 0xFFFFFFFFL)) null else NEO_PASSWORD_PROBLEM
+                }
             } else if (head == 0xA5 && frame.size >= 8) {
                 if (frame.u(4) in RUN_TYPES) {
                     state.mode = RUN_TYPES[frame.u(4)]
                     if (frame.u(4) == 2) state.setTemp = frame.u(5).toDouble() else noteLevel(frame.u(5))
                 }
-                state.altitude = (frame.u(6) shl 8) or frame.u(7)
+                lastTarget = frame.u(5)
+                altSetting = frame.u16(6)
+                noteAltitude(measured ?: frame.u16(6))
             } else if (head == 0x5D) {
-                state.info["Board info"] = frame.copyOfRange(2, frame.size - 2).joinToString(" ") {
-                    (it.toInt() and 0xFF).toString(16).padStart(2, '0')
-                }
+                parseBoard(frame)
             }
         } catch (e: IndexOutOfBoundsException) {
             return false
@@ -185,7 +273,6 @@ class NeoProtocol(
         return false
     }
 
-    /** Config bytes 13-16 of the 5C 16 reply, for display only: this app never writes the config back. */
     private fun parseConfig(f: ByteArray) {
         if ((13..16).all { f.u(it) == 0 }) return          // an unpopulated reply: nothing to show
         val info = state.info
@@ -193,6 +280,37 @@ class NeoProtocol(
         info["Auto start/stop"] = when (f.u(14)) { 0 -> "Off"; 1 -> "On"; else -> "Unknown (${f.u(14)})" }
         info["Tank"] = choice(f.u(15), NEO_TANKS, "L")
         info["Pump flow"] = choice(f.u(16), NEO_PUMPS, "ml")
+        info["Fuel type"] = NEO_FUELS[f.u(3)] ?: "Unknown (${f.u(3)})"
+        info["Pump range"] = "${f.u(6) / 10.0} to ${f.u(7) / 10.0} Hz"
+        info["Fan range"] = "${f.u16(8)} to ${f.u16(10)} rpm"
+        info["Glow plug power"] = if (f.u(12) in 1..6) "${65 + 5 * f.u(12)} W" else "Unknown (${f.u(12)})"
+        config = f.copyOf()
+        val st = state.settings
+        st["max_heat"] = if (f.u(13) == 2) 1 else 0
+        st["auto_start_stop"] = if (f.u(14) == 1) 1 else 0
+        for ((key, options) in listOf("neo_tank" to NEO_TANKS, "pump_flow" to NEO_PUMPS)) {
+            val v = f.u(CONFIG_SLOTS.getValue(key))
+            if (v < options.size) st[key] = v else st.remove(key)
+        }
+    }
+
+    private fun parseBoard(f: ByteArray) {
+        val s = state
+        if (f.size < 23) {
+            s.info["Board info"] = f.copyOfRange(2, f.size - 2).joinToString(" ") { it.hex2() }
+            return
+        }
+        boardInfo = f.copyOf()
+        val minutes = (f.u16(11).toLong() shl 16) or f.u16(13).toLong()
+        s.info["Serial number"] = f.copyOfRange(3, 11).joinToString("") { it.hex2() }
+        s.info["Heater run time"] = "${minutes / 60} h ${minutes % 60} min"
+        s.info["Ignitions"] = f.u16(15).toString()
+        s.tempUnit = if (f.u(17) == 1) "C" else "F"      // only what is shown: its messages are in degrees C and metres
+        s.altitudeUnit = if (f.u(18) == 1) "m" else "ft"
+        measured?.let { noteAltitude(it) }
+        s.settings["temp_unit"] = if (f.u(17) != 1) 1 else 0
+        s.settings["altitude_unit"] = if (f.u(18) != 1) 1 else 0
+        s.settings["sound"] = if (f.u(20) == 1) 1 else 0
     }
 
     private fun parseStatus(f: ByteArray) {
@@ -201,10 +319,15 @@ class NeoProtocol(
         s.phaseRaw = raw
         s.phase = NEO_PHASES[raw] ?: "unknown"
         if (raw in NEO_ON_STATES) s.powerOn = true else if (raw in NEO_OFF_STATES) s.powerOn = false
+        if (raw == 160 && (s.settings["auto_start_stop"] ?: 0) != 0) {    // resting: it lights by itself when the room cools
+            s.powerOn = true
+            s.phase = "waiting"
+        }
         val volts = (f.u(5) shl 8) or f.u(6)       // 24 V systems need both bytes; on older units byte 5 is something else
         s.voltage = pyRound1((if (volts <= 320) volts else f.u(6)) / 10.0)
         val runType = f.u(34)
-        if (runType in RUN_TYPES) s.mode = RUN_TYPES[runType]
+        if (runType in RUN_TYPES) lastRun = runType
+        if (runType in RUN_TYPES || s.mode in NEO_EXTRA_MODES) s.mode = RUN_TYPES[lastRun]
         if (s.mode == "temperature") {
             s.setTemp = f.u(15).toDouble()
         } else {
@@ -213,7 +336,8 @@ class NeoProtocol(
         val lv = s.setLevel
         if (s.mode == "level" && lv != null && lv in 1..10) s.info["Level target"] = "${neoLevelTarget(lv)} °C"
         else s.info.remove("Level target")
-        s.altitude = (f.u(32) shl 8) or f.u(33)
+        lastTarget = f.u(15)
+        noteAltitude(f.u16(32))
         s.cabinTemp = f[35].toInt().toDouble()
         val code = if (f.u(4) > 1) f.u(4) - 1 else f.u(4)
         s.errorCode = code
@@ -222,6 +346,12 @@ class NeoProtocol(
             air -> FaultText.of("NEO", code)
             else -> "Fault E${code.toString().padStart(2, '0')}"    // same numbers, but no list for these controllers
         }
+        if (s.phase in NEO_EXTRA_MODES) s.mode = s.phase
+        s.caseTemp = f.u16(18).toShort().toDouble()
+        s.info["Fan speed"] = "${f.u16(7)} rpm"
+        s.info["Fuel pump"] = "${f.u(16) / 10.0} Hz"
+        s.info["Fuel level"] = "${f.u(17)} %"
+        s.info["Glow plug (raw)"] = "${f.u16(11)} / ${f.u16(13)}"      // scale not known
         s.info["Run state (raw)"] = raw.toString()
     }
 }

@@ -132,15 +132,15 @@ class CbffTest {
     }
 
     @Test
-    fun `unit markers are converted when written back`() {
+    fun `unit markers are dropped when written back`() {
         val status = CAPTURED.copyOf()
         status[17] = 0xF1.toByte(); status[20] = 0xF0.toByte()                // °F and metres, each with the marker
         status[status.size - 1] = status.dropLast(1).sumOf { it.toInt() and 0xFF }.toByte()
         val p = CbffProtocol()
         assertTrue(p.parse(status))
-        assertEquals(listOf(128, 129), payload(p, "language", 2).take(2))
-        assertEquals(listOf(128, 128), payload(p, "temp_unit", 0).take(2))
-        assertEquals(listOf(129, 129), payload(p, "altitude_unit", 1).take(2))
+        assertEquals(listOf(0, 1), payload(p, "language", 2).take(2))
+        assertEquals(listOf(0, 0), payload(p, "temp_unit", 0).take(2))
+        assertEquals(listOf(1, 1), payload(p, "altitude_unit", 1).take(2))
     }
 
     @Test
@@ -212,13 +212,13 @@ class CbffTest {
     }
 
     @Test
-    fun `test_fault_code_in_byte16_when_no_family`() {
+    fun `a low byte16 is no fault without a family`() {
         val f = CAPTURED.copyOf()
         f[15] = 0; f[16] = 7
         val p = CbffProtocol()
         p.parse(fixChecksum(f))
-        assertEquals(7, p.state.errorCode)
-        assertEquals("Fan fault", p.state.errorText)
+        assertEquals(0, p.state.errorCode)
+        assertEquals("", p.state.errorText)
     }
 
     @Test
@@ -282,5 +282,25 @@ class CbffTest {
         val p = CbffProtocol(mac = "device-uuid-1234-5678")
         assertNull(p.mac)
         assertFalse(p.encrypt)
+    }
+
+    private fun with(vararg at: Pair<Int, Int>): CbffProtocol {
+        val f = CAPTURED.copyOf()
+        for ((i, v) in at) f[i] = v.toByte()
+        return CbffProtocol().also { assertTrue(it.parse(fixChecksum(f))) }
+    }
+
+    @Test
+    fun `a dangerous CO reading is never hidden`() {
+        for (raw in listOf(500, 6553, 20000, 65529)) {
+            assertEquals(raw / 10.0, with(27 to (raw and 0xFF), 28 to (raw shr 8)).state.coPpm!!, 0.01)
+        }
+        assertNull(with(27 to 0xFF, 28 to 0xFF).state.coPpm)
+    }
+
+    @Test
+    fun `a Fahrenheit heater reports every temperature in Fahrenheit`() {
+        val s = with(17 to 1, 18 to 68, 19 to 0, 25 to (2120 and 0xFF), 26 to (2120 shr 8)).state
+        assertEquals(20.0, s.cabinTemp); assertEquals(100.0, s.caseTemp)
     }
 }

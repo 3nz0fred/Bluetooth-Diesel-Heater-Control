@@ -65,6 +65,8 @@ object DialMath {
         val dots = if (pending) " …" else ""
         return when {
             mode == "temperature" && target != null -> "Target ${formatTarget(target, unit)}°$dots\nThermostat"
+            mode == "start_stop" && target != null -> "Target ${formatTarget(target, unit)}°$dots\nAuto start/stop"
+            mode == "cleaning" -> "Clean-out"
             mode == "level" && level != null -> "Level $level$dots\nManual"
             mode == "ventilation" -> "Fan only"
             else -> null

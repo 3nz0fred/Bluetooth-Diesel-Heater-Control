@@ -107,7 +107,7 @@ fun Dial(
 ) {
     val t = LocalHeaterTokens.current
     val calm = LocalCalm.current
-    val thermostat = mode == "temperature"
+    val thermostat = mode == "temperature" || mode == "start_stop"
     val valueFrac = fraction(room, range.first, range.last)
     val targetFrac = if (thermostat && target != null) fraction(target, range.first, range.last) else null
     val levelFrac = if (mode == "level" && level != null) fraction(level.toDouble(), levelRange.first, levelRange.last) else null
@@ -116,7 +116,7 @@ fun Dial(
         if (calm) rememberUpdatedState(valueFrac) else animateFloatAsState(valueFrac, tween(500), label = "arc")
     val burning = phase == "running" && mode != "ventilation"
     val intensity = if (level != null) fraction(level.toDouble(), levelRange.first, levelRange.last).coerceIn(0.1f, 1f) else 0.6f
-    val animating = phase == "running" || phase == "ignition" || phase == "cooldown" || phase == "ventilation" || phase == "shutting_down"
+    val animating = phase == "running" || phase == "cleaning" || phase == "ignition" || phase == "cooldown" || phase == "ventilation" || phase == "shutting_down"
     val clock = rememberAnimClock(calm || !animating, speed = if (burning) 0.8f + 0.9f * intensity else 1f)
 
     val desc = buildString {

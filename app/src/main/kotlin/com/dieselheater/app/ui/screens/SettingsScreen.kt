@@ -127,6 +127,7 @@ fun SettingsScreen(vm: HeaterViewModel, wide: Boolean) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HeaterSettings(vm, snap)
+                    HeaterTimersCard(vm, snap)
                     AppearanceSettings(vm, cfg)
                     ProgrammeSettings(vm, cfg)
                 }
@@ -142,6 +143,7 @@ fun SettingsScreen(vm: HeaterViewModel, wide: Boolean) {
         } else {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeaterSettings(vm, snap)
+                HeaterTimersCard(vm, snap)
                 AppearanceSettings(vm, cfg)
                 ConnectionSettings(vm, cfg, snap)
                 NotificationSettings(vm, cfg)
@@ -205,7 +207,7 @@ private fun HeaterSettingRow(vm: HeaterViewModel, spec: SettingSpec, current: In
                     if (next != value) send(next)
                 }
                 Stepper(
-                    if (spec.key == "timer_duration" && value == NO_TIME_LIMIT) "No limit" else value?.toString() ?: "--", { bump(-1) }, { bump(1) }, "setting_${spec.key}", label.lowercase(),
+                    if (spec.key == "timer_duration" && value == 0) "Not set" else if (spec.key == "timer_duration" && value == NO_TIME_LIMIT) "No limit" else value?.toString() ?: "--", { bump(-1) }, { bump(1) }, "setting_${spec.key}", label.lowercase(),
                     canMinus = live && (value == null || value > lo), canPlus = live && (value == null || value < hi),
                 )
             }
@@ -214,8 +216,9 @@ private fun HeaterSettingRow(vm: HeaterViewModel, spec: SettingSpec, current: In
                 ValueButton(value?.let { "%02d:%02d".format((it / 60) % 24, it % 60) } ?: "--:--", "setting_${spec.key}", live) { open = true }
                 if (open) TimeDialog(label, value ?: 0, onPick = { open = false; send(it) }, onDismiss = { open = false })
             }
-            "action" -> TapButton("Sync now", Modifier.width(110.dp).testTag("setting_${spec.key}"), enabled = live, kind = ActionKind.Turbo) {
-                vm.run("sync the clock", "Heater clock set to this phone's time.") { it.setSetting(spec.key, 0) }
+            "action" -> TapButton(spec.button.ifEmpty { "Sync now" }, Modifier.width(110.dp).testTag("setting_${spec.key}"), enabled = live, kind = ActionKind.Turbo) {
+                if (spec.key == "sync_clock") vm.run("sync the clock", "Heater clock set to this phone's time.") { it.setSetting(spec.key, 0) }
+                else vm.run("do that", "$label: sent to the heater.") { it.setSetting(spec.key, 0) }
             }
             else -> Text("Not supported", style = TextStyle(color = LocalHeaterTokens.current.muted, fontSize = 12.sp))
         }
@@ -223,7 +226,7 @@ private fun HeaterSettingRow(vm: HeaterViewModel, spec: SettingSpec, current: In
 }
 
 @Composable
-private fun ValueButton(text: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun ValueButton(text: String, tag: String, enabled: Boolean, onClick: () -> Unit) {
     val t = LocalHeaterTokens.current
     val shape = RoundedCornerShape(10.dp)
     Row(
@@ -239,7 +242,7 @@ private fun ValueButton(text: String, tag: String, enabled: Boolean, onClick: ()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChoiceSheet(title: String, options: List<Pair<Int, String>>, selected: Int?, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+internal fun ChoiceSheet(title: String, options: List<Pair<Int, String>>, selected: Int?, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val t = LocalHeaterTokens.current
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -258,7 +261,7 @@ private fun ChoiceSheet(title: String, options: List<Pair<Int, String>>, selecte
 /** A time of day in minutes since midnight (the heater's own clock). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(title: String, minutes: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+internal fun TimeDialog(title: String, minutes: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val state = rememberTimePickerState((minutes / 60) % 24, minutes % 60, is24Hour = true)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -347,9 +350,10 @@ const val LEAVE_DISCONNECT_WARNING = "The heater keeps running at its current le
 private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>, snap: Snapshot) {
     val poll = cfg.double("poll_interval_s", 1.0)
     val fam = if (snap.link == "connected") snap.family else null
+    val fanFamilies = setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF")
     val fanNative = fam == "ABBA" ||
-        (fam != null && !cfg.bool("fan_only_opt_in") && "ventilation" in snap.caps?.modes.orEmpty())
-    val fanEnabled = !fanNative && (fam == null || fam in setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF"))
+        (fam != null && (!cfg.bool("fan_only_opt_in") || fam !in fanFamilies) && "ventilation" in snap.caps?.modes.orEmpty())
+    val fanEnabled = !fanNative && (fam == null || fam in fanFamilies)
     val fanHelp = when {
         fanNative -> "This heater already supports Fan only natively."
         fam != null && !fanEnabled -> "Not available over Bluetooth on this heater protocol (AirHeaterBLE / Sunster V2.1 boards only)."
@@ -358,6 +362,9 @@ private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement
     SettingsPanel("This app") {
         SettingRow("Reconnect on launch", help = "Connects to the last heater when the app opens.") {
             SettingSwitch(cfg.bool("auto_connect"), { vm.saveConfig(mapOf("auto_connect" to JsonPrimitive(it))) }, "app_auto_connect", "Reconnect on launch")
+        }
+        SettingRow("Sync heater clock automatically", help = "Sets the heater's clock from this phone on connecting and every hour, so its timer starts on time.") {
+            SettingSwitch(cfg.bool("auto_sync_clock"), { vm.saveConfig(mapOf("auto_sync_clock" to JsonPrimitive(it))) }, "app_auto_sync_clock", "Sync heater clock automatically")
         }
         val stay = cfg.bool("background_connection", true)
         SettingRow(

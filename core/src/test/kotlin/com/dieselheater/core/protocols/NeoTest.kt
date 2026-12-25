@@ -191,7 +191,7 @@ class NeoTest {
     }
 
     @Test
-    fun `config bytes 13 to 16 are shown but never written back`() {
+    fun `config bytes 13 to 16 are shown and offered as settings`() {
         val body = ByteArray(20)
         body[2] = 5; body[3] = 35
         val p = NeoProtocol()
@@ -212,8 +212,8 @@ class NeoTest {
         p.parse(frame)
         assertEquals("Unknown (9)", p.state.info["Work mode"])
         assertEquals("Unknown (6)", p.state.info["Tank"])
-        // no new setting is offered: only the existing commands exist
-        assertTrue(p.capabilities().settings.isEmpty())
+        // a value outside the maker's lists is shown but not offered
+        assertEquals(listOf("auto_start_stop", "max_heat"), p.capabilities().settings.map { it.key })
     }
 
     @Test
