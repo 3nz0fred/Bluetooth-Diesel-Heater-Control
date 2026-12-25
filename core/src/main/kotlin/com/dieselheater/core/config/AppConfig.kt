@@ -27,18 +27,19 @@ private val OLD_THEMES = mapOf(
     "glass_light" to listOf("light", "ember", "glass"),
 )
 private val BOOLS = setOf(
-    "track_fuel_soot",
+    "track_fuel_soot", "label_fuel", "label_soot", "clock_12h",
     "auto_connect", "auto_sync_clock", "fan_only_opt_in",
     "burn_off_on_start", "burn_off_on_stop",
     "calm_visuals", "battery_prompt_shown", "background_connection", "diagnostics_log", "update_check",
     "notify_alerts", "notify_status", "notify_link", "notify_faults", "notify_fuel", "notify_programme",
 )
+private val UNITS = setOf("", "metric", "imperial", "us")
 private val LEAVE_MODES = setOf("finish", "disconnect")
 private val FUEL_TYPES = setOf("diesel", "red_diesel", "winter_diesel", "kerosene", "hvo")
 private val INT_RANGES = mapOf(
     "burn_off_minutes" to (1 to 60), "turbo_minutes" to (0 to 240), "low_fuel_pct" to (5 to 50),
 )
-private val TEXT_KEYS = setOf("mac_override", "last_device", "last_device_name", "hints_dismissed")
+private val TEXT_KEYS = setOf("mac_override", "last_device", "last_device_name", "last_device_advert", "hints_dismissed")
 
 private fun String.pyStrip(): String = trim { it.isWhitespace() }
 
@@ -87,10 +88,15 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             "pin" to JsonPrimitive(1234),
             "neo_password" to JsonPrimitive(100000000),
             "mac_override" to JsonPrimitive(""),
+            "units" to JsonPrimitive(""),             // what this app shows; "": temperatures as the heater, fuel in litres
+            "clock_12h" to JsonPrimitive(false),      // show times as 1:05 PM; the heater is always sent 24-hour time
+            "label_fuel" to JsonPrimitive(true),      // the fuel estimate on the heater picture
+            "label_soot" to JsonPrimitive(true),      // the soot estimate on the heater picture
             "auto_connect" to JsonPrimitive(true),
             "auto_sync_clock" to JsonPrimitive(true), // set the heater's clock from this phone on each connection
             "last_device" to JsonPrimitive(""),
             "last_device_name" to JsonPrimitive(""),
+            "last_device_advert" to JsonPrimitive(""), // its maker data: reconnecting may not see an advertisement
             "poll_interval_s" to JsonPrimitive(1.0),
             "fan_only_opt_in" to JsonPrimitive(false), // experimental fan-only on boards not known to support it
             "burn_off_minutes" to JsonPrimitive(10),
@@ -127,6 +133,8 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
                     return if (p != null && p.isString && p.content in THEMES) value else current
                 key in LOOK ->
                     return if (p != null && p.isString && p.content in LOOK.getValue(key)) value else current
+                key == "units" ->
+                    return if (p != null && p.isString && p.content in UNITS) value else current
                 key == "fuel_type" ->
                     return if (p != null && p.isString && p.content in FUEL_TYPES) value else current
                 key == "background_leave_mode" ->
@@ -200,10 +208,15 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     val pin get() = (effective("pin") as JsonPrimitive).int
     val neoPassword get() = (effective("neo_password") as JsonPrimitive).long
     val macOverride get() = str("mac_override")
+    val units get() = str("units")
+    val clock12h get() = flag("clock_12h")
+    val labelFuel get() = flag("label_fuel")
+    val labelSoot get() = flag("label_soot")
     val autoConnect get() = flag("auto_connect")
     val autoSyncClock get() = flag("auto_sync_clock")
     val lastDevice get() = str("last_device")
     val lastDeviceName get() = str("last_device_name")
+    val lastDeviceAdvert get() = str("last_device_advert")
     val pollIntervalS get() = num("poll_interval_s")
     val fanOnlyOptIn get() = flag("fan_only_opt_in")
     val burnOffMinutes get() = (effective("burn_off_minutes") as JsonPrimitive).int

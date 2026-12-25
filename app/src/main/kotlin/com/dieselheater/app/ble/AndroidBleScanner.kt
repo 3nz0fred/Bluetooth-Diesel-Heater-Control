@@ -35,8 +35,9 @@ class AndroidBleScanner(private val context: Context) : BleScanner {
                 null
             }
             val uuids = record?.serviceUuids.orEmpty().map { it.uuid.toString().lowercase() }.toSet()
-            found.merge(address, ScanHit(address, name, r.rssi, uuids)) { old, new ->
-                ScanHit(address, new.name ?: old.name, new.rssi, old.serviceUuids + new.serviceUuids)
+            val maker = record?.manufacturerSpecificData?.let { d -> (0 until d.size()).associate { d.keyAt(it) to d.valueAt(it) } }.orEmpty()
+            found.merge(address, ScanHit(address, name, r.rssi, uuids, advertHex(maker))) { old, new ->
+                ScanHit(address, new.name ?: old.name, new.rssi, old.serviceUuids + new.serviceUuids, new.advert.ifEmpty { old.advert })
             }
         }
 

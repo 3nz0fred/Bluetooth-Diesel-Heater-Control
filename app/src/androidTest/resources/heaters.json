@@ -1,0 +1,2694 @@
+{
+ "plain": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "Older AA66"
+  },
+  "family": "AA66",
+  "family_label": "Older AA66",
+  "controls_locked": null,
+  "stop_only": null,
+  "open_modes": [
+   "level",
+   "temperature"
+  ],
+  "state": {
+   "power_on": true,
+   "phase": "running",
+   "phase_raw": 3,
+   "mode": "temperature",
+   "set_level": 1,
+   "set_temp": 24,
+   "gear": null,
+   "cabin_temp": 23,
+   "case_temp": 105,
+   "voltage": 13.7,
+   "altitude": 100,
+   "altitude_unit": null,
+   "temp_unit": null,
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {},
+   "info": {},
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": null,
+   "glow_on": null
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature"
+   ],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    8,
+    36
+   ],
+   "absolute_level": true,
+   "supports_priming": false,
+   "settings": [],
+   "timers": null,
+   "prime_faults": [],
+   "credential": "pin",
+   "pin_change": "First put the heater's own controller in Bluetooth pairing mode (see its manual).",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": 100,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "enc": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "AA66 encrypted"
+  },
+  "family": "AA66-enc",
+  "family_label": "AA66 encrypted",
+  "controls_locked": null,
+  "stop_only": null,
+  "open_modes": [
+   "level",
+   "temperature"
+  ],
+  "state": {
+   "power_on": true,
+   "phase": "running",
+   "phase_raw": 3,
+   "mode": "temperature",
+   "set_level": 5,
+   "set_temp": 25,
+   "gear": null,
+   "cabin_temp": 20.0,
+   "case_temp": 216,
+   "voltage": 13.0,
+   "altitude": 0,
+   "altitude_unit": null,
+   "temp_unit": "C",
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {
+    "language": 3,
+    "temp_unit": 0,
+    "tank_volume": 1,
+    "auto_start_stop": 1,
+    "temp_offset": 0,
+    "backlight": 100,
+    "timer_enabled": 0,
+    "pump_type": 1,
+    "timer_start": 330,
+    "timer_duration": 0
+   },
+   "info": {
+    "Heater clock": "19:14",
+    "Mainboard version": "0"
+   },
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": null,
+   "glow_on": null
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature"
+   ],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    8,
+    36
+   ],
+   "absolute_level": true,
+   "supports_priming": false,
+   "settings": [
+    {
+     "key": "temp_unit",
+     "label": "Temperature unit",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "°C"
+      ],
+      [
+       1,
+       "°F"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "language",
+     "label": "Voice / display language",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "English"
+      ],
+      [
+       1,
+       "Chinese"
+      ],
+      [
+       2,
+       "Russian"
+      ],
+      [
+       3,
+       "Silent"
+      ],
+      [
+       4,
+       "German"
+      ],
+      [
+       5,
+       "Turkish"
+      ],
+      [
+       6,
+       "Korean"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "tank_volume",
+     "label": "Fuel tank volume",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "Off"
+      ],
+      [
+       1,
+       "5 L"
+      ],
+      [
+       2,
+       "10 L"
+      ],
+      [
+       3,
+       "15 L"
+      ],
+      [
+       4,
+       "20 L"
+      ],
+      [
+       5,
+       "25 L"
+      ],
+      [
+       6,
+       "30 L"
+      ],
+      [
+       7,
+       "35 L"
+      ],
+      [
+       8,
+       "40 L"
+      ],
+      [
+       9,
+       "45 L"
+      ],
+      [
+       10,
+       "50 L"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "pump_type",
+     "label": "Fuel pump type",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "16 µl"
+      ],
+      [
+       1,
+       "22 µl"
+      ],
+      [
+       2,
+       "28 µl"
+      ],
+      [
+       3,
+       "32 µl"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "temp_offset",
+     "label": "Temperature sensor offset",
+     "kind": "int",
+     "options": null,
+     "min": -9,
+     "max": 9,
+     "experimental": false,
+     "help": "Calibrates the room-temperature reading.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": "C"
+    },
+    {
+     "key": "auto_start_stop",
+     "label": "Auto start / stop",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Heater stops when the room is warm and restarts when it cools.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "backlight",
+     "label": "Display backlight",
+     "kind": "choice",
+     "options": [
+      [
+       255,
+       "Off"
+      ],
+      [
+       1,
+       "1"
+      ],
+      [
+       2,
+       "2"
+      ],
+      [
+       3,
+       "3"
+      ],
+      [
+       4,
+       "4"
+      ],
+      [
+       5,
+       "5"
+      ],
+      [
+       6,
+       "6"
+      ],
+      [
+       7,
+       "7"
+      ],
+      [
+       8,
+       "8"
+      ],
+      [
+       9,
+       "9"
+      ],
+      [
+       10,
+       "10"
+      ],
+      [
+       20,
+       "20"
+      ],
+      [
+       30,
+       "30"
+      ],
+      [
+       40,
+       "40"
+      ],
+      [
+       50,
+       "50"
+      ],
+      [
+       60,
+       "60"
+      ],
+      [
+       70,
+       "70"
+      ],
+      [
+       80,
+       "80"
+      ],
+      [
+       90,
+       "90"
+      ],
+      [
+       100,
+       "100"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": true,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "timer_start",
+     "label": "Timer start time",
+     "kind": "time",
+     "options": null,
+     "min": 0,
+     "max": 1439,
+     "experimental": true,
+     "help": "Every day at this time. Changing it also sets the heater's clock.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "timer_duration",
+     "label": "Timer run time (minutes)",
+     "kind": "int",
+     "options": null,
+     "min": 0,
+     "max": 600,
+     "experimental": true,
+     "help": "Set one: with 0 some heaters never start, and others run until you stop them.",
+     "step": 30,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "timer_enabled",
+     "label": "Timer enabled",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": true,
+     "help": "No run time is set, so this heater may never start. Set one first.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "sync_clock",
+     "label": "Sync heater clock to PC",
+     "kind": "action",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    }
+   ],
+   "timers": null,
+   "prime_faults": [],
+   "credential": "pin",
+   "pin_change": "First put the heater's own controller in Bluetooth pairing mode (see its manual).",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": true
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": 0,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "v21": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "Sunster V2.1"
+  },
+  "family": "CBFF",
+  "family_label": "Sunster V2.1",
+  "controls_locked": null,
+  "stop_only": null,
+  "open_modes": [
+   "level",
+   "temperature",
+   "ventilation",
+   "boost"
+  ],
+  "state": {
+   "power_on": true,
+   "phase": "running",
+   "phase_raw": 3,
+   "mode": "temperature",
+   "set_level": null,
+   "set_temp": 21,
+   "gear": null,
+   "cabin_temp": 19,
+   "case_temp": 0.0,
+   "voltage": 12.7,
+   "altitude": 330,
+   "altitude_unit": "ft",
+   "temp_unit": "C",
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": 0.0,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {
+    "altitude_unit": 1,
+    "temp_unit": 0,
+    "temp_offset": 0,
+    "language": 0,
+    "rf433": 0,
+    "backlight": 10,
+    "startup_temp_diff": 2,
+    "shutdown_temp_diff": 2,
+    "wifi": 1,
+    "auto_start_stop": 0
+   },
+   "info": {
+    "Hardware version": "1",
+    "Software version": "0",
+    "Run state (raw)": "2",
+    "Run step (raw)": "3",
+    "Fault family": "TY"
+   },
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": null,
+   "glow_on": null
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature",
+    "ventilation",
+    "boost"
+   ],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    8,
+    36
+   ],
+   "absolute_level": true,
+   "supports_priming": false,
+   "settings": [
+    {
+     "key": "temp_unit",
+     "label": "Temperature unit",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "°C"
+      ],
+      [
+       1,
+       "°F"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "altitude_unit",
+     "label": "Altitude unit",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "Metres"
+      ],
+      [
+       1,
+       "Feet"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "language",
+     "label": "Voice / display language",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "Off"
+      ],
+      [
+       1,
+       "English"
+      ],
+      [
+       2,
+       "Chinese"
+      ],
+      [
+       3,
+       "Russian"
+      ],
+      [
+       4,
+       "German"
+      ],
+      [
+       5,
+       "Turkish"
+      ],
+      [
+       6,
+       "Korean"
+      ],
+      [
+       7,
+       "French"
+      ],
+      [
+       8,
+       "Polish"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "temp_offset",
+     "label": "Temperature sensor offset",
+     "kind": "int",
+     "options": null,
+     "min": -15,
+     "max": 15,
+     "experimental": false,
+     "help": "Calibrates the room-temperature reading.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": "C"
+    },
+    {
+     "key": "auto_start_stop",
+     "label": "Auto start / stop",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Heater stops when the room is warm and restarts when it cools.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "startup_temp_diff",
+     "label": "Restart below target by",
+     "kind": "int",
+     "options": null,
+     "min": 1,
+     "max": 10,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": "C"
+    },
+    {
+     "key": "shutdown_temp_diff",
+     "label": "Stop above target by",
+     "kind": "int",
+     "options": null,
+     "min": 0,
+     "max": 10,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": "C"
+    },
+    {
+     "key": "backlight",
+     "label": "Display backlight",
+     "kind": "int",
+     "options": null,
+     "min": 0,
+     "max": 10,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "rf433",
+     "label": "433 MHz remote",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "sync_clock",
+     "label": "Sync heater clock to PC",
+     "kind": "action",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    }
+   ],
+   "timers": null,
+   "prime_faults": [],
+   "credential": "pin",
+   "pin_change": "First put the heater's own controller in Bluetooth pairing mode (see its manual).",
+   "factory_reset": true,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": 330,
+   "altitude_unit": "ft",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "neo": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "Neo"
+  },
+  "family": "NEO",
+  "family_label": "Neo",
+  "controls_locked": null,
+  "stop_only": null,
+  "open_modes": [
+   "level",
+   "temperature",
+   "ventilation",
+   "cleaning"
+  ],
+  "state": {
+   "power_on": false,
+   "phase": "off",
+   "phase_raw": 0,
+   "mode": "level",
+   "set_level": 5,
+   "set_temp": null,
+   "gear": null,
+   "cabin_temp": 19,
+   "case_temp": 0,
+   "voltage": 12.6,
+   "altitude": 0,
+   "altitude_unit": null,
+   "temp_unit": null,
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {
+    "max_heat": 0,
+    "auto_start_stop": 0,
+    "neo_fuel": 1,
+    "neo_pump_min": 10,
+    "neo_pump_max": 55,
+    "neo_fan_min": 1500,
+    "neo_fan_max": 4500,
+    "neo_glow": 3,
+    "neo_tank": 1,
+    "pump_flow": 1
+   },
+   "info": {
+    "Work mode": "Normal",
+    "Auto start/stop": "Off",
+    "Tank": "7 L",
+    "Pump flow": "22 ml",
+    "Fuel type": "Diesel",
+    "Pump range": "1.0 to 5.5 Hz",
+    "Fan range": "1500 to 4500 rpm",
+    "Glow plug power": "80 W",
+    "Level target": "20 °C",
+    "Fan speed": "0 rpm",
+    "Fuel pump": "0.0 Hz",
+    "Fuel level": "0 %",
+    "Glow plug (raw)": "0 / 0",
+    "Run state (raw)": "0"
+   },
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": false,
+   "glow_on": null
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature",
+    "ventilation",
+    "cleaning"
+   ],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    8,
+    36
+   ],
+   "absolute_level": true,
+   "supports_priming": false,
+   "settings": [
+    {
+     "key": "auto_start_stop",
+     "label": "Auto start / stop",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "In Thermostat mode the heater stops when the room is warm and restarts when it cools.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "max_heat",
+     "label": "Maximum heat",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Lets the heater run at its highest output.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_tank",
+     "label": "Fuel tank volume",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "5 L"
+      ],
+      [
+       1,
+       "7 L"
+      ],
+      [
+       2,
+       "9 L"
+      ],
+      [
+       3,
+       "10 L"
+      ],
+      [
+       4,
+       "15 L"
+      ],
+      [
+       5,
+       "20 L"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "pump_flow",
+     "label": "Fuel pump size",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "16 ml"
+      ],
+      [
+       1,
+       "22 ml"
+      ],
+      [
+       2,
+       "28 ml"
+      ],
+      [
+       3,
+       "32 ml"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Must match the pump that is fitted.",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_fuel",
+     "label": "Fuel",
+     "kind": "choice",
+     "options": [
+      [
+       1,
+       "Diesel"
+      ],
+      [
+       2,
+       "Petrol"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_glow",
+     "label": "Glow plug power",
+     "kind": "choice",
+     "options": [
+      [
+       1,
+       "70 W"
+      ],
+      [
+       2,
+       "75 W"
+      ],
+      [
+       3,
+       "80 W"
+      ],
+      [
+       4,
+       "85 W"
+      ],
+      [
+       5,
+       "90 W"
+      ],
+      [
+       6,
+       "95 W"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_pump_min",
+     "label": "Lowest pump speed (Hz)",
+     "kind": "int",
+     "options": null,
+     "min": 8,
+     "max": 35,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 10,
+     "unit": ""
+    },
+    {
+     "key": "neo_pump_max",
+     "label": "Highest pump speed (Hz)",
+     "kind": "int",
+     "options": null,
+     "min": 20,
+     "max": 90,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 10,
+     "unit": ""
+    },
+    {
+     "key": "neo_fan_min",
+     "label": "Lowest fan speed (rpm)",
+     "kind": "int",
+     "options": null,
+     "min": 1300,
+     "max": 3200,
+     "experimental": false,
+     "help": "",
+     "step": 50,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_fan_max",
+     "label": "Highest fan speed (rpm)",
+     "kind": "int",
+     "options": null,
+     "min": 3200,
+     "max": 5000,
+     "experimental": false,
+     "help": "",
+     "step": 50,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "reset_fuel",
+     "label": "Heater's fuel level",
+     "kind": "action",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Tells the heater its tank has just been filled.",
+     "step": 1,
+     "button": "Set to full",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    }
+   ],
+   "timers": {
+    "count": 7,
+    "per_day": true,
+    "fixed": false,
+    "choose_days": false,
+    "once": true,
+    "run_time": false,
+    "run_step": 1,
+    "minute_step": 1,
+    "modes": [],
+    "reported": false
+   },
+   "prime_faults": [],
+   "credential": "password",
+   "pin_change": "",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": 0,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "neo_pw": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "Neo, other password"
+  },
+  "family": "NEO",
+  "family_label": "Neo, other password",
+  "controls_locked": null,
+  "stop_only": "This heater has its own password. Enter it in Settings, then reconnect.",
+  "open_modes": [],
+  "state": {
+   "power_on": false,
+   "phase": "off",
+   "phase_raw": 0,
+   "mode": "level",
+   "set_level": 5,
+   "set_temp": null,
+   "gear": null,
+   "cabin_temp": 19,
+   "case_temp": 0,
+   "voltage": 12.6,
+   "altitude": 0,
+   "altitude_unit": null,
+   "temp_unit": null,
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {
+    "max_heat": 0,
+    "auto_start_stop": 0,
+    "neo_fuel": 1,
+    "neo_pump_min": 10,
+    "neo_pump_max": 55,
+    "neo_fan_min": 1500,
+    "neo_fan_max": 4500,
+    "neo_glow": 3,
+    "neo_tank": 1,
+    "pump_flow": 1
+   },
+   "info": {
+    "Work mode": "Normal",
+    "Auto start/stop": "Off",
+    "Tank": "7 L",
+    "Pump flow": "22 ml",
+    "Fuel type": "Diesel",
+    "Pump range": "1.0 to 5.5 Hz",
+    "Fan range": "1500 to 4500 rpm",
+    "Glow plug power": "80 W",
+    "Level target": "20 °C",
+    "Fan speed": "0 rpm",
+    "Fuel pump": "0.0 Hz",
+    "Fuel level": "0 %",
+    "Glow plug (raw)": "0 / 0",
+    "Run state (raw)": "0"
+   },
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": false,
+   "glow_on": null
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature",
+    "ventilation",
+    "cleaning"
+   ],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    8,
+    36
+   ],
+   "absolute_level": true,
+   "supports_priming": false,
+   "settings": [
+    {
+     "key": "auto_start_stop",
+     "label": "Auto start / stop",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "In Thermostat mode the heater stops when the room is warm and restarts when it cools.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "max_heat",
+     "label": "Maximum heat",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Lets the heater run at its highest output.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_tank",
+     "label": "Fuel tank volume",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "5 L"
+      ],
+      [
+       1,
+       "7 L"
+      ],
+      [
+       2,
+       "9 L"
+      ],
+      [
+       3,
+       "10 L"
+      ],
+      [
+       4,
+       "15 L"
+      ],
+      [
+       5,
+       "20 L"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "pump_flow",
+     "label": "Fuel pump size",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "16 ml"
+      ],
+      [
+       1,
+       "22 ml"
+      ],
+      [
+       2,
+       "28 ml"
+      ],
+      [
+       3,
+       "32 ml"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Must match the pump that is fitted.",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_fuel",
+     "label": "Fuel",
+     "kind": "choice",
+     "options": [
+      [
+       1,
+       "Diesel"
+      ],
+      [
+       2,
+       "Petrol"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_glow",
+     "label": "Glow plug power",
+     "kind": "choice",
+     "options": [
+      [
+       1,
+       "70 W"
+      ],
+      [
+       2,
+       "75 W"
+      ],
+      [
+       3,
+       "80 W"
+      ],
+      [
+       4,
+       "85 W"
+      ],
+      [
+       5,
+       "90 W"
+      ],
+      [
+       6,
+       "95 W"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_pump_min",
+     "label": "Lowest pump speed (Hz)",
+     "kind": "int",
+     "options": null,
+     "min": 8,
+     "max": 35,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 10,
+     "unit": ""
+    },
+    {
+     "key": "neo_pump_max",
+     "label": "Highest pump speed (Hz)",
+     "kind": "int",
+     "options": null,
+     "min": 20,
+     "max": 90,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 10,
+     "unit": ""
+    },
+    {
+     "key": "neo_fan_min",
+     "label": "Lowest fan speed (rpm)",
+     "kind": "int",
+     "options": null,
+     "min": 1300,
+     "max": 3200,
+     "experimental": false,
+     "help": "",
+     "step": 50,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "neo_fan_max",
+     "label": "Highest fan speed (rpm)",
+     "kind": "int",
+     "options": null,
+     "min": 3200,
+     "max": 5000,
+     "experimental": false,
+     "help": "",
+     "step": 50,
+     "button": "",
+     "confirm": "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?",
+     "group": "installer",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "reset_fuel",
+     "label": "Heater's fuel level",
+     "kind": "action",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Tells the heater its tank has just been filled.",
+     "step": 1,
+     "button": "Set to full",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    }
+   ],
+   "timers": {
+    "count": 7,
+    "per_day": true,
+    "fixed": false,
+    "choose_days": false,
+    "once": true,
+    "run_time": false,
+    "run_step": 1,
+    "minute_step": 1,
+    "modes": [],
+    "reported": false
+   },
+   "prime_faults": [],
+   "credential": "password",
+   "pin_change": "",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": 0,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "hg": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "HeatGenie"
+  },
+  "family": "HEATGENIE",
+  "family_label": "HeatGenie",
+  "controls_locked": null,
+  "stop_only": null,
+  "open_modes": [
+   "level",
+   "temperature",
+   "start_stop",
+   "ventilation"
+  ],
+  "state": {
+   "power_on": false,
+   "phase": "standby",
+   "phase_raw": 5,
+   "mode": "level",
+   "set_level": 5,
+   "set_temp": 16.0,
+   "gear": null,
+   "cabin_temp": 21.0,
+   "case_temp": 207.6,
+   "voltage": 11.4,
+   "altitude": null,
+   "altitude_unit": "m",
+   "temp_unit": "C",
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {
+    "temp_unit": 0,
+    "prime_seconds": 20,
+    "startup_temp_diff": 5
+   },
+   "info": {
+    "Fuel pump": "3.3 Hz",
+    "Fan speed": "2955 rpm",
+    "Glow plug": "0.0 W"
+   },
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": false,
+   "glow_on": false
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature",
+    "start_stop",
+    "ventilation"
+   ],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    10,
+    40
+   ],
+   "absolute_level": true,
+   "supports_priming": true,
+   "settings": [
+    {
+     "key": "temp_unit",
+     "label": "Temperature unit",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "°C"
+      ],
+      [
+       1,
+       "°F"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "prime_seconds",
+     "label": "Priming time (seconds)",
+     "kind": "int",
+     "options": null,
+     "min": 20,
+     "max": 120,
+     "experimental": false,
+     "help": "How long Prime pump runs. Goes back to 20 when you reconnect.",
+     "step": 10,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "sync_clock",
+     "label": "Sync heater clock to PC",
+     "kind": "action",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    }
+   ],
+   "timers": null,
+   "prime_faults": [
+    128,
+    512
+   ],
+   "credential": "",
+   "pin_change": "",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": null,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "hg_fault": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "HeatGenie fault"
+  },
+  "family": "HEATGENIE",
+  "family_label": "HeatGenie fault",
+  "controls_locked": null,
+  "stop_only": "Clear the heater's fault first.",
+  "open_modes": [],
+  "state": {
+   "power_on": false,
+   "phase": "fault",
+   "phase_raw": 6,
+   "mode": "level",
+   "set_level": 5,
+   "set_temp": 16.0,
+   "gear": null,
+   "cabin_temp": 21.0,
+   "case_temp": 207.6,
+   "voltage": 11.4,
+   "altitude": null,
+   "altitude_unit": "m",
+   "temp_unit": "C",
+   "error_code": 4,
+   "error_text": "E03 - Ignition plug fault",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {
+    "temp_unit": 0,
+    "prime_seconds": 20,
+    "startup_temp_diff": 5
+   },
+   "info": {
+    "Fuel pump": "3.3 Hz",
+    "Fan speed": "2955 rpm",
+    "Glow plug": "0.0 W"
+   },
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": false,
+   "glow_on": false
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature",
+    "start_stop",
+    "ventilation"
+   ],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    10,
+    40
+   ],
+   "absolute_level": true,
+   "supports_priming": true,
+   "settings": [
+    {
+     "key": "temp_unit",
+     "label": "Temperature unit",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "°C"
+      ],
+      [
+       1,
+       "°F"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "prime_seconds",
+     "label": "Priming time (seconds)",
+     "kind": "int",
+     "options": null,
+     "min": 20,
+     "max": 120,
+     "experimental": false,
+     "help": "How long Prime pump runs. Goes back to 20 when you reconnect.",
+     "step": 10,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "sync_clock",
+     "label": "Sync heater clock to PC",
+     "kind": "action",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    }
+   ],
+   "timers": null,
+   "prime_faults": [
+    128,
+    512
+   ],
+   "credential": "",
+   "pin_change": "",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": null,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "fdik": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "FDIK"
+  },
+  "family": "FDIK",
+  "family_label": "FDIK",
+  "controls_locked": null,
+  "stop_only": null,
+  "open_modes": [
+   "level",
+   "temperature"
+  ],
+  "state": {
+   "power_on": false,
+   "phase": "standby",
+   "phase_raw": 0,
+   "mode": null,
+   "set_level": null,
+   "set_temp": null,
+   "gear": null,
+   "cabin_temp": 20,
+   "case_temp": null,
+   "voltage": 12,
+   "altitude": null,
+   "altitude_unit": null,
+   "temp_unit": "C",
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {},
+   "info": {},
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": null,
+   "glow_on": null
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature"
+   ],
+   "level_range": [
+    1,
+    6
+   ],
+   "level_step": 1,
+   "temp_range": [
+    8,
+    36
+   ],
+   "absolute_level": false,
+   "supports_priming": false,
+   "settings": [
+    {
+     "key": "fuel_pump",
+     "label": "Fuel pump",
+     "kind": "action",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Fills the fuel line, like the pump button in the heater's own app. The heater doesn't report whether its pump is running, so stay beside it.",
+     "step": 1,
+     "button": "Press",
+     "confirm": "The app can't see or stop the pump once it runs. Are you beside the heater, able to switch it off?",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    }
+   ],
+   "timers": null,
+   "prime_faults": [],
+   "credential": "",
+   "pin_change": "",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": null,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "cc": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "HeaterCC"
+  },
+  "family": "ABBA",
+  "family_label": "HeaterCC",
+  "controls_locked": null,
+  "stop_only": null,
+  "open_modes": [
+   "level",
+   "temperature",
+   "ventilation"
+  ],
+  "state": {
+   "power_on": true,
+   "phase": "running",
+   "phase_raw": 1,
+   "mode": "temperature",
+   "set_level": null,
+   "set_temp": 15,
+   "gear": null,
+   "cabin_temp": 7,
+   "case_temp": 226,
+   "voltage": 12,
+   "altitude": 0,
+   "altitude_unit": "m",
+   "temp_unit": "C",
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {
+    "auto_start_stop": 0,
+    "temp_unit": 0,
+    "altitude_unit": 0,
+    "high_altitude": 0
+   },
+   "info": {},
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": null,
+   "glow_on": null
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature",
+    "ventilation"
+   ],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    5,
+    40
+   ],
+   "absolute_level": false,
+   "supports_priming": false,
+   "settings": [
+    {
+     "key": "temp_unit",
+     "label": "Temperature unit",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "°C"
+      ],
+      [
+       1,
+       "°F"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "altitude_unit",
+     "label": "Altitude unit",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "Metres"
+      ],
+      [
+       1,
+       "Feet"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "auto_start_stop",
+     "label": "Auto start / stop",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Heater stops when the room is warm and restarts when it cools.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "high_altitude",
+     "label": "High-altitude mode",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Adjusts fuel/air mix for thin air.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "sync_clock",
+     "label": "Sync heater clock to PC",
+     "kind": "action",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    }
+   ],
+   "timers": null,
+   "prime_faults": [],
+   "credential": "",
+   "pin_change": "",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": 0,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "hc": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "Hcalory MVP2.3"
+  },
+  "family": "HCALORY2",
+  "family_label": "Hcalory MVP2.3",
+  "controls_locked": null,
+  "stop_only": null,
+  "open_modes": [
+   "level",
+   "temperature"
+  ],
+  "state": {
+   "power_on": true,
+   "phase": "running",
+   "phase_raw": 133,
+   "mode": "temperature",
+   "set_level": null,
+   "set_temp": 70.0,
+   "gear": null,
+   "cabin_temp": 56.0,
+   "case_temp": 414.0,
+   "voltage": 12.0,
+   "altitude": 0,
+   "altitude_unit": "m",
+   "temp_unit": "C",
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {
+    "auto_start_stop": 0,
+    "temp_unit": 0,
+    "high_altitude": 0,
+    "altitude_unit": 0,
+    "altitude_correction": 0
+   },
+   "info": {},
+   "timers": null,
+   "scenes": [
+    {
+     "id": 1,
+     "temp": 20,
+     "diff": 3
+    },
+    {
+     "id": 2,
+     "temp": 22,
+     "diff": 2
+    }
+   ],
+   "scene": null,
+   "pump_on": null,
+   "glow_on": false
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature",
+    "ventilation",
+    "cleaning"
+   ],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    0,
+    40
+   ],
+   "absolute_level": true,
+   "supports_priming": false,
+   "settings": [
+    {
+     "key": "temp_unit",
+     "label": "Temperature unit",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "°C"
+      ],
+      [
+       1,
+       "°F"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "auto_start_stop",
+     "label": "Auto start / stop",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Heater stops when the room is warm and restarts when it cools.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "high_altitude",
+     "label": "High-altitude mode",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Adjusts fuel/air mix for thin air.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "altitude_unit",
+     "label": "Altitude unit",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "Metres"
+      ],
+      [
+       1,
+       "Feet"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "altitude_correction",
+     "label": "Altitude correction",
+     "kind": "int",
+     "options": null,
+     "min": -3000,
+     "max": 3000,
+     "experimental": false,
+     "help": "",
+     "step": 100,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": "m"
+    }
+   ],
+   "timers": null,
+   "prime_faults": [],
+   "credential": "pin",
+   "pin_change": "The heater takes a new PIN once this app has signed in with the old one.",
+   "factory_reset": false,
+   "scenes": {
+    "count": 2,
+    "temp": [
+     0,
+     40
+    ],
+    "diff": [
+     2,
+     10
+    ]
+   },
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": 0,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "mvp1": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "Hcalory MVP1"
+  },
+  "family": "HCALORY",
+  "family_label": "Hcalory MVP1",
+  "controls_locked": null,
+  "stop_only": null,
+  "open_modes": [
+   "level",
+   "temperature"
+  ],
+  "state": {
+   "power_on": true,
+   "phase": "running",
+   "phase_raw": 133,
+   "mode": "temperature",
+   "set_level": null,
+   "set_temp": 70.0,
+   "gear": null,
+   "cabin_temp": 56.0,
+   "case_temp": 414.0,
+   "voltage": 12.0,
+   "altitude": null,
+   "altitude_unit": null,
+   "temp_unit": "C",
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {
+    "auto_start_stop": 0,
+    "temp_unit": 0,
+    "high_altitude": 0,
+    "altitude_unit": 0,
+    "altitude_correction": 0
+   },
+   "info": {},
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": null,
+   "glow_on": false
+  },
+  "caps": {
+   "modes": [
+    "level",
+    "temperature",
+    "ventilation"
+   ],
+   "level_range": [
+    1,
+    6
+   ],
+   "level_step": 1,
+   "temp_range": [
+    0,
+    40
+   ],
+   "absolute_level": false,
+   "supports_priming": false,
+   "settings": [
+    {
+     "key": "temp_unit",
+     "label": "Temperature unit",
+     "kind": "choice",
+     "options": [
+      [
+       0,
+       "°C"
+      ],
+      [
+       1,
+       "°F"
+      ]
+     ],
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "auto_start_stop",
+     "label": "Auto start / stop",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Heater stops when the room is warm and restarts when it cools.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    },
+    {
+     "key": "high_altitude",
+     "label": "High-altitude mode",
+     "kind": "bool",
+     "options": null,
+     "min": null,
+     "max": null,
+     "experimental": false,
+     "help": "Adjusts fuel/air mix for thin air.",
+     "step": 1,
+     "button": "",
+     "confirm": "",
+     "group": "",
+     "scale": 1,
+     "unit": ""
+    }
+   ],
+   "timers": null,
+   "prime_faults": [],
+   "credential": "",
+   "pin_change": "",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": null,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ },
+ "cronus": {
+  "seq": 1,
+  "link": "connected",
+  "demo": false,
+  "device": {
+   "address": "AA:BB:CC:DD:EE:FF",
+   "name": "Webasto"
+  },
+  "family": "CRONUS",
+  "family_label": "Webasto",
+  "controls_locked": "Readings only: this app can't control Webasto heaters yet.",
+  "stop_only": null,
+  "open_modes": [],
+  "state": {
+   "power_on": null,
+   "phase": "unknown",
+   "phase_raw": null,
+   "mode": "temperature",
+   "set_level": 3,
+   "set_temp": 21,
+   "gear": null,
+   "cabin_temp": 20,
+   "case_temp": null,
+   "voltage": 12.6,
+   "altitude": null,
+   "altitude_unit": null,
+   "temp_unit": "C",
+   "error_code": 0,
+   "error_text": "",
+   "co_ppm": null,
+   "remaining_min": null,
+   "priming_remaining_s": null,
+   "settings": {},
+   "info": {
+    "Heater type": "Air heater",
+    "Work mode": "Heating",
+    "Interlock": "Off",
+    "Run time set": "60 min"
+   },
+   "timers": null,
+   "scenes": null,
+   "scene": null,
+   "pump_on": null,
+   "glow_on": null
+  },
+  "caps": {
+   "modes": [],
+   "level_range": [
+    1,
+    10
+   ],
+   "level_step": 1,
+   "temp_range": [
+    8,
+    36
+   ],
+   "absolute_level": true,
+   "supports_priming": false,
+   "settings": [],
+   "timers": null,
+   "prime_faults": [],
+   "credential": "",
+   "pin_change": "",
+   "factory_reset": false,
+   "scenes": null,
+   "fan_opt_in": false
+  },
+  "shown": {
+   "temp_unit": "C",
+   "step_unit": "C",
+   "altitude": null,
+   "altitude_unit": "m",
+   "volume_unit": "L"
+  },
+  "status_age": 0.2,
+  "fresh": true,
+  "program": null,
+  "usage": null,
+  "history": [],
+  "log": [],
+  "devices": [],
+  "scanning": false,
+  "error": null,
+  "last_device": "",
+  "last_device_name": ""
+ }
+}

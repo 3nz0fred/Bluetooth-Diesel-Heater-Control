@@ -196,9 +196,9 @@ class AbbaProtocol(
     private fun differences(): List<SettingSpec> {
         val inF = (thresholds ?: return emptyList()).third == 1
         val (lo, hi) = if (inF) 5 to 18 else 3 to 10
-        val unit = if (inF) "°F" else "°C"
-        return listOf(SettingSpec("startup_temp_diff", "Restart below target by ($unit)", "int", min = lo, max = hi),
-            SettingSpec("shutdown_temp_diff", "Stop above target by ($unit)", "int", min = lo, max = hi))
+        val unit = if (inF) "F" else "C"
+        return listOf(SettingSpec("startup_temp_diff", "Restart below target by", "int", min = lo, max = hi, unit = unit),
+            SettingSpec("shutdown_temp_diff", "Stop above target by", "int", min = lo, max = hi, unit = unit))
     }
 
     override fun capabilities(): Capabilities = Capabilities(

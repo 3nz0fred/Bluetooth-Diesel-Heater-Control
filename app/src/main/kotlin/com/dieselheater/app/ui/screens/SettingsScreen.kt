@@ -81,7 +81,10 @@ import com.dieselheater.app.ui.components.ColourPicker
 import com.dieselheater.app.ui.components.TapButton
 import com.dieselheater.app.ui.int
 import com.dieselheater.app.ui.launchSafely
+import com.dieselheater.app.ui.appRows
 import com.dieselheater.app.ui.live
+import com.dieselheater.app.ui.pinProblem
+import com.dieselheater.app.ui.settingText
 import com.dieselheater.app.ui.makerIntent
 import com.dieselheater.app.ui.string
 import com.dieselheater.core.alerts.NOTIFY_ALERTS
@@ -100,6 +103,8 @@ import com.dieselheater.core.looks.Looks
 import com.dieselheater.core.controller.CmdResult
 import com.dieselheater.core.controller.Snapshot
 import com.dieselheater.core.model.SettingSpec
+import com.dieselheater.core.model.Shown
+import com.dieselheater.app.ui.choiceText
 import com.dieselheater.core.usage.UsageSnapshot
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -128,32 +133,41 @@ fun SettingsScreen(vm: HeaterViewModel, wide: Boolean) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HeaterSettings(vm, snap)
                     HeaterTimersCard(vm, snap)
+                    SceneCard(vm, snap)
                     AppearanceSettings(vm, cfg)
-                    ProgrammeSettings(vm, cfg)
+                    if (appRows(snap).programmes) ProgrammeSettings(vm, cfg)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     ConnectionSettings(vm, cfg, snap)
                     NotificationSettings(vm, cfg)
                     FuelSettings(vm, snap, cfg)
                     BatterySettings()
-                    AdvancedSettings(vm, cfg)
+                    AdvancedSettings(vm, cfg, snap)
                     About()
                 }
             }
         } else {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                HeaterSettings(vm, snap)
-                HeaterTimersCard(vm, snap)
-                AppearanceSettings(vm, cfg)
-                ConnectionSettings(vm, cfg, snap)
-                NotificationSettings(vm, cfg)
-                ProgrammeSettings(vm, cfg)
-                FuelSettings(vm, snap, cfg)
-                BatterySettings()
-                AdvancedSettings(vm, cfg)
-                About()
-            }
+            SettingsCards(vm, snap)
         }
+    }
+}
+
+/** The cards of a phone, one below the other. */
+@Composable
+internal fun SettingsCards(vm: HeaterViewModel, snap: Snapshot) {
+    val cfg by vm.config.collectAsState()
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HeaterSettings(vm, snap)
+        HeaterTimersCard(vm, snap)
+        SceneCard(vm, snap)
+        AppearanceSettings(vm, cfg)
+        ConnectionSettings(vm, cfg, snap)
+        NotificationSettings(vm, cfg)
+        if (appRows(snap).programmes) ProgrammeSettings(vm, cfg)
+        FuelSettings(vm, snap, cfg)
+        BatterySettings()
+        AdvancedSettings(vm, cfg, snap)
+        About()
     }
 }
 
@@ -167,34 +181,129 @@ private fun HeaterSettings(vm: HeaterViewModel, snap: Snapshot) {
     val caps = snap.caps
     val state = snap.state
     SettingsPanel("Heater") {
-        val specs = caps?.settings?.filter { it.key != "tank_volume" }.orEmpty()
+        val (installer, specs) = caps?.settings?.filter { it.key != "tank_volume" }.orEmpty().partition { it.group == "installer" }
+        val locked = snap.controlsLocked != null
+        val none = specs.isEmpty() && installer.isEmpty() && (locked || caps?.pinChange.isNullOrEmpty() && caps?.factoryReset != true)
         when {
             caps == null || state == null || snap.link != "connected" -> Note("Connect to a heater to change its settings.")
-            specs.isEmpty() -> Note("This heater does not expose any settings over Bluetooth.")
-            else -> specs.forEach { spec -> HeaterSettingRow(vm, spec, state.settings[spec.key], snap.live) }
+            snap.stopOnly != null -> Note(snap.stopOnly!!)
+            none -> Note("This heater has no settings to change over Bluetooth.")
+            else -> {
+                specs.forEach { spec -> HeaterSettingRow(vm, snap.shown, spec, state.settings[spec.key], snap.live) }
+                if (!locked && caps.pinChange.isNotEmpty()) PinRow(vm, caps.pinChange, snap.live)
+                if (!locked && caps.factoryReset) ResetRow(vm, snap.live)
+                if (installer.isNotEmpty()) InstallerSettings { installer.forEach { HeaterSettingRow(vm, snap.shown, it, state.settings[it.key], snap.live) } }
+            }
         }
     }
 }
 
-/** A timer run time the heater reports when it runs until stopped. */
-private const val NO_TIME_LIMIT = 65535
+private val OwnUnits = setOf("temp_unit", "altitude_unit")
 
 @Composable
-private fun HeaterSettingRow(vm: HeaterViewModel, spec: SettingSpec, current: Int?, live: Boolean) {
+private fun PinRow(vm: HeaterViewModel, how: String, live: Boolean) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    SettingRow("Heater PIN", help = "Gives the heater a new PIN. Phones and other apps will need it too.") {
+        TapButton("Change PIN", Modifier.width(120.dp).testTag("change_pin"), enabled = live, kind = ActionKind.Turbo) { open = true }
+    }
+    if (open) PinDialog(vm, how) { open = false }
+}
+
+@Composable
+private fun PinDialog(vm: HeaterViewModel, how: String, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var pin by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    var asking by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val field: @Composable (String, String, String, (String) -> Unit) -> Unit = { value, label, tag, change ->
+        OutlinedTextField(
+            value, { change(it.filter { c -> c in '0'..'9' }.take(4)) }, Modifier.fillMaxWidth().testTag(tag), label = { Text(label) },
+            singleLine = true, enabled = !asking,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        )
+    }
+    AlertDialog(
+        onDismissRequest = { if (!asking) onClose() },
+        title = { Text("Change the heater's PIN") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(how)
+                field(pin, "New PIN, 4 digits", "pin_new") { pin = it }
+                field(again, "The same again", "pin_again") { again = it }
+                (if (asking) "Asking the heater…" else problem)?.let { Text(it, Modifier.testTag("pin_problem")) }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                problem = pinProblem(pin, again)
+                if (problem == null) scope.launch {
+                    asking = true
+                    problem = vm.changePinNow(pin)
+                    asking = false
+                    if (problem == null) onClose()
+                }
+            }, Modifier.testTag("pin_send"), enabled = !asking) { Text("Change PIN") }
+        },
+        dismissButton = { TextButton(onClose, enabled = !asking) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ResetRow(vm: HeaterViewModel, live: Boolean) {
+    var ask by rememberSaveable { mutableStateOf(false) }
+    SettingRow("Factory reset", help = "Puts every setting of the heater back, the PIN included.") {
+        TapButton("Reset", Modifier.width(96.dp).testTag("factory_reset"), enabled = live, kind = ActionKind.Burn) { ask = true }
+    }
+    if (ask) AskFirst(
+        "Reset the heater?",
+        "All its settings and timers go back to how it left the factory, and its PIN to 1234. This can't be undone.",
+        "Reset the heater", onNo = { ask = false },
+    ) { ask = false; vm.factoryReset() }
+}
+
+@Composable
+private fun AskFirst(title: String, text: String, yes: String, onNo: () -> Unit, onYes: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onNo, title = { Text(title) }, text = { Text(text) },
+        confirmButton = { TextButton(onYes, Modifier.testTag("ask_yes")) { Text(yes) } },
+        dismissButton = { TextButton(onNo) { Text("Cancel") } },
+    )
+}
+
+/** Values that must match the parts fitted: out of the way until asked for. */
+@Composable
+private fun InstallerSettings(rows: @Composable () -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    TapButton(if (open) "Hide installer settings" else "Installer settings", Modifier.fillMaxWidth().testTag("installer_settings"), kind = ActionKind.Turbo) { open = !open }
+    if (!open) return
+    Note("These set up the burner for the parts fitted. A wrong value can overheat the heater or fill it with fuel. Note each value before you change it.")
+    rows()
+}
+
+@Composable
+private fun HeaterSettingRow(vm: HeaterViewModel, shown: Shown, spec: SettingSpec, current: Int?, live: Boolean) {
     val pend = vm.pendingFor("set:${spec.key}")
     val value = (pend?.value as? Int) ?: current
-    val label = spec.label.replace(" to PC", " to phone")
-    val help = spec.help.ifEmpty { if (spec.experimental) "Not confirmed on every heater model." else null }
+    val label = shown.label(spec).replace(" to PC", " to phone")
+    val help = spec.help.ifEmpty { if (spec.experimental) "Not confirmed on every heater model." else if (spec.key in OwnUnits) "What the heater itself uses. Units, under This app, sets what this app shows." else null }
     // the timer starts the heater by itself: its help is the warning, shown as one
     val warn = spec.key == "timer_enabled"
-    fun send(v: Int) = vm.setHeaterSetting(spec.key, v, label)
+    fun now(v: Int) = when {
+        spec.kind != "action" -> vm.setHeaterSetting(spec.key, v, label)
+        spec.key == "sync_clock" -> vm.run("sync the clock", "Heater clock set to this phone's time.") { it.setSetting(spec.key, 0) }
+        else -> vm.run("do that", "$label: sent to the heater.") { it.setSetting(spec.key, 0) }
+    }
+    var ask by rememberSaveable(spec.key) { mutableStateOf<Int?>(null) }
+    fun send(v: Int) = if (spec.confirm.isEmpty()) now(v) else ask = v
+    ask?.let { v -> AskFirst(label, spec.confirm, spec.button.ifEmpty { "Change it" }, onNo = { ask = null }) { ask = null; now(v) } }
     SettingRow(label, help = help, experimental = spec.experimental, warn = warn, saving = pend != null) {
         when (spec.kind) {
             "choice" -> {
                 var open by rememberSaveable(spec.key) { mutableStateOf(false) }
-                val options = spec.options.orEmpty()
-                val shown = options.firstOrNull { it.first == value }?.second ?: (value?.toString() ?: "Unknown")
-                ValueButton(shown + if (pend != null) " …" else "", "setting_${spec.key}", live) { open = true }
+                val options = spec.options.orEmpty().map { (v, name) -> v to shown.text(name) }
+                ValueButton(choiceText(spec, value, shown) + if (pend != null) " …" else "", "setting_${spec.key}", live) { open = true }
                 if (open) ChoiceSheet(label, options, value, onPick = { open = false; send(it) }, onDismiss = { open = false })
             }
             "bool" -> SettingSwitch((value ?: 0) != 0, { send(if (it) 1 else 0) }, "setting_${spec.key}", label, enabled = live)
@@ -207,19 +316,16 @@ private fun HeaterSettingRow(vm: HeaterViewModel, spec: SettingSpec, current: In
                     if (next != value) send(next)
                 }
                 Stepper(
-                    if (spec.key == "timer_duration" && value == 0) "Not set" else if (spec.key == "timer_duration" && value == NO_TIME_LIMIT) "No limit" else value?.toString() ?: "--", { bump(-1) }, { bump(1) }, "setting_${spec.key}", label.lowercase(),
+                    settingText(spec, value, shown), { bump(-1) }, { bump(1) }, "setting_${spec.key}", label.lowercase(),
                     canMinus = live && (value == null || value > lo), canPlus = live && (value == null || value < hi),
                 )
             }
             "time" -> {
                 var open by rememberSaveable(spec.key) { mutableStateOf(false) }
-                ValueButton(value?.let { "%02d:%02d".format((it / 60) % 24, it % 60) } ?: "--:--", "setting_${spec.key}", live) { open = true }
-                if (open) TimeDialog(label, value ?: 0, onPick = { open = false; send(it) }, onDismiss = { open = false })
+                ValueButton(value?.let(shown::time) ?: "--:--", "setting_${spec.key}", live) { open = true }
+                if (open) TimeDialog(label, value ?: 0, shown.clock12h, onPick = { open = false; send(it) }, onDismiss = { open = false })
             }
-            "action" -> TapButton(spec.button.ifEmpty { "Sync now" }, Modifier.width(110.dp).testTag("setting_${spec.key}"), enabled = live, kind = ActionKind.Turbo) {
-                if (spec.key == "sync_clock") vm.run("sync the clock", "Heater clock set to this phone's time.") { it.setSetting(spec.key, 0) }
-                else vm.run("do that", "$label: sent to the heater.") { it.setSetting(spec.key, 0) }
-            }
+            "action" -> TapButton(spec.button.ifEmpty { "Sync now" }, Modifier.width(110.dp).testTag("setting_${spec.key}"), enabled = live, kind = ActionKind.Turbo) { send(0) }
             else -> Text("Not supported", style = TextStyle(color = LocalHeaterTokens.current.muted, fontSize = 12.sp))
         }
     }
@@ -261,8 +367,8 @@ internal fun ChoiceSheet(title: String, options: List<Pair<Int, String>>, select
 /** A time of day in minutes since midnight (the heater's own clock). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TimeDialog(title: String, minutes: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    val state = rememberTimePickerState((minutes / 60) % 24, minutes % 60, is24Hour = true)
+internal fun TimeDialog(title: String, minutes: Int, clock12h: Boolean, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val state = rememberTimePickerState((minutes / 60) % 24, minutes % 60, is24Hour = !clock12h)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -349,21 +455,21 @@ const val LEAVE_DISCONNECT_WARNING = "The heater keeps running at its current le
 @Composable
 private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>, snap: Snapshot) {
     val poll = cfg.double("poll_interval_s", 1.0)
-    val fam = if (snap.link == "connected") snap.family else null
-    val fanFamilies = setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF")
-    val fanNative = fam == "ABBA" ||
-        (fam != null && (!cfg.bool("fan_only_opt_in") || fam !in fanFamilies) && "ventilation" in snap.caps?.modes.orEmpty())
-    val fanEnabled = !fanNative && (fam == null || fam in fanFamilies)
-    val fanHelp = when {
-        fanNative -> "This heater already supports Fan only natively."
-        fam != null && !fanEnabled -> "Not available over Bluetooth on this heater protocol (AirHeaterBLE / Sunster V2.1 boards only)."
-        else -> "Adds Fan only to the heating modes. Your heater's board isn't one known to support it; the app tells you if it doesn't switch."
-    }
+    val rows = appRows(snap)
     SettingsPanel("This app") {
+        SettingRow("Units", help = "For everything this app shows. The heater keeps its own.", stacked = true) {
+            ChoiceChips(listOf("" to "Same as the heater", "metric" to "Metric (°C, m, litres)", "imperial" to "Imperial (°F, ft, UK gal)", "us" to "US (°F, ft, US gal)"),
+                cfg.string("units"), "units_") { vm.saveConfig(mapOf("units" to JsonPrimitive(it))) }
+        }
+        SettingRow("Clock", help = "How this app shows times. Timers start at the same moment either way.", stacked = true) {
+            ChoiceChips(listOf(false to "24-hour (13:05)", true to "12-hour (1:05 PM)"), cfg.bool("clock_12h"), "clock_") {
+                vm.saveConfig(mapOf("clock_12h" to JsonPrimitive(it)))
+            }
+        }
         SettingRow("Reconnect on launch", help = "Connects to the last heater when the app opens.") {
             SettingSwitch(cfg.bool("auto_connect"), { vm.saveConfig(mapOf("auto_connect" to JsonPrimitive(it))) }, "app_auto_connect", "Reconnect on launch")
         }
-        SettingRow("Sync heater clock automatically", help = "Sets the heater's clock from this phone on connecting and every hour, so its timer starts on time.") {
+        if (rows.clockSync) SettingRow("Sync heater clock automatically", help = "Sets the heater's clock from this phone on connecting and every hour, so its timer starts on time.") {
             SettingSwitch(cfg.bool("auto_sync_clock"), { vm.saveConfig(mapOf("auto_sync_clock" to JsonPrimitive(it))) }, "app_auto_sync_clock", "Sync heater clock automatically")
         }
         val stay = cfg.bool("background_connection", true)
@@ -411,11 +517,11 @@ private fun ConnectionSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement
                 "poll_",
             ) { vm.saveConfig(mapOf("poll_interval_s" to JsonPrimitive(it))) }
         }
-        SettingRow(
+        if (rows.fanOnly) SettingRow(
             "Try fan-only on this heater", experimental = true,
-            help = fanHelp,
+            help = "Adds Fan only to the heating modes. Not every board supports it; the app tells you if yours doesn't switch.",
         ) {
-            SettingSwitch(cfg.bool("fan_only_opt_in"), { vm.saveConfig(mapOf("fan_only_opt_in" to JsonPrimitive(it))) }, "app_fan_only", "Try fan-only", enabled = fanEnabled)
+            SettingSwitch(cfg.bool("fan_only_opt_in"), { vm.saveConfig(mapOf("fan_only_opt_in" to JsonPrimitive(it))) }, "app_fan_only", "Try fan-only")
         }
         SettingRow(
             "Reset hints", stacked = true,
@@ -524,12 +630,12 @@ private fun ProgrammeSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>
 
 // ------------------------------------------------------------------------------------------------ fuel
 
-private fun litres(v: Double): String = if (v == Math.floor(v)) v.toInt().toString() else "%.1f".format(java.util.Locale.ROOT, v)
-
 @Composable
 private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, JsonElement>) {
     val t = LocalHeaterTokens.current
     val u = snap.usage
+    val units = snap.shown
+    val word = units.volumeWord
     val tracking = cfg.bool("track_fuel_soot", true)
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     SettingsPanel("Fuel and run time") {
@@ -539,12 +645,20 @@ private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, J
         ) {
             SettingSwitch(tracking, { vm.saveConfig(mapOf("track_fuel_soot" to JsonPrimitive(it))) }, "track_switch", "Track fuel and soot")
         }
+        if (tracking) {
+            SettingRow("Show fuel on the heater picture", help = "The estimated fuel left, beside the tank.") {
+                SettingSwitch(cfg.bool("label_fuel", true), { vm.saveConfig(mapOf("label_fuel" to JsonPrimitive(it))) }, "label_fuel_switch", "Show fuel on the heater picture")
+            }
+            SettingRow("Show soot on the heater picture", help = "The estimated soot build-up, beside the burner.") {
+                SettingSwitch(cfg.bool("label_soot", true), { vm.saveConfig(mapOf("label_soot" to JsonPrimitive(it))) }, "label_soot_switch", "Show soot on the heater picture")
+            }
+        }
         if (u == null) {
             Note("Connect to a heater to track its fuel and run time.")
         } else {
             if (tracking) {
                 Text(
-                    "%.1f L left  ·  %d %% of %s L".format(java.util.Locale.ROOT, u.fuelLeftL, Math.round(u.fuelPct), litres(u.tankL)),
+                    "${units.volume(u.fuelLeftL)} left  ·  ${Math.round(u.fuelPct)} % of ${units.size(u.tankL)}",
                     Modifier.padding(top = 2.dp),
                     style = TextStyle(color = if (u.low) t.dangerText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp),
                 )
@@ -552,28 +666,29 @@ private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, J
                     "Counted from heat output while the app is connected." +
                         (if (Math.abs(u.factor - 1) > 0.01) " Calibrated by ${Math.round(u.factor * 100)} % from your refills." else ""),
                 )
-                RefillRow(vm)
-                SettingRow("Set fuel left", help = "Correct the estimate after looking in the tank. Litres.", stacked = true) {
-                    CommitField(litres(u.fuelLeftL), "Litres in the tank", "fuel_left_field") { s ->
+                RefillRow(vm, units)
+                SettingRow("Set fuel left", help = "Correct the estimate after looking in the tank, in $word.", stacked = true) {
+                    CommitField(units.sizeNumber(u.fuelLeftL), "${word.replaceFirstChar(Char::uppercase)} in the tank", "fuel_left_field") { s ->
                         val v = parseNumber(s)
-                        if (v == null || v < 0) vm.message("Fuel left must be a number of litres.", error = true)
-                        else vm.run("set the fuel left") { it.setFuelLeft(v) }
+                        if (v == null || v < 0) vm.message("Fuel left must be a number of $word.", error = true)
+                        else vm.run("set the fuel left", "Fuel left set to ${units.volume(minOf(units.fromVolume(v), u.tankL))}.") { it.setFuelLeft(units.fromVolume(v)) }
                     }
                 }
             }
-            SettingRow("Tank size", help = "Choose a preset or enter any custom capacity from 0.5 to 200 L. Syncs with the heater when supported.", stacked = true) {
+            val (least, most) = units.limits(0.5, 200.0).let { (a, b) -> units.sizeNumber(units.fromVolume(a)) to units.sizeNumber(units.fromVolume(b)) }
+            SettingRow("Tank size", help = "Choose a preset or enter any custom capacity from $least to $most ${units.volumeName}. Syncs with the heater when supported.", stacked = true) {
                 ChoiceChips(
-                    listOf(5.0 to "5 L", 10.0 to "10 L", 15.0 to "15 L", 20.0 to "20 L", 25.0 to "25 L", 30.0 to "30 L", 40.0 to "40 L", 50.0 to "50 L"),
+                    listOf(5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0).map { it to units.size(it) },
                     listOf(5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0).firstOrNull { Math.abs(it - u.tankL) < 0.05 },
                     "tank_preset_",
                 ) { vm.setTank(it) }
-                CommitField(litres(u.tankL), "Custom tank size (0.5–200 L)", "tank_field", Modifier.padding(top = 6.dp)) { s ->
-                    val v = parseNumber(s)
-                    if (v == null || v < 0.5 || v > 200.0) vm.message("Tank size must be between 0.5 and 200 litres.", error = true)
+                CommitField(units.sizeNumber(u.tankL), "Custom tank size ($least–$most ${units.volumeName})", "tank_field", Modifier.padding(top = 6.dp)) { s ->
+                    val v = parseNumber(s)?.let(units::fromVolume)
+                    if (v == null || v < 0.5 || v > 200.0) vm.message("Tank size must be between $least and $most $word.", error = true)
                     else vm.setTank(v)
                 }
             }
-            SettingRow("Fuel type", help = "Adjusts runtime estimate, fuel weight (kg), and soot profile.", stacked = true) {
+            SettingRow("Fuel type", help = "Adjusts runtime estimate, fuel weight, and soot profile.", stacked = true) {
                 ChoiceChips(
                     listOf(
                         "diesel" to "Diesel",
@@ -587,17 +702,17 @@ private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, J
                 ) { vm.setFuelType(it) }
             }
             if (tracking) {
-                SettingRow("Soot buildup (estimate)", help = "%d %% · chamber & glow screen".format(Math.round(u.sootPct).toInt())) {
+                SettingRow("Soot buildup (estimate)", help = "${Math.round(u.sootPct)} % · " + if (u.sootDue) "burn-off due" else "chamber & glow screen") {
                     TapButton("Cleaned", Modifier.width(96.dp).testTag("reset_soot"), kind = ActionKind.Turbo) { vm.resetSoot() }
                 }
-                SettingRow("Fuel use (litres per hour)", help = "At level 1 and level 10. Typical 8 kW heater: 0.16 to 0.52.", stacked = true) {
+                SettingRow("Fuel use ($word per hour)", help = "At level 1 and at the highest level. Typical 8 kW heater: ${units.rateNumber(0.16)} to ${units.rateNumber(0.52)}.", stacked = true) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         fun save(lo: Double?, hi: Double?) {
-                            if (lo == null || hi == null || lo <= 0 || hi <= 0) vm.message("Fuel use must be numbers of litres per hour.", error = true)
+                            if (lo == null || hi == null || lo <= 0 || hi <= 0) vm.message("Fuel use must be numbers of $word per hour.", error = true)
                             else vm.run("set the fuel use") { it.setRates(lo, hi) }
                         }
-                        CommitField("%.2f".format(java.util.Locale.ROOT, u.lphMin), "Level 1", "lph_min_field", Modifier.weight(1f)) { save(parseNumber(it), u.lphMax) }
-                        CommitField("%.2f".format(java.util.Locale.ROOT, u.lphMax), "Level 10", "lph_max_field", Modifier.weight(1f)) { save(u.lphMin, parseNumber(it)) }
+                        CommitField(units.rateNumber(u.lphMin), "Level 1", "lph_min_field", Modifier.weight(1f)) { save(parseNumber(it)?.let(units::fromVolume), u.lphMax) }
+                        CommitField(units.rateNumber(u.lphMax), "Level 10", "lph_max_field", Modifier.weight(1f)) { save(u.lphMin, parseNumber(it)?.let(units::fromVolume)) }
                     }
                 }
             }
@@ -626,16 +741,16 @@ private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, J
 }
 
 @Composable
-private fun RefillRow(vm: HeaterViewModel) {
+private fun RefillRow(vm: HeaterViewModel, units: Shown) {
     var added by rememberSaveable { mutableStateOf("") }
-    SettingRow("I've refilled the tank", help = "Enter the litres you added to calibrate the estimate (optional).", stacked = true) {
+    SettingRow("I've refilled the tank", help = "Enter how much you added to calibrate the estimate (optional).", stacked = true) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                added, { added = it }, Modifier.weight(1f).testTag("refill_litres"), label = { Text("Litres added") }, singleLine = true,
+                added, { added = it }, Modifier.weight(1f).testTag("refill_litres"), label = { Text("${units.volumeWord.replaceFirstChar(Char::uppercase)} added") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             )
             TapButton("Refilled", Modifier.width(110.dp).testTag("refill_button"), kind = ActionKind.Burn) {
-                vm.refill(parseNumber(added)?.takeIf { it > 0 })
+                vm.refill(parseNumber(added)?.takeIf { it > 0 }?.let(units::fromVolume))
                 added = ""
             }
         }
@@ -707,7 +822,9 @@ private fun BatterySettings() {
 // ------------------------------------------------------------------------------------------------ advanced
 
 @Composable
-private fun AdvancedSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>) {
+private fun AdvancedSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>, snap: Snapshot) {
+    val rows = appRows(snap)
+    if (!rows.pin && !rows.neoPassword && !rows.address) return
     val scope = rememberCoroutineScope()
     val pinStored = "%04d".format(cfg.int("pin", 1234))
     val neoStored = cfg.string("neo_password", "100000000")
@@ -738,21 +855,21 @@ private fun AdvancedSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>)
     }
 
     SettingsPanel("Advanced") {
-        SettingRow("Heater PIN", help = "Used by AirHeaterBLE and Sunster heaters. Factory PIN is 1234.", stacked = true) {
+        if (rows.pin) SettingRow("PIN this app uses", help = "What this app signs in with. Factory PIN is 1234 (Hcalory: 0000).", stacked = true) {
             OutlinedTextField(
                 pin, { pin = it.filter(Char::isDigit).take(4) }, Modifier.width(140.dp).testTag("pin_field"), label = { Text("PIN") }, singleLine = true,
                 visualTransformation = mask,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             )
         }
-        SettingRow("Sunster Neo password", help = "Only for Neo (DZ06) heaters. Factory value is 100000000.", stacked = true) {
+        if (rows.neoPassword) SettingRow("Sunster Neo password", help = "Only for Neo (DZ06) heaters. Factory value is 100000000.", stacked = true) {
             OutlinedTextField(
                 neo, { neo = it.filter(Char::isDigit).take(10) }, Modifier.fillMaxWidth().testTag("neo_field"), label = { Text("Password") }, singleLine = true,
                 visualTransformation = mask,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             )
         }
-        SettingRow(
+        if (rows.address) SettingRow(
             "Heater Bluetooth address",
             help = "Sunster V2.1 heaters encrypt with their address. Set it here if the app reports a different one, e.g. DC:32:62:35:28:D3.",
             stacked = true,

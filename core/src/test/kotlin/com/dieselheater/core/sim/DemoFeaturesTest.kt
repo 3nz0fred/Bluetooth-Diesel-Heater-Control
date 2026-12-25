@@ -61,8 +61,8 @@ class DemoFeaturesTest {
             d.send(d.p.cmdSetting(spec.key, old))
         }
         val keys = d.p.capabilities().settings.map { it.key }.toSet()
-        assertTrue(keys.containsAll(listOf("gear_comp", "rf433", "startup_temp_diff", "shutdown_temp_diff", "high_altitude",
-            "altitude_correction", "co_shutoff", "co_limit", "wifi", "sound", "max_heat", "reset_fuel", "sync_clock")))
+        assertTrue(keys.containsAll(listOf("rf433", "startup_temp_diff", "shutdown_temp_diff", "high_altitude",
+            "altitude_correction", "co_shutoff", "co_limit", "sound", "max_heat", "reset_fuel", "sync_clock")))
         assertTrue(keys.none { it.startsWith("timer_") })                  // the timer card replaces them
     }
 

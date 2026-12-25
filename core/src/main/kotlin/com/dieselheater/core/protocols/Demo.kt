@@ -53,16 +53,15 @@ internal fun DemoCommand.pack(): ByteArray = wrap(Json.encodeToString(DemoComman
 internal fun demoCommand(f: ByteArray): DemoCommand? = unwrap(f)
 
 private val SETTINGS = listOf(
-    SettingSpec("startup_temp_diff", "Restart below target by (°C)", "int", min = 2, max = 10),
-    SettingSpec("shutdown_temp_diff", "Stop above target by (°C)", "int", min = 2, max = 10),
+    SettingSpec("startup_temp_diff", "Restart below target by", "int", min = 2, max = 10, unit = "C"),
+    SettingSpec("shutdown_temp_diff", "Stop above target by", "int", min = 2, max = 10, unit = "C"),
     SettingSpec("max_heat", "Maximum heat", "bool", help = "Lets the heater run at its highest output."),
     SettingSpec("high_altitude", "High-altitude mode", "bool", help = "Adjusts fuel/air mix for thin air."),
-    SettingSpec("altitude_correction", "Altitude correction (m)", "int", min = -3000, max = 3000, step = 100),
+    SettingSpec("altitude_correction", "Altitude correction", "int", min = -3000, max = 3000, step = 100, unit = "m"),
     SettingSpec("co_shutoff", "Stop when CO is too high", "bool", help = "Not a substitute for a separate CO alarm."),
     SettingSpec("co_limit", "CO limit (ppm)", "int", min = 50, max = 900, step = 10),
     SettingSpec("rf433", "433 MHz remote", "bool"),
     SettingSpec("sound", "Voice prompts", "bool"),
-    SettingSpec("wifi", "Wi-Fi module", "bool"),
 )
 
 class DemoProtocol(pin: Int = 1234, clock: WallClock = SystemWallClock) : AaProtocol(pin = pin, clock = clock) {
@@ -115,7 +114,7 @@ class DemoProtocol(pin: Int = 1234, clock: WallClock = SystemWallClock) : AaProt
             settings = own + SETTINGS.filter { it.key in state.settings } +
                 SettingSpec("reset_fuel", "Heater's fuel level", "action", button = "Set to full",
                     help = "Tells the heater its tank has just been filled.") + sync,
-            supportsPriming = true,
+            supportsPriming = true, credential = "", pinChange = "", fanOptIn = false,
             timers = if (state.timers == null) null else TimerSpec(10, chooseDays = true, modes = listOf("level", "temperature")),
         )
     }
@@ -137,6 +136,8 @@ class DemoProtocol(pin: Int = 1234, clock: WallClock = SystemWallClock) : AaProt
         s.remainingMin = m.remaining
         s.settings.putAll(m.settings)
         s.info.putAll(m.info)
+        s.pumpOn = m.info["Fuel pump"] != "0.0 Hz"
+        s.glowOn = m.info["Glow plug"] != "0.0 W"
         s.timers = m.timers
         return true
     }

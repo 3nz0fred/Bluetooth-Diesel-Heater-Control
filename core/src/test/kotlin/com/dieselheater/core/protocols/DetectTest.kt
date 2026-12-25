@@ -119,7 +119,9 @@ class DetectTest {
         assertEquals("HeatGenie / Boygu", Detect.recognisedOnly(emptyMap(), setOf(uuid16(0x181A))))
         val cronus = mapOf("4229d528-33d0-4aa7-9af1-00b03fc128f9" to setOf("notify"),
             "2ed964d9-1371-45ee-a84b-1d134d5ce7b7" to setOf("write"))
-        assertEquals("Webasto Cronus", Detect.recognisedOnly(cronus, emptySet()))
+        assertNull(Detect.recognisedOnly(cronus, emptySet()))
+        assertEquals("CRONUS", Detect.candidates(cronus).single().family)
+        assertEquals("Webasto Cronus", Detect.recognisedOnly(cronus.filterValues { "notify" in it }, emptySet()))
         assertNull(Detect.recognisedOnly(mapOf(uuid16(0xFFE1) to setOf("write", "notify")), emptySet()))
         assertNull(Detect.recognisedOnly(emptyMap(), emptySet()))
         // a heater we do support is never reported as unsupported

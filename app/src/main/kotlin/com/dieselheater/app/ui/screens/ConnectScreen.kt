@@ -324,7 +324,7 @@ internal fun connectTexts(snap: Snapshot): Pair<String, String> {
         snap.link == "connected" && snap.error == null -> "Waiting for the heater" to "Connected. Waiting for its first reading before showing controls."
         snap.link == "connected" -> (if (snap.state != null) "The heater needs attention" else "Heater not recognised") to
             (snap.error ?: "The device did not answer in a supported protocol.")
-        else -> "No heater connected" to (snap.error ?: "Find your heater, or try the demo heater.")
+        else -> "No heater connected" to (snap.error ?: "Close the heater's own phone app first: the heater only talks to one device at a time. Then find it here, or try the demo heater.")
     }
 }
 

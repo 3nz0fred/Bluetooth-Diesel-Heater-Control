@@ -34,9 +34,9 @@ import com.dieselheater.app.ui.theme.LocalHeaterTokens
 
 private val Steps = listOf("Standby", "Self-test", "Ignition", "Heating", "Cool-down")
 
-/** Index in [Steps] of a core phase name, or -1 (off / fault / unknown: nothing is "now"). */
+/** Index in [Steps] of a core phase name, or -1 (fault / unknown: nothing is "now"). */
 internal fun phaseStep(phase: String?): Int = when (phase) {
-    "standby", "priming", "waiting" -> 0
+    "standby", "off", "priming", "waiting" -> 0
     "self_test" -> 1
     "ignition" -> 2
     "running", "ventilation", "cleaning" -> 3

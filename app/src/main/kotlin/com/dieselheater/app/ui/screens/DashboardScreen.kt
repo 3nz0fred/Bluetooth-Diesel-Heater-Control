@@ -44,6 +44,7 @@ import com.dieselheater.app.ui.disconnectWarning
 import androidx.compose.foundation.layout.absolutePadding
 import com.dieselheater.app.ui.isOn
 import com.dieselheater.app.ui.controllable
+import com.dieselheater.app.ui.free
 import com.dieselheater.app.ui.live
 import com.dieselheater.app.ui.stale
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
@@ -127,7 +128,7 @@ internal fun DashboardHeader(vm: HeaterViewModel, snap: Snapshot) {
             val warn = disconnectWarning(snap)
             if (warn != null) confirmDisconnect = warn else vm.disconnect()
         })
-        EStopButton({
+        if (snap.controlsLocked == null) EStopButton({
             Haptics.strongBuzz(ctx)
             vm.emergencyStop()
         })
@@ -157,7 +158,7 @@ internal fun Banners(snap: Snapshot, vm: HeaterViewModel) {
                 "No reply from the heater for ${Math.round(snap.statusAge ?: 0.0)} s. These readings may be out of date.", msgStyle, danger = true,
             )
         }
-        snap.controlsLocked?.let { why ->
+        (snap.controlsLocked ?: snap.stopOnly)?.let { why ->
             StatusNote(why, msgStyle, danger = false)
         }
         snap.notice?.let { n ->
@@ -173,8 +174,8 @@ internal fun Banners(snap: Snapshot, vm: HeaterViewModel) {
 private fun DialSection(vm: HeaterViewModel, snap: Snapshot) {
     val t = LocalHeaterTokens.current
     val s = snap.state ?: return
-    val unit = s.tempUnit ?: "C"
-    val live = snap.controllable
+    val unit = snap.shown.tempUnit
+    val live = snap.free
     val mode = (vm.pendingFor("mode")?.value as? String) ?: s.mode
     val target = vm.targetDraft ?: (vm.pendingFor("temp")?.value as? Double) ?: s.setTemp
     val level = (vm.pendingFor("level")?.value as? Int) ?: s.setLevel
@@ -188,7 +189,7 @@ private fun DialSection(vm: HeaterViewModel, snap: Snapshot) {
             onTargetCommit = vm::sendTarget,
             onTargetCancel = vm::discardDraft,
             pending = vm.targetDraft != null || vm.pendingFor("temp") != null || vm.pendingFor("level") != null,
-            unit = unit,
+            unit = unit, stepUnit = snap.shown.stepUnit,
             modifier = Modifier.padding(horizontal = 24.dp).alpha(if (live) 1f else 0.55f),
         )
     }
@@ -210,7 +211,7 @@ internal fun DashboardStill(snap: Snapshot, modifier: Modifier = Modifier.paddin
 internal fun statusText(snap: Snapshot): String {
     val s = snap.state ?: return ""
     if (snap.link == "reconnecting") return "Connection lost. Showing the last readings while reconnecting."
-    val unit = s.tempUnit ?: "C"
+    val unit = snap.shown.tempUnit
     return when (s.phase) {
         "self_test" -> "Running its self-test"
         "ignition" -> "Igniting. The glow plug is heating up."

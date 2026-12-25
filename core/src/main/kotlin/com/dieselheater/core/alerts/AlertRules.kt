@@ -25,7 +25,8 @@ const val LOW_VOLTAGE_12V = 11.8
 const val LOW_VOLTAGE_24V = 23.6
 const val MIN_PLAUSIBLE_V = 5.0             // below this a supply voltage is not a reading (0.0 is a missing value)
 const val SYSTEM_24V_ABOVE = 16.0           // a reading above this means a 24 V system
-const val VOLTAGE_REARM_V = 0.3             // per 12 V: hovering at the limit is one occurrence, not many
+const val VOLTAGE_REARM_12V = 12.2          // hovering at the limit is one occurrence, not many
+const val VOLTAGE_REARM_24V = 24.4
 const val CO_HIGH_PPM = 50.0
 const val CO_REARM_PPM = 40.0
 const val END_SLACK_S = 5.0                 // a programme that vanishes this close to its end has finished
@@ -254,7 +255,7 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
         val v = plausibleVoltage(s.voltage)
         if (v != null && v > SYSTEM_24V_ABOVE) system24 = true
         val limit = if (system24) LOW_VOLTAGE_24V else LOW_VOLTAGE_12V
-        val rearm = limit + VOLTAGE_REARM_V * (if (system24) 2 else 1)
+        val rearm = if (system24) VOLTAGE_REARM_24V else VOLTAGE_REARM_12V
         if (lowFault || (v != null && v < limit)) {
             if (!lowVoltage) {
                 lowVoltage = true
@@ -284,7 +285,7 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
             if (!lowFuel) {
                 lowFuel = true
                 out += Alert(AlertKind.LOW_FUEL, "Low fuel",
-                    "About ${fmt(u.fuelLeftL, 1)} L left (${fmt(u.fuelPct, 0)}%). Refill soon.")
+                    "About ${now.shown.volume(u.fuelLeftL)} left (${fmt(u.fuelPct, 0)}%). Refill soon.")
             }
         } else {
             lowFuel = false

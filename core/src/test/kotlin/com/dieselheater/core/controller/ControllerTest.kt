@@ -263,7 +263,8 @@ class ControllerTest {
         assertTrue(waitFor { c2.snap().fresh })
         assertTrue("range" in c2.setSetting("tank_volume", 99).error!!)
         assertTrue("range" in c2.setSetting("temp_offset", -20).error!!)
-        assertTrue("range" in c2.setSetting("auto_start_stop", 3).error!!)
+        assertTrue(waitFor { c2.snap().caps!!.settings.any { it.key == "max_heat" } })      // with its second answer
+        assertTrue("range" in c2.setSetting("max_heat", 3).error!!)
         assertTrue(c2.setSetting("tank_volume", 6).ok)
     }
 

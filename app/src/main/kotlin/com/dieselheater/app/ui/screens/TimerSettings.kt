@@ -40,6 +40,7 @@ import com.dieselheater.app.ui.timerProblem
 import com.dieselheater.app.ui.toStep
 import com.dieselheater.core.controller.Snapshot
 import com.dieselheater.core.model.Protocol
+import com.dieselheater.core.model.Shown
 import com.dieselheater.core.model.Timer
 import com.dieselheater.core.model.TimerSpec
 
@@ -48,7 +49,7 @@ import com.dieselheater.core.model.TimerSpec
 internal fun HeaterTimersCard(vm: HeaterViewModel, snap: Snapshot) {
     val spec = snap.caps?.timers ?: return
     val state = snap.state ?: return
-    if (!snap.live) return
+    if (!snap.live || snap.stopOnly != null) return
     val address = snap.device?.address
     val draft = vm.timerDraft?.takeIf { it.address == address }
     val items = draft?.items ?: startingTimers(spec, state.timers) ?: return
@@ -90,7 +91,7 @@ private fun TimerRow(spec: TimerSpec, timer: Timer, i: Int, unit: String, snap: 
             SettingSwitch(timer.enabled, { onChange(timer.copy(enabled = it)) }, "${tag}_on", "$name on")
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            TimeField("Start", "$name start", timer.on, spec.minuteStep, "${tag}_start") { onChange(timer.copy(on = it)) }
+            TimeField(snap.shown, "Start", "$name start", timer.on, spec.minuteStep, "${tag}_start") { onChange(timer.copy(on = it)) }
             if (spec.runTime) {
                 val run = timer.minutes ?: 0
                 Labelled("Run time") {
@@ -99,7 +100,7 @@ private fun TimerRow(spec: TimerSpec, timer: Timer, i: Int, unit: String, snap: 
                         canMinus = run > 0, canPlus = run < Protocol.MAX_RUN_MIN)
                 }
             } else {
-                TimeField("Stop", "$name stop", timer.off, spec.minuteStep, "${tag}_stop") { onChange(timer.copy(off = it)) }
+                TimeField(snap.shown, "Stop", "$name stop", timer.off, spec.minuteStep, "${tag}_stop") { onChange(timer.copy(off = it)) }
             }
             if (spec.once) Labelled("Repeat") {
                 PickButton("$name repeat", listOf(1 to "Every week", 0 to "Once"), if (timer.repeat) 1 else 0, "${tag}_repeat") {
@@ -139,10 +140,10 @@ private fun Labelled(label: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TimeField(label: String, title: String, value: Int, step: Int, tag: String, onPick: (Int) -> Unit) {
+private fun TimeField(shown: Shown, label: String, title: String, value: Int, step: Int, tag: String, onPick: (Int) -> Unit) {
     var open by rememberSaveable(tag) { mutableStateOf(false) }
-    Labelled(label) { ValueButton("%02d:%02d".format(java.util.Locale.ROOT, value / 60, value % 60), tag, true) { open = true } }
-    if (open) TimeDialog(title, value, onPick = { open = false; onPick(toStep(it, step)) }, onDismiss = { open = false })
+    Labelled(label) { ValueButton(shown.time(value), tag, true) { open = true } }
+    if (open) TimeDialog(title, value, shown.clock12h, onPick = { open = false; onPick(toStep(it, step)) }, onDismiss = { open = false })
 }
 
 @Composable
@@ -155,13 +156,13 @@ private fun PickButton(title: String, options: List<Pair<Int, String>>, selected
 /** The level, or the target in the heater's own unit; empty until it is set by hand. */
 @Composable
 private fun ValueField(mode: String, value: Int?, unit: String, snap: Snapshot, name: String, tag: String, onChange: (Int) -> Unit) {
-    val target = mode == "temperature"
+    val target = mode == "temperature" || mode == "smart"
     val (lo, hi) = if (target) snap.caps?.tempRange?.let { (a, b) ->
         Math.round(DialMath.toDisplay(a.toDouble(), unit)).toInt() to Math.round(DialMath.toDisplay(b.toDouble(), unit)).toInt()
     } ?: (8 to 36) else snap.caps?.levelRange ?: (1 to 10)
     val first = (if (!target) 5 else if (DialMath.isF(unit)) 68 else 20).coerceIn(lo, hi)
-    Labelled(if (target) "Target (°$unit)" else "Level") {
-        Stepper(value?.toString() ?: "--", { onChange(value?.let { (it - 1).coerceIn(lo, hi) } ?: first) },
+    Labelled(if (target) "Target (°${snap.shown.tempUnit})" else "Level") {
+        Stepper(value?.let { if (target) snap.shown.target(it, if (DialMath.isF(unit)) "F" else "C") else it }?.toString() ?: "--", { onChange(value?.let { (it - 1).coerceIn(lo, hi) } ?: first) },
             { onChange(value?.let { (it + 1).coerceIn(lo, hi) } ?: first) }, "${tag}_value", "$name ${if (target) "target" else "level"}",
             canMinus = value == null || value > lo, canPlus = value == null || value < hi)
     }

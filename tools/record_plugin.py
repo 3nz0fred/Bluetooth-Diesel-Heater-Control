@@ -43,6 +43,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 sys.dont_write_bytecode = True
 
+from heater_app import units  # noqa: E402
+
 FIXED_CLOCK = (12, 0)
 FIXED_DATETIME = datetime.datetime(2026, 10, 14, 12, 0)
 FIXED_EPOCH = 1795132800
@@ -50,13 +52,13 @@ FIXED_MONO = 1000.0
 
 ALLOWED = {
     "codec": {"test_aa", "test_cbff", "test_neo", "test_abba", "test_hcalory", "test_fdik",
-              "test_timers_and_extras", "sweep"},
+              "test_timers_and_extras", "test_supported_only", "sweep"},
     "detect": {"test_detect", "sweep"},
     "engine": {"test_programs", "sweep"},
     "usage": {"test_usage"},
     "config": {"test_api", "sweep"},
 }
-URANDOM_MODULES = {"test_aa", "test_cbff", "test_neo", "test_abba", "test_hcalory", "test_fdik", "test_detect"}
+URANDOM_MODULES = {"test_supported_only", "test_aa", "test_cbff", "test_neo", "test_abba", "test_hcalory", "test_fdik", "test_detect"}
 
 _lock = threading.RLock()
 _tls = threading.local()
@@ -67,7 +69,7 @@ _real_urandom = os.urandom
 
 REG = {
     "codec": {"AA": [], "CBFF": [], "NEO": [], "ABBA": [],
-              "HCALORY": [], "HCALORY2": [], "FDIK": [], "HEATGENIE": []},
+              "HCALORY": [], "HCALORY2": [], "HCALORY12": [], "FDIK": [], "HEATGENIE": [], "CRONUS": []},
     "detect": {"gatt": [], "classify": [], "probe": []},
     "engine": [],
     "usage": [],
@@ -192,11 +194,11 @@ class _TimeShim:
 
 
 def _wrap_clocks(obj) -> None:
-    for attr, key in (("_clock", "clock"), ("_now", "epoch"), ("_mono", "mono"), ("_wall", "wall"), ("_next_nonce", "nonce")):
+    for attr, key in (("_clock", "clock"), ("_now", "mono" if type(obj).__name__ == "CronusProtocol" else "epoch"), ("_mono", "mono"), ("_wall", "wall"), ("_next_nonce", "nonce")):
         fn = obj.__dict__.get(attr)
         if fn is None or getattr(fn, "_vec_wrapped", False):
             continue
-        default = str(getattr(fn, "__module__", "") or "").startswith("heater_app")
+        default = fn is time.monotonic or str(getattr(fn, "__module__", "") or "").startswith("heater_app")
 
         def reader(fn=fn, key=key, default=default):
             step = getattr(_tls, "step", None)
@@ -216,10 +218,12 @@ def _wrap_clocks(obj) -> None:
 
 # -- codecs ----------------------------------------------------------------------
 CODEC_METHODS = ("status_request", "handshake", "take_pending", "parse", "cmd_power",
-                 "cmd_mode", "cmd_level", "cmd_temp", "cmd_setting", "cmd_timers", "note_step_limit", "capabilities")
+                 "cmd_mode", "cmd_level", "cmd_temp", "cmd_setting", "cmd_timers", "note_step_limit", "capabilities",
+                 "try_pin", "cmd_factory_reset", "cmd_scene")
+SHOW = {"units": "us"}
 CTOR_KEYS = {"AA": ("pin", "allow_ventilation"), "CBFF": ("pin", "mac"),
              "NEO": ("password",), "ABBA": (),
-             "HCALORY": (), "HCALORY2": ("pin",), "FDIK": (), "HEATGENIE": ()}
+             "HCALORY": (), "HCALORY2": ("pin",), "HCALORY12": ("pin",), "FDIK": (), "HEATGENIE": (), "CRONUS": ()}
 _ORIG_CAPS = {}
 
 
@@ -285,7 +289,8 @@ def _wrap_codec_method(cls, name) -> None:
                     extra = {"ok": bool(res), "family": self.family, "state": enc(self.state),
                              "caps": enc(_ORIG_CAPS[type(self)](self)),
                              "pending": [bytes(x).hex() for x in self._pending],
-                             "problem": self.problem}
+                             "problem": self.problem, "open": self.open_modes(), "stop_only": self.stop_only,
+                             "pin_answer": self.pin_answer, "shown": units.shown(self, SHOW)}
                 elif name == "capabilities":
                     extra = {"caps": enc(res)}
             except Exception as e:  # noqa: BLE001 - recorded and re-raised
@@ -312,12 +317,12 @@ def _wrap_codec_method(cls, name) -> None:
     setattr(cls, name, w)
 
 
-def _install_aa_setattr(cls) -> None:
+def _install_setattr(cls) -> None:
     orig = cls.__setattr__
 
     def __setattr__(self, name, value):
         orig(self, name, value)
-        if name in ("allow_ventilation", "clock_set") and _depth() == 0:
+        if name in ("allow_ventilation", "clock_set", "version") and _depth() == 0:
             case = self.__dict__.get("_vec_case")
             if case is not None:
                 _sync_state(self, case)
@@ -499,9 +504,9 @@ def _install_detect(detect) -> None:
         return out
 
     @functools.wraps(o_probe)
-    def probe_frames(family, cfg, mac):
-        if _depth() > 0 or not _allowed("detect"):
-            return o_probe(family, cfg, mac)
+    def probe_frames(family, cfg, mac, advert=""):
+        if advert or _depth() > 0 or not _allowed("detect"):
+            return o_probe(family, cfg, mac, advert)
         step = {}
         e = {"family": family, "cfg": enc(cfg), "mac": mac}
         raised = None
@@ -561,14 +566,16 @@ def install() -> None:
         return
     _installed = True
     from heater_app import config, programs, usage
-    from heater_app.protocols import aa, abba, cbff, detect, fdik, hcalory, heatgenie, neo
+    from heater_app.protocols import aa, abba, cbff, cronus, detect, fdik, hcalory, heatgenie, neo
 
     cbff.time = _TimeShim()
     abba.time = _TimeShim()
-    _install_aa_setattr(aa.AAProtocol)
+    _install_setattr(aa.AAProtocol)
+    _install_setattr(hcalory.HcaloryProtocol)
     for fam, cls in (("AA", aa.AAProtocol), ("CBFF", cbff.CBFFProtocol),
                      ("NEO", neo.NeoProtocol), ("ABBA", abba.ABBAProtocol),
                      ("HCALORY", hcalory.HcaloryProtocol), ("HCALORY2", hcalory.Hcalory2Protocol),
+                     ("HCALORY12", hcalory.Hcalory12Protocol), ("CRONUS", cronus.CronusProtocol),
                      ("FDIK", fdik.FDIKProtocol), ("HEATGENIE", heatgenie.HeatGenieProtocol)):
         _install_codec(fam, cls)
     _install_engine(programs.ProgramEngine)
@@ -585,6 +592,8 @@ def pytest_configure(config):
 def pytest_runtest_setup(item):
     mod = item.module.__name__.split(".")[-1]
     head, _, rest = item.nodeid.replace("\\", "/").partition("::")
+    if "connected" in getattr(item, "fixturenames", ()):
+        mod = "controller"                   # a live connection: real time, nothing to replay
     _ctx.update(module=mod, node=f"{head.split('/')[-1]}::{rest}", counter={})
     if mod in URANDOM_MODULES:
         rng = random.Random(zlib.crc32(item.nodeid.encode("utf-8")))

@@ -112,6 +112,7 @@ class SceneRenderer(private val assets: AssetManager, private val onFailed: () -
         private var tw = 0
         private var th = 0
         private var scale = 0.55f
+        private var full = false                    // the graphics chip has room for twice the pictures
         private val cur = want.copyOf()
         private var time = 0f
         private var fan = 0f
@@ -138,7 +139,7 @@ class SceneRenderer(private val assets: AssetManager, private val onFailed: () -
                         val now = System.nanoTime()
                         if (ready && (dirty || easing)) break
                         if (ready && moving) {
-                            val left = 32 - (now - last) / 1_000_000
+                            val left = (if (full) 15 else 32) - (now - last) / 1_000_000
                             if (left <= 0) break
                             lock.wait(left)
                         } else if (ready && !sharp) {
@@ -164,13 +165,14 @@ class SceneRenderer(private val assets: AssetManager, private val onFailed: () -
                     if (slosh < 0.03f) slosh = 0f
                 }
                 time = (time + dt) % 600f
-                fan = (fan + dt * cur[0] * 13) % 6.2831855f
+                fan = (fan + fanTurn(dt, cur[0])) % 6.2831855f
                 fuel = (fuel + dt * cur[4] * 2.2f) % 1f
                 val fine = sharp && !wasDirty && !easing
                 if (!fine) sharp = false
                 if (!wasDirty && !easing && !fine) { steady++; if (dt > 0.047f) late++ }
                 if (now - mark > 700_000_000) {
                     mark = now
+                    full = timed && cost > 0 && scale == 1f && cost < (if (full) 6f else 4.5f)
                     val heavy = if (timed) cost > 10 else steady > 9 && late > steady * 0.25f
                     val light = if (timed) cost > 0 && cost < 6 else steady > 9 && late < steady * 0.06f
                     if (heavy) scale = max(0.3f, scale * 0.85f) else if (light) scale = min(1f, scale * 1.08f)
@@ -230,7 +232,7 @@ class SceneRenderer(private val assets: AssetManager, private val onFailed: () -
                 GLES30.glUniformMatrix3fv(at("cam"), 1, false, c.axes, 0)
                 set("T", time); set("uFan", fan); set("uFuel", fuel); set("uFov", c.fov)
                 set("uFlame", cur[1]); set("uGlow", cur[2]); set("uHeat", cur[3]); set("uAir", cur[0])
-                set("uTank", cur[5]); set("uSoot", cur[6]); set("uBurn", cur[7]); set("uSlosh", slosh)
+                set("uTank", cur[5]); set("uSoot", cur[6]); set("uBurn", cur[7]); set("uPump", min(1f, cur[4] * 4)); set("uSlosh", slosh)
                 set("uPeek", max(0f, 1 - abs(v.at - 2))); set("uDay", look.day)
                 set("uBg0", look.bg0); set("uBg1", look.bg1); set("uTint", look.tint); set("uDye", dye.colour); set("uAbs", dye.absorb)
             }

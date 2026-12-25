@@ -26,6 +26,9 @@ private const val OP_ALT_FT = 0x0D
 private const val OP_CLEAN = 0x0E
 private val EXTRA_MODES = linkedMapOf("ventilation" to (OP_FAN to "Fan only"), "cleaning" to (OP_CLEAN to "Clean-out"))
 private const val TIMERS = 0x05                 // message types
+private const val SCENES = 0x0B
+private val SCENE_OPS = mapOf("delete" to 0, "save" to 1, "run" to 10)
+private val HEATING = setOf("self_test", "ignition", "running")
 private const val FUEL_USED = 0x14
 private const val VERSION = 0x39
 private const val PLUG_ON = 0x40                // bits of the state byte; the low two say what it is doing
@@ -53,7 +56,31 @@ fun buildHcaloryFrame(dp: Int, payload: ByteArray): ByteArray {
     return f + byteArrayOf((8 until f.size).sumOf { f.u(it) }.toByte())
 }
 
+private val VERSIONS = mapOf("0102" to "MVP1_2", "0103" to "MVP1_3", "0202" to "MVP2_2", "0203" to "MVP2_3",
+    "0301" to "MVP3", "0302" to "MVP3_2", "0303" to "MVP3_3")
+private const val PAIRED = "The heater takes a new PIN once this app has signed in with the old one."
+
+/** The maker's name for the model, from the maker data it advertises (hex); "" when that doesn't say. */
+fun hcaloryVersion(advert: String): String {
+    val h = advert.uppercase()
+    if (h.length == 12 && h.startsWith("ECB")) return "MVP1"
+    if (h.length != 32 || h.substring(16, 20) != "BD02") return ""
+    return if (h.substring(4, 10) == "06BD01") "MVP2" else VERSIONS[h.substring(4, 8)] ?: ""
+}
+
 open class HcaloryProtocol(protected val clock: WallClock = SystemWallClock) : Protocol() {
+    /** What [hcaloryVersion] made of the advertisement. */
+    var version: String = ""
+
+    /** False: the maker's app leaves these models' altitude alone. */
+    protected open val altitudeShown: Boolean get() = false
+
+    /** This version, or one that doesn't say: nothing is hidden on a guess. */
+    protected fun known(vararg versions: String): Boolean = version.isEmpty() || version in versions
+
+    protected fun modes(): List<String> = listOf("level", "temperature", "ventilation") +
+        if ((known("MVP2_3", "MVP3_3") && family != "HCALORY") || state.phase == "cleaning") listOf("cleaning") else emptyList()
+
     private var maxTimers = MAX_TIMERS
     private var panelTimers = emptySet<Triple<Int, Int, Int>>()     // timers that carry the heater's own mark, to be kept
 
@@ -190,22 +217,25 @@ open class HcaloryProtocol(protected val clock: WallClock = SystemWallClock) : P
     protected fun settingSpecs(): List<SettingSpec> {
         val feet = (state.settings["altitude_unit"] ?: 0) != 0
         val (step, top) = if (feet) 300 to 9900 else 100 to 3000
+        val hidden = (if (altitudeShown) emptySet() else setOf("altitude_unit", "altitude_correction")) +
+            (if (known("MVP2_2", "MVP2_3")) emptySet() else setOf("co_shutoff", "co_limit")) +
+            (if ((state.settings["auto_start_stop"] ?: 0) != 0 || state.phase in HEATING) emptySet() else setOf("auto_start_stop"))
         return listOf(
             SettingSpec("temp_unit", "Temperature unit", "choice", TEMP_UNITS),
             SettingSpec("auto_start_stop", "Auto start / stop", "bool",
                 help = "Heater stops when the room is warm and restarts when it cools."),
             SettingSpec("high_altitude", "High-altitude mode", "bool", help = "Adjusts fuel/air mix for thin air."),
             SettingSpec("altitude_unit", "Altitude unit", "choice", ALT_UNITS),
-            SettingSpec("altitude_correction", "Altitude correction (${if (feet) "ft" else "m"})", "int",
-                min = -top, max = top, step = step),
+            SettingSpec("altitude_correction", "Altitude correction", "int",
+                min = -top, max = top, step = step, unit = if (feet) "ft" else "m"),
             SettingSpec("co_shutoff", "Stop when CO is too high", "bool",
                 help = "Not a substitute for a separate CO alarm."),
             SettingSpec("co_limit", "CO limit (ppm)", "int", min = 50, max = 900, step = 10),
-        ).filter { it.key in state.settings }
+        ).filter { it.key in state.settings && it.key !in hidden }
     }
 
     override fun capabilities(): Capabilities = Capabilities(
-        modes = listOf("level", "temperature") + EXTRA_MODES.keys, levelRange = 1 to 6, absoluteLevel = false,
+        modes = modes(), levelRange = 1 to 6, tempRange = 0 to 40, absoluteLevel = false,
         settings = settingSpecs(), timers = timerSpec())
 
     // -- parsing -----------------------------------------------------------------
@@ -248,11 +278,11 @@ open class HcaloryProtocol(protected val clock: WallClock = SystemWallClock) : P
     /** The bytes only the longer status carries: altitude, and on newer models CO. */
     protected open fun decodeMore(f: ByteArray) {
         val s = state
-        s.altitude = pyRound(((f.u(32) shl 16) or (f.u(33) shl 8) or f.u(34)) / 10.0)
+        if (altitudeShown) s.altitude = pyRound(((f.u(32) shl 16) or (f.u(33) shl 8) or f.u(34)) / 10.0)
         s.settings["high_altitude"] = if (f.u(36) == 1) 1 else 0
         if (f.size >= 43) {
             s.settings["altitude_unit"] = if (f.u(38) == 1) 1 else 0
-            s.altitudeUnit = if (f.u(38) == 1) "ft" else "m"
+            s.altitudeUnit = if (!altitudeShown) null else if (f.u(38) == 1) "ft" else "m"
             val correction = (f.u(40) shl 8) or f.u(41)
             s.settings["altitude_correction"] = if (f.u(39) == 0) correction else -correction
         }
@@ -296,6 +326,9 @@ open class HcaloryProtocol(protected val clock: WallClock = SystemWallClock) : P
             doing == 1 -> if (raw and PLUG_ON != 0) "ignition" else if (lo == 5 || raw and PUMP_ON != 0) "running" else "self_test"
             else -> if (doing == 3) "ignition" else "unknown"
         }
+        val heating = doing == 1 && hi != 0 && !fault
+        s.pumpOn = if (!heating) null else if (raw and PUMP_ON != 0) true else if (s.phase == "running") null else false      // heating: it must be pumping
+        s.glowOn = if (heating) raw and PLUG_ON != 0 else null
         if (fault) {
             val code = if (raw == 0xFF) m else f.u(22)
             s.errorCode = code
@@ -303,8 +336,10 @@ open class HcaloryProtocol(protected val clock: WallClock = SystemWallClock) : P
         } else {
             s.errorCode = 0
             s.errorText = ""
-            if (s.phase in EXTRA_MODES) s.mode = s.phase
-            else if (raw != 0 && doing != 2) when (m) {    // off or stopping: the set value isn't reported
+            if (s.phase in EXTRA_MODES) {
+                s.mode = s.phase
+                if (s.phase == "ventilation" && f.u(22) in 1..10) s.setLevel = f.u(22)
+            } else if (raw != 0 && doing != 2) when (m) {    // off or stopping: the set value isn't reported
                 1 -> { s.mode = "temperature"; s.setTemp = if (unitF) fToC(f.u(22).toDouble()) else f.u(22).toDouble() }
                 2 -> { s.mode = "level"; s.setLevel = f.u(22) }
                 else -> if (s.mode in EXTRA_MODES) s.mode = null     // it has ended; the real mode comes with the next start
@@ -335,13 +370,67 @@ open class Hcalory2Protocol(pin: Int = 1234, clock: WallClock = SystemWallClock)
         notifyUuid = uuid16(0xBDF8)
     }
 
+    private fun noPin() = version == "MVP2"
+
     override fun handshake(): List<ByteArray> {
         asked = true
+        if (noPin()) return emptyList()
         return listOf(buildHcaloryFrame(0x0A0C, byteArrayOf(1) + digits()))
     }
 
-    private fun digits(): ByteArray =
-        pins[0].toString().padStart(4, '0').map { (it - '0').toByte() }.toByteArray()
+    private fun digits(): ByteArray = digits(pins[0])
+    private fun digits(pin: Int): ByteArray = pin.toString().padStart(4, '0').map { (it - '0').toByte() }.toByteArray()
+
+    override var pin: Int
+        get() = pins[0]
+        set(value) {
+            pins.clear()
+            pins += value
+        }
+
+    override fun tryPin(pin: Int): List<ByteArray> {
+        pinAnswer = null
+        return listOf(buildHcaloryFrame(0x0A0C, byteArrayOf(2) + digits(pin)))
+    }
+
+    // -- scenes: a target with its own difference -----------------------------
+    protected open val hasScenes: Boolean get() = true
+    private fun unit(): Int = if (state.tempUnit == "F") 1 else 0
+
+    private fun sceneFrame(vararg payload: Int): ByteArray =
+        buildHcaloryFrame((payload.size + 5) shl 8 or SCENES, ByteArray(payload.size) { payload[it].toByte() })
+
+    private fun sceneQuery(): ByteArray = sceneFrame(2, unit())
+
+    private fun sceneSpec(): SceneSpec? {
+        if (!hasScenes || state.scenes == null) return null
+        val fine = known("MVP2_3", "MVP3_3")
+        return if (unit() == 1) SceneSpec(2, 32 to 104, (if (fine) 4 else 6) to 18) else SceneSpec(2, 0 to 40, (if (fine) 2 else 3) to 10)
+    }
+
+    override fun cmdScene(action: String, scene: Int, temp: Int?, diff: Int?): List<ByteArray> {
+        val spec = sceneSpec() ?: return super.cmdScene(action, scene, temp, diff)
+        val op = SCENE_OPS[action]
+        require(scene in 1..2 && op != null) { "There is no such scene." }
+        val id = 0xA0 + scene
+        if (action == "delete") return listOf(sceneFrame(op!!, unit(), id), sceneQuery())
+        var t = temp
+        var d = diff
+        if (action == "run") {
+            require(state.phase in HEATING) { "Start the heater before choosing a scene." }
+            val saved = state.scenes.orEmpty().firstOrNull { it.id == scene } ?: throw IllegalArgumentException("This scene is empty.")
+            t = saved.temp
+            d = saved.diff
+        }
+        for ((v, range, what) in listOf(Triple(t, spec.temp, "target"), Triple(d, spec.diff, "difference"))) {
+            require(v != null && v in range.first..range.second) { "The scene's $what must be between ${range.first} and ${range.second}." }
+        }
+        return listOf(sceneFrame(op!!, unit(), id, t!!, d!!, d)) + if (action == "save") listOf(sceneQuery()) else emptyList()
+    }
+
+    private fun parseScenes(f: ByteArray) {
+        state.scenes = (14..f.size - 5 step 4).filter { f.u(it) in 0xA1..0xA2 }.map { Scene(f.u(it) - 0xA0, f.u(it + 1), f.u(it + 2)) }
+    }
 
     /** Every query also sets the heater's clock. */
     override fun statusRequest(): ByteArray = buildHcaloryFrame(0x0A0A, time() + byteArrayOf(0))
@@ -352,13 +441,15 @@ open class Hcalory2Protocol(pin: Int = 1234, clock: WallClock = SystemWallClock)
     }
 
     /** Fuel used and firmware can be asked for. */
-    protected open val extras: Boolean get() = true
+    protected open val extras: Boolean get() = known("MVP3_3")
+    override val altitudeShown: Boolean get() = true
 
     override fun dayMask(t: Timer): Int = (t.days shr 6 and 1 shl 7) or (0..5).sumOf { d -> t.days shr d and 1 shl (6 - d) }
 
     override fun unanswered(): List<ByteArray> = super.unanswered() +
         (if (!extras || "Fuel used" in state.info) emptyList() else listOf(buildHcaloryFrame(0x0614, ByteArray(1)))) +
-        (if (!extras || "Firmware" in state.info) emptyList() else listOf(buildHcaloryFrame(0x0639, ByteArray(1))))
+        (if (!extras || "Firmware" in state.info) emptyList() else listOf(buildHcaloryFrame(0x0639, ByteArray(1)))) +
+        (if (hasScenes && state.scenes == null) listOf(sceneQuery()) else emptyList())
 
     override fun decodeMore(f: ByteArray) {
         super.decodeMore(f)
@@ -372,20 +463,19 @@ open class Hcalory2Protocol(pin: Int = 1234, clock: WallClock = SystemWallClock)
             if (limit in 50..900) coLimit = limit
             s.settings["co_limit"] = coLimit
         }
-        if (f.u(18) != 0) s.info["High-altitude step"] = f.u(18).toString() else s.info.remove("High-altitude step")
     }
 
     override fun cmdLevel(n: Int): List<ByteArray> {
         val (lo, hi) = levelRange()
-        return cmdMode("level") + listOf(buildHcaloryFrame(0x0607, byteArrayOf(clamp(n, lo, hi).toByte())))
+        return (if (state.phase == "ventilation") emptyList() else cmdMode("level")) + listOf(buildHcaloryFrame(0x0607, byteArrayOf(clamp(n, lo, hi).toByte())))
     }
 
     override fun cmdTemp(c: Double): List<ByteArray> = cmdMode("temperature") + listOf(buildHcaloryFrame(0x0706,
         byteArrayOf(stepTarget("temperature", c).toByte(), if (state.tempUnit == "F") 1 else 0)))
 
     override fun capabilities(): Capabilities =
-        Capabilities(modes = listOf("level", "temperature") + EXTRA_MODES.keys, tempRange = 0 to 40, settings = settingSpecs(),
-            timers = timerSpec(chooseDays = chooseDays))
+        Capabilities(modes = modes(), tempRange = 0 to 40, settings = settingSpecs(), scenes = sceneSpec(),
+            timers = timerSpec(chooseDays = chooseDays), credential = if (noPin()) "" else "pin", pinChange = if (noPin()) "" else PAIRED)
 
     protected open val chooseDays: Boolean get() = true
 
@@ -394,8 +484,12 @@ open class Hcalory2Protocol(pin: Int = 1234, clock: WallClock = SystemWallClock)
             if (!asked) queueFirst(handshake())      // the answer to the first sign-in was missed: before anything else
             return true
         }
-        if (frame.size == 19 && frame.isSound() && frame.u(7) == 0x0B && frame.u(8) == 0x0C) {
-            if (frame.u(17) == 1) {
+        if (frame.size >= 15 && frame.isSound() && frame.u(8) == SCENES) {
+            parseScenes(frame)
+        } else if (frame.size == 19 && frame.isSound() && frame.u(7) == 0x0B && frame.u(8) == 0x0C) {
+            if (frame.u(12) == 2) {
+                pinAnswer = frame.u(17) == 1
+            } else if (frame.u(17) == 1) {
                 asked = true
                 problem = null
             } else if (frame.copyOfRange(13, 17).contentEquals(digits())) {   // a refusal of an earlier PIN is old news
@@ -419,6 +513,8 @@ class Hcalory12Protocol(pin: Int = 1234, clock: WallClock = SystemWallClock) : H
     override val serviceUuid: String = uuid16(0xFFF0)
     override val chooseDays: Boolean get() = false
     override val extras: Boolean get() = false
+    override val altitudeShown: Boolean get() = false
+    override val hasScenes: Boolean get() = false
 
     init {
         family = "HCALORY12"

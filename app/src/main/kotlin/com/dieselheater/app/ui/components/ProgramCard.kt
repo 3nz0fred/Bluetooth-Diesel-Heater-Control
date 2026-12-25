@@ -47,6 +47,31 @@ internal fun clock(seconds: Double): String {
     return "%d:%02d".format(s / 60, s % 60)
 }
 
+/** What is happening and what comes next, in full (app.js `renderProgram`). */
+internal fun programText(p: ProgramStatus, cooling: Boolean, phase: String?, mode: String?): String {
+    val back = if (mode == "temperature") "your thermostat setting" else "your previous level"
+    val left = p.remainingS?.let { clock(it) }
+    return when {
+        p.emergency == "sending" -> "Sending stop until the heater confirms. Fuel is cut; the fan keeps cooling it."
+        p.emergency == "confirmed" -> "The heater confirmed: fuel is off and the fan is cooling it down. This is normal."
+        p.emergency != null -> "The heater didn't confirm the stop. Switch it off at the heater or its power isolator."
+        p.program != null -> {
+            val what = when (p.program) {
+                "turbo" -> if (p.totalS == null) "Full power until you change the setting." else "Full power, $left left, then back to $back."
+                "burn_off" -> (if (p.reason == "start") "Start-up burn-off. " else "") +
+                    "Full power to clear soot, $left left, then ${if (p.then == "stop") "the heater stops" else "back to $back"}."
+                else -> "Burning off soot for $left, then the heater shuts down."
+            }
+            val total = p.totalS
+            val waiting = total != null && (p.remainingS ?: total) >= total && phase != "running"
+            what + if (waiting) " The timer starts once the heater is fully lit." else ""
+        }
+        p.finishing == "failed" -> "It may still be at full power. Check the heater, or press Stop or Emergency stop."
+        cooling -> "Fuel is off. The fan runs until the heat exchanger is cool."
+        else -> "Waiting for the heater to confirm. The app re-sends it if needed."
+    }
+}
+
 private val ShutdownSteps = listOf("Burn-off", "Fuel off", "Fan cool-down", "Standby")
 
 internal fun shutdownStepIndex(phase: String?): Int = when (phase) {
@@ -62,7 +87,7 @@ internal fun shutdownStepIndex(phase: String?): Int = when (phase) {
  * there is one (failures in the danger colour, with words, not just colour).
  */
 @Composable
-fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, cooling: Boolean = false, phase: String? = null) {
+fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, cooling: Boolean = false, phase: String? = null, mode: String? = null) {
     val t = LocalHeaterTokens.current
     val total = status.totalS
     val left = status.remainingS
@@ -78,16 +103,13 @@ fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, cooling: B
         status.emergency != null -> "Emergency stop"
         status.program == null && status.finishing == "stop" -> "Making sure the heater stops"
         status.program == null && status.finishing == "restore" -> "Putting your setting back"
-        status.program == null && status.finishing == "failed" -> "The ending was not confirmed"
+        status.program == null && status.finishing == "failed" -> "The heater didn't confirm the end of the programme"
         else -> programTitle(status.program)
     }
-    val sub = buildList {
-        status.reason?.let { add(it.replace('_', ' ')) }
-        status.then?.let { add(if (it == "stop") "then stop" else "then restore settings") }
-    }.joinToString("  ·  ")
-    val alert = status.emergency?.let { "Emergency stop: $it" } ?: status.finishing?.takeIf { it == "failed" }?.let { "Could not finish: heater did not confirm" }
+    val sub = programText(status, cooling, phase, mode)
+    val failed = status.emergency == "failed" || (status.emergency == null && status.program == null && status.finishing == "failed")
     Panel(modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-        contentDescription = "$title" + (left?.let { ", ${clock(it)} left" } ?: "") + (alert?.let { ". $it" } ?: "")
+        contentDescription = "$title" + (left?.let { ", ${clock(it)} left" } ?: "") + ". $sub"
     }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
@@ -110,16 +132,15 @@ fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, cooling: B
                     title,
                     style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 0.sp),
                 )
-                if (cooling && status.program == null) Text("Fuel is off. The fan runs until the heat exchanger is cool.", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
-                if (sub.isNotEmpty()) Text(sub, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
+                Text(
+                    if (failed) "! $sub" else sub,
+                    style = TextStyle(color = if (failed) t.dangerText else t.muted, fontFamily = t.fonts.body, fontWeight = if (failed) FontWeight.Bold else FontWeight.Normal, fontSize = 12.sp),
+                )
                 if (status.program == "shutdown") {
                     ShutdownSequence(shutdownStepIndex(phase))
                 }
                 status.cooldown?.let {
                     Text("About ${(it * 100).toInt()} % done (approximate)", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
-                }
-                if (alert != null) {
-                    Text("! $alert", style = TextStyle(color = t.dangerText, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp))
                 }
             }
         }

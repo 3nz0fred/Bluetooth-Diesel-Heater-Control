@@ -53,6 +53,10 @@ data class SettingSpec(
     val help: String = "",
     val step: Int = 1,
     val button: String = "",   // an action's button text
+    val confirm: String = "",  // what to ask before sending it
+    val group: String = "",    // "installer": values that must match the parts fitted
+    val scale: Int = 1,        // shown divided by this
+    val unit: String = "",     // C or F (a difference), m or ft: what the value counts in, shown after the label
 )
 
 @Serializable
@@ -69,6 +73,14 @@ data class TimerSpec(
     val reported: Boolean = true,                                   // false: the heater never says what is set
 )
 
+/** The saved targets a heater holds, and what each may be. */
+@Serializable
+data class SceneSpec(
+    val count: Int,
+    @Serializable(with = IntPairSerializer::class) val temp: Pair<Int, Int>,
+    @Serializable(with = IntPairSerializer::class) val diff: Pair<Int, Int>,
+)
+
 @Serializable
 data class Capabilities(
     val modes: List<String>,
@@ -82,6 +94,11 @@ data class Capabilities(
     val settings: List<SettingSpec> = emptyList(),
     val timers: TimerSpec? = null,
     @SerialName("prime_faults") val primeFaults: List<Int> = emptyList(),   // fault codes that do not stand in the way of priming
+    val credential: String = "",                                    // "pin" or "password": what this heater asks for
+    @SerialName("pin_change") val pinChange: String = "",           // what to do before changing the PIN; "": not from here
+    @SerialName("factory_reset") val factoryReset: Boolean = false,
+    val scenes: SceneSpec? = null,
+    @SerialName("fan_opt_in") val fanOptIn: Boolean = false,        // fan only isn't known to work, but can be tried
 )
 
 val LANGUAGES = listOf(0 to "English", 1 to "Chinese", 2 to "Russian", 3 to "Silent", 4 to "German",

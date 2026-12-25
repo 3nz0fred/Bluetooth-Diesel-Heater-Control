@@ -1,0 +1,174 @@
+package com.dieselheater.app
+
+import android.Manifest
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import com.dieselheater.app.ui.HeaterViewModel
+import com.dieselheater.app.ui.screens.Banners
+import com.dieselheater.app.ui.screens.ControlsSection
+import com.dieselheater.app.ui.screens.DashboardHeader
+import com.dieselheater.app.ui.screens.HeaterTimersCard
+import com.dieselheater.app.ui.screens.SceneCard
+import com.dieselheater.app.ui.screens.SettingsCards
+import com.dieselheater.app.ui.theme.HeaterTheme
+import com.dieselheater.app.ui.theme.LocalHeaterTokens
+import com.dieselheater.core.controller.Snapshot
+import kotlinx.serialization.json.Json
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/** Each kind of heater, as its own protocol code reports it (tools/gen_heaters.py): only what it can do is on screen. */
+class SupportedScreensTest {
+    @get:Rule(order = 0)
+    val permissions: GrantPermissionRule = GrantPermissionRule.grant(
+        Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.POST_NOTIFICATIONS,
+    )
+
+    @get:Rule(order = 1)
+    val rule = createComposeRule()
+
+    private val heaters: Map<String, Snapshot> = Json { ignoreUnknownKeys = true }
+        .decodeFromString(javaClass.getResource("/heaters.json")!!.readText())
+    private lateinit var vm: HeaterViewModel
+    private var shown by mutableStateOf<Snapshot?>(null)
+    private var settings by mutableStateOf(false)
+
+    @Before
+    fun setUp() {
+        vm = newViewModel()
+        rule.setContent {
+            HeaterTheme(com.dieselheater.app.ui.theme.lookOf("dark", "ember", "glass", "#ff8a3d", true), calm = true) {
+                val s = shown
+                if (s != null) key(s.family, s.stopOnly, settings) {
+                    Column(Modifier.fillMaxSize().background(LocalHeaterTokens.current.bg).verticalScroll(rememberScrollState())) {
+                        if (settings) SettingsCards(vm, s)
+                        else { DashboardHeader(vm, s); Banners(s, vm); ControlsSection(vm, s) }
+                    }
+                }
+            }
+        }
+    }
+
+    @After
+    fun tearDown() = cleanUp(vm)
+
+    private fun show(name: String, page: Boolean = false) {
+        shown = heaters.getValue(name)
+        settings = page
+        rule.waitForIdle()
+        Thread.sleep(400)                          // or the picture can still show the heater before this one
+        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("screencap -p /data/local/tmp/has-$name-${if (page) "settings" else "main"}.png")
+        java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        pfd.close()
+    }
+
+    private fun has(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    private fun says(text: String) = rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** The app's own rows that are shown: fan-only trial, PIN, Neo password, address, clock. */
+    private fun rows() = listOf("app_fan_only", "pin_field", "neo_field", "mac_field", "app_auto_sync_clock").filter(::has)
+
+    @Test
+    fun settings_are_only_the_heaters_own() {
+        val expected = mapOf(
+            "plain" to listOf("pin_field"),
+            "enc" to listOf("app_fan_only", "pin_field", "app_auto_sync_clock"),
+            "v21" to listOf("pin_field", "mac_field", "app_auto_sync_clock"),
+            "neo" to listOf("neo_field"),
+            "cronus" to emptyList(),
+        )
+        for ((name, rows) in expected) {
+            show(name, page = true)
+            assertEquals(name, rows.toSet(), rows().toSet())
+        }
+    }
+
+    @Test
+    fun an_older_heater_has_no_settings_of_its_own_but_can_be_shown_in_other_units() {
+        show("plain", page = true)
+        assertEquals(false, has("setting_language") || has("setting_sync_clock") || has("setting_tank_volume"))
+        rule.onNodeWithTag("units_US (°F, ft, US gal)").assertExists()
+        rule.onNodeWithTag("clock_12-hour (1:05 PM)").assertExists()
+        rule.onNodeWithTag("label_fuel_switch").assertExists()
+        rule.onNodeWithTag("label_soot_switch").assertExists()
+        rule.onNodeWithTag("factory_reset").assertDoesNotExist()
+        rule.onNodeWithTag("change_pin").performScrollTo().performClick()
+        rule.onNodeWithTag("pin_new").performTextReplacement("12")
+        rule.onNodeWithTag("pin_send").performClick()
+        rule.onNodeWithText("The PIN must be four digits.").assertExists()
+        rule.onNodeWithTag("pin_new").performTextReplacement("4321")
+        rule.onNodeWithTag("pin_again").performTextReplacement("4322")
+        rule.onNodeWithTag("pin_send").performClick()
+        rule.onNodeWithText("The two PINs are not the same.").assertExists()
+    }
+
+    @Test
+    fun a_heater_that_can_only_be_read_has_no_controls() {
+        show("cronus")
+        assertEquals(false, has("power_button") || has("turbo_button") || has("burn_button") || has("prime_button"))
+        assertEquals(false, says("E-STOP") || says("Burn off") || says("Thermostat"))
+        assertEquals(true, says("Readings only"))
+    }
+
+    @Test
+    fun a_fault_is_explained_and_starting_is_blocked() {
+        show("hg")
+        rule.onNodeWithTag("power_button").assertExists()
+        show("hg_fault")
+        assertEquals(true, says(heaters.getValue("hg_fault").stopOnly!!))
+        assertEquals(false, has("setting_sync_clock"))
+    }
+
+    @Test
+    fun installer_settings_wait_until_asked_for() {
+        show("neo", page = true)
+        assertEquals(false, has("setting_neo_pump_max"))
+        rule.onNodeWithTag("installer_settings").performScrollTo().performClick()
+        rule.onNodeWithTag("setting_neo_pump_max_plus").performScrollTo().assertIsEnabled().performClick()
+        rule.onNodeWithTag("ask_yes").assertExists()                       // it asks before it sends
+    }
+
+    @Test
+    fun scenes_are_shown_where_the_heater_holds_them() {
+        show("hc", page = true)
+        rule.onNodeWithText("Holds 20 °C, give or take 3°.").assertExists()
+        rule.onNodeWithTag("scene_1_temp_plus").performScrollTo().performClick()
+        val heating = heaters.getValue("hc").state!!.phase in setOf("self_test", "ignition", "running")
+        rule.onNodeWithTag("scene_1_use").run { if (heating) assertIsEnabled() else assertIsNotEnabled() }
+        show("mvp1", page = true)
+        assertEquals(false, has("scene_1_save"))
+    }
+
+    @Test
+    fun every_heater_has_a_main_page() {
+        for (name in heaters.keys) {
+            show(name)
+            assertEquals(name, heaters.getValue(name).caps!!.modes.isNotEmpty(), has("power_button"))
+            assertEquals(name, heaters.getValue(name).caps!!.supportsPriming, has("prime_button"))
+        }
+    }
+}

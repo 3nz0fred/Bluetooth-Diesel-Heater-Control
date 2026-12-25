@@ -1,5 +1,6 @@
 package com.dieselheater.app.service
 
+import com.dieselheater.app.ui.DialMath
 import com.dieselheater.core.controller.Snapshot
 import com.dieselheater.core.model.HeaterState
 import com.dieselheater.core.programs.ProgramStatus
@@ -67,16 +68,18 @@ private fun programmeLabel(kind: String): String = when (kind) {
 
 private fun degrees(v: Double): String = String.format(Locale.ROOT, "%.1f°", v)
 
-private fun setpoint(v: Double): String =
-    if (v == Math.rint(v)) String.format(Locale.ROOT, "%.0f°", v) else String.format(Locale.ROOT, "%.1f°", v)
+private fun setpoint(c: Double, unit: String): String {
+    val v = DialMath.toDisplay(c, unit)
+    return if (DialMath.isF(unit) || v == Math.rint(v)) String.format(Locale.ROOT, "%.0f°", v) else degrees(v)
+}
 
 /** "21.4° → 22°" (target mode), "21.4° · level 8" (level mode); only while the heater is on. */
-private fun temperatures(st: HeaterState): String? {
+private fun temperatures(st: HeaterState, unit: String): String? {
     val cabin = st.cabinTemp ?: return null
-    val now = degrees(cabin)
+    val now = degrees(DialMath.toDisplay(cabin, unit))
     if (st.powerOn != true) return now
     return when {
-        st.mode in setOf("temperature", "start_stop") && st.setTemp != null -> "$now → ${setpoint(st.setTemp!!)}"
+        st.mode in setOf("temperature", "start_stop") && st.setTemp != null -> "$now → ${setpoint(st.setTemp!!, unit)}"
         st.mode == "level" && st.setLevel != null -> "$now · level ${st.setLevel}"
         else -> now
     }
@@ -124,7 +127,7 @@ private fun stateText(s: Snapshot): String {
     val code = st.errorCode ?: 0
     if (code != 0) return "Fault: " + (st.errorText?.takeIf { it.isNotBlank() } ?: "code $code")
     val parts = mutableListOf(PHASE_LABELS[st.phase] ?: "Connected")
-    temperatures(st)?.let { parts += it }
+    temperatures(st, s.shown.tempUnit)?.let { parts += it }
     if (p?.program != null) {
         val label = programmeLabel(p.program!!)
         // the time left is the notification's own countdown; until the programme's timer starts there is none

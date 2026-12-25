@@ -34,7 +34,6 @@ import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.core.controller.Snapshot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 private val FuelColours = mapOf(
     "red_diesel" to Color(0xFFE11D48), "winter_diesel" to Color(0xFF0EA5E9), "kerosene" to Color(0xFF38BDF8), "hvo" to Color(0xFF10B981),
@@ -46,12 +45,13 @@ fun HeaterStill(snap: Snapshot, modifier: Modifier = Modifier) {
     val t = LocalHeaterTokens.current
     val u = snap.usage
     val p = heaterParts(snap.state)
-    val w = partWords(snap.state, p)
+    val w = partWords(snap.state, p, snap.shown.tempUnit)
     val tank = ((u?.fuelPct ?: 100.0) / 100).toFloat().coerceIn(0f, 1f)
     val soot = ((u?.sootPct ?: 0.0) / 100).toFloat().coerceIn(0f, 1f)
-    val tankWord = if (u == null) "--" else if (u.tracking) "${(tank * 100).roundToInt()} %" else "Not tracked"
     val measurer = rememberTextMeasurer()
-    val above = listOf(Triple(212f, "Glow plug", w.getValue("Glow plug")), Triple(783f, "Tank", tankWord))
+    val above = listOf(Triple(212f, "Glow plug", w.getValue("Glow plug"))) + listOfNotNull(
+        snap.shown.sootTag(u)?.let { Triple(366f, "Soot", it) }, snap.shown.fuelTag(u)?.let { Triple(783f, "Fuel", it) },
+    )
     val below = listOf("Fan" to 104f, "Burner" to 280f, "Fuel pump" to 440f, "Exchanger" to 600f).map { (n, x) -> Triple(x, n, w.getValue(n)) }
     Spacer(
         modifier.fillMaxWidth().aspectRatio(900f / 316f)
@@ -118,7 +118,7 @@ fun HeaterStill(snap: Snapshot, modifier: Modifier = Modifier) {
                         var taken = -6.dp.toPx()                 // right edge of the label before
                         for ((x, n, v) in texts) {
                             val half = max(n.size.width, v.size.width) / 2f
-                            val cx = max(x * k, taken + 6.dp.toPx() + half)
+                            val cx = max(x * k, taken + 6.dp.toPx() + half).coerceAtMost(size.width - half)
                             taken = cx + half
                             val y = if (top) 0f else size.height - n.size.height - v.size.height
                             drawText(n, topLeft = Offset(cx - n.size.width / 2f, y))

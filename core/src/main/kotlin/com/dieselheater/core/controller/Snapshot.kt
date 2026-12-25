@@ -2,6 +2,7 @@ package com.dieselheater.core.controller
 
 import com.dieselheater.core.model.Capabilities
 import com.dieselheater.core.model.HeaterState
+import com.dieselheater.core.model.Shown
 import com.dieselheater.core.programs.ProgramStatus
 import com.dieselheater.core.usage.UsageSnapshot
 import kotlinx.serialization.SerialName
@@ -38,6 +39,12 @@ data class Snapshot(
     @SerialName("exit_pending") val exitPending: Boolean = false,
     /** Non-null while the heater is read-only (readings only); the text says why and how to unlock controls. */
     @SerialName("controls_locked") val controlsLocked: String? = null,
+    /** Why only Stop can be used (a fault to clear, a password to enter); null: everything works. */
+    @SerialName("stop_only") val stopOnly: String? = null,
+    /** The modes that can be chosen right now. */
+    @SerialName("open_modes") val openModes: List<String> = emptyList(),
+    /** Units to show the readings in. */
+    val shown: Shown = Shown(),
 )
 
 /** One point of the History chart (one per ~second of status). */

@@ -166,7 +166,7 @@ class HcaloryTest {
     @Test
     fun `capabilities`() {
         val c = HcaloryProtocol().capabilities()
-        assertEquals(listOf("level", "temperature", "ventilation", "cleaning"), c.modes)
+        assertEquals(listOf("level", "temperature", "ventilation"), c.modes)
         assertEquals(1 to 6, c.levelRange)
         assertFalse(c.absoluteLevel)
     }

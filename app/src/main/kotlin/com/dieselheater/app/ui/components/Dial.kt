@@ -101,6 +101,7 @@ fun Dial(
     onTargetDrag: ((Double) -> Unit)? = null,
     modifier: Modifier = Modifier,
     unit: String = "C",
+    stepUnit: String = unit,
     onTargetCommit: ((Double) -> Unit)? = null,
     onTargetCancel: (() -> Unit)? = null,
     pending: Boolean = false,
@@ -127,7 +128,7 @@ fun Dial(
     val dragState = rememberUpdatedState(onTargetDrag)
     val commitState = rememberUpdatedState(onTargetCommit)
     val cancelState = rememberUpdatedState(onTargetCancel)
-    val unitState = rememberUpdatedState(unit)
+    val unitState = rememberUpdatedState(stepUnit)
     val targetFracState = rememberUpdatedState(targetFrac)
     val haptics = LocalHapticFeedback.current
 

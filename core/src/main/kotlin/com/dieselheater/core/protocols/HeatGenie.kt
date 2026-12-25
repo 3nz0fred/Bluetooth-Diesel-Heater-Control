@@ -30,6 +30,7 @@ private const val BTN_UNIT_F = 10
 private const val BTN_PUMP_ON = 11
 private const val BTN_PUMP_OFF = 12
 private const val PRIMING_SECONDS = 20
+private const val IDLE = 5        // the only state the maker's app starts priming or the fan, or switches start / stop, in
 
 private const val SHORT_RUN_MODE = 0
 private const val SHORT_TARGET_TEMP = 1
@@ -137,19 +138,23 @@ class HeatGenieProtocol(
 
     override fun cmdMode(mode: String): List<ByteArray> {
         if (mode == "ventilation") {
-            if (state.phase != "ventilation") needStandby("Fan only")
+            if (state.phase != "ventilation") needIdle("Fan only")
             return listOf(button(BTN_FAN_ON))
         }
         val code = RUN_MODES.indexOf(mode)
         require(code >= 0 && (mode != "start_stop" || startStop)) { "Unsupported mode $mode" }
-        if (mode == "start_stop") {
-            if (state.mode != mode) needStandby("Automatic start / stop")
-        } else {
-            needStop()
-            require(state.mode != "start_stop" || state.powerOn != true) { "Press Stop first, then choose another mode." }
-        }
+        require(state.phase != "priming") { "Stop priming first." }
+        if ((mode == "start_stop") != (state.mode == "start_stop")) needIdle("Automatic start / stop", "switched")
+        else if (mode != "start_stop") needStop()
         return listOf(buildHeatGenie(CMD_SHORT_PARAM, SHORT_RUN_MODE, 0, code))
     }
+
+    private fun needIdle(what: String, verb: String = "started") {
+        require(state.phaseRaw == IDLE) { "$what can only be $verb while the heater is off and has cooled down." }
+    }
+
+    override val stopOnly: String?
+        get() = if ((state.errorCode ?: 0) in PRIME_FAULTS + 0) null else "Clear the heater's fault first."
 
     private fun button(code: Int): ByteArray = buildHeatGenie(CMD_BUTTON, code, nextNonce().mod(255), 0)
 
@@ -237,19 +242,20 @@ class HeatGenieProtocol(
     }
 
     private fun difference(): List<SettingSpec> {
-        if ("startup_temp_diff" !in state.settings) return emptyList()
+        if ("startup_temp_diff" !in state.settings || state.mode != "start_stop") return emptyList()
         val inF = state.tempUnit == "F"
         val (lo, top) = if (inF) 5 to 27 else 3 to 15
-        return listOf(SettingSpec("startup_temp_diff", "Restart below target by (${if (inF) "°F" else "°C"})", "int",
-            min = lo, max = top, help = "Used by automatic start / stop."))
+        return listOf(SettingSpec("startup_temp_diff", "Restart below target by", "int",
+            min = lo, max = top, unit = if (inF) "F" else "C", help = "Used by automatic start / stop."))
     }
 
     override fun capabilities(): Capabilities = Capabilities(
-        modes = listOf("level", "temperature") + (if (startStop) listOf("start_stop") else emptyList()) + "ventilation",
+        modes = listOf("level", "temperature") + (if (startStop) listOf("start_stop") else emptyList()) +
+            (if (state.mode != "start_stop") listOf("ventilation") else emptyList()),
         levelRange = (if (state.phase == "ventilation") 2 else 1) to 10,
         levelStep = if (state.phase == "ventilation") 2 else 1,
         tempRange = (if (state.mode == "start_stop") 15 else 10) to 40,
-        supportsPriming = true,
+        supportsPriming = state.mode != "start_stop" || state.phase == "priming",
         primeFaults = PRIME_FAULTS,
         timers = if (state.timers != null) TimerSpec(7, perDay = true, once = true) else null,
         settings = listOf(
@@ -328,6 +334,8 @@ class HeatGenieProtocol(
         pumpActive = (flags and 0x03) != 0
         fanActive = (flags and 0x04) != 0
         glowPlugActive = (flags and 0x08) != 0
+        s.pumpOn = pumpActive
+        s.glowOn = glowPlugActive
         val unitF = (flags and 0x10) != 0
         s.tempUnit = if (unitF) "F" else "C"
         s.mode = if (rawState == 8) "ventilation" else RUN_MODES.getOrNull((flags shr 5) and 0x03) ?: "manual"
@@ -367,6 +375,7 @@ class HeatGenieProtocol(
         s.setTemp = if (unitF) fToC(rawTarget.toDouble()) else rawTarget.toDouble()
         s.settings = linkedMapOf("temp_unit" to (if (unitF) 1 else 0), "prime_seconds" to primeS)
         startStop = f.u(regOff + 30) == START_STOP_FITTED
+        if (s.mode == "start_stop" && !startStop) s.mode = null          // the maker's app calls this a false report
         if (startStop) s.settings["startup_temp_diff"] = f.u(regOff + 31)
     }
 }

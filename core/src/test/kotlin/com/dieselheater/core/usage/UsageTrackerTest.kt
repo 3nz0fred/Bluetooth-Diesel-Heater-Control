@@ -304,4 +304,35 @@ class UsageTrackerTest {
         t.resetSoot()
         assertEquals(0.0, t.snapshot().sootPct)
     }
+
+    /** Change in soot in points, and litres burned, both per hour. The same cases as tests/test_usage.py. */
+    private fun anHour(level: Int, top: Int = 10, burn: Boolean = false): Pair<Double, Double> {
+        val t = UsageTracker(null, "s")
+        t.setTank(50.0); t.refill()
+        for (sec in 0..3600 step 10) t.update(run(2), sec.toDouble())                    // some soot to clear
+        t.refill()
+        val before = t.snapshot()
+        for (sec in 3610..3670 step 10) t.update(run(level), sec.toDouble(), burnOffActive = burn, top = top)
+        val after = t.snapshot()
+        return (after.sootPct - before.sootPct) * 3600 / 70 to (before.fuelLeftL - after.fuelLeftL) * 3600 / 70
+    }
+
+    @Test
+    fun `full power is the same however it was started and on heaters with fewer levels`() {
+        val full = anHour(10)
+        assertEquals(0.52, full.second, 1e-6)
+        assertTrue(full.first < -170, "${full.first}")
+        assertEquals(full, anHour(10, burn = true))
+        assertEquals(full, anHour(6, top = 6))
+        assertEquals(anHour(1), anHour(1, top = 6))
+        assertTrue(anHour(8).first in -10.0..0.0)
+    }
+
+    @Test
+    fun `fan only burns nothing`() {
+        val t = UsageTracker(null, "v")
+        for (sec in 0..600 step 10) t.update(run(8).also { it.mode = "ventilation" }, sec.toDouble())
+        val s = t.snapshot()
+        assertEquals(listOf(s.tankL, 0.0, 0.0), listOf(s.fuelLeftL, s.totalRunS, s.sootPct))
+    }
 }

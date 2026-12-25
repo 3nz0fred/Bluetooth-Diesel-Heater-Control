@@ -111,10 +111,39 @@ class SceneMathTest {
             heaterParts(HeaterState(phase = phase, mode = mode, gear = gear, caseTemp = case))
         assertEquals(Parts(), heaterParts(null))
         assertTrue(parts("standby").let { it.fan == 0f && it.flame == 0f && it.pump == 0f })
-        assertTrue(parts("ignition").let { it.glow == 1f && it.flame in 0.01f..0.2f })
+        assertTrue(parts("ignition").let { it.glow == 1f && it.flame == 0f && it.pump == 0f })
         assertTrue(parts("running").let { it.flame > 0.5f && it.pump > 0f && it.fan > 0.5f })
         assertTrue(parts("running", mode = "ventilation").let { it.flame == 0f && it.pump == 0f && it.fan > 0f })
         assertTrue(parts("cooldown", case = 160.0).let { it.flame == 0f && it.fan > 0f && it.heat > 0.6f })
         assertTrue(parts("running", gear = 10).flame > parts("running", gear = 1).flame)
+    }
+
+    /** Alike blades that move half a gap or more between two pictures seem to turn the other way. */
+    @Test
+    fun the_fan_never_looks_as_if_it_turns_backwards() {
+        for (fps in listOf(60, 30, 20, 10)) for (v in 1..20) assertTrue(fanTurn(1f / fps, v / 20f) in 0.0001f..BLADE_GAP * 0.3001f)
+        for (fps in listOf(60, 30)) {       // steady at the usual rates, and faster with the heater's fan
+            val speeds = (1..19).map { fanTurn(1f / fps, it / 20f) }
+            assertEquals(speeds.sorted().distinct(), speeds)
+        }
+    }
+
+    /** The same cases as tests/test_heater_picture.py in the Windows app. */
+    @Test
+    fun a_part_is_drawn_as_the_heater_reports_it_or_not_made_up() {
+        fun case(phase: String, pump: Boolean? = null, glow: Boolean? = null): List<Any?> {
+            val s = HeaterState(phase = phase, gear = 5, pumpOn = pump, glowOn = glow)
+            val p = heaterParts(s)
+            val w = partWords(s, p)
+            return listOf(p.pump > 0, p.glow > 0.3f, p.flame > 0, w["Fuel pump"], w["Glow plug"], w["Burner"])
+        }
+        assertEquals(listOf(false, true, false, "Not reported", "On", "Lighting"), case("ignition"))
+        assertEquals(listOf(false, true, false, "Off", "On", "Lighting"), case("ignition", false, true))
+        assertEquals(listOf(true, true, true, "Running", "On", "Lighting"), case("ignition", true, true))
+        assertEquals(listOf(true, false, true, "Running", "Off", "Lighting"), case("ignition", true, false))
+        assertEquals(listOf(false, false, false, "Off", "Not reported", "Off"), case("self_test"))
+        assertEquals(listOf(true, false, true, "Running", "Off", "Level 5"), case("running"))
+        assertEquals(listOf(false, false, true, "Off", "Off", "Level 5"), case("running", false))
+        assertEquals(listOf(true, false, false, "Running", "Off", "Off"), case("priming"))
     }
 }

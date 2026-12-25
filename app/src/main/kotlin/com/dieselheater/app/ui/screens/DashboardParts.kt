@@ -1,6 +1,11 @@
 package com.dieselheater.app.ui.screens
 
+import com.dieselheater.core.alerts.LOW_VOLTAGE_12V
+import com.dieselheater.core.alerts.LOW_VOLTAGE_24V
+import com.dieselheater.core.alerts.SYSTEM_24V_ABOVE
 import com.dieselheater.core.alerts.plausibleVoltage
+import com.dieselheater.core.usage.UsageSnapshot
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +65,9 @@ import com.dieselheater.core.usage.FUEL_PROFILES
 import com.dieselheater.app.ui.int
 import com.dieselheater.app.ui.isOn
 import com.dieselheater.app.ui.controllable
+import com.dieselheater.app.ui.free
+import com.dieselheater.app.ui.hasLevel
+import com.dieselheater.app.ui.readingsOnly
 import com.dieselheater.app.ui.modeName
 import com.dieselheater.app.ui.splitReadings
 import com.dieselheater.app.ui.stale
@@ -75,13 +83,14 @@ internal fun ControlsSection(vm: HeaterViewModel, snap: Snapshot, still: Boolean
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // first, so Start and Stop are on screen without scrolling on a small phone
         ActionButtons(vm, snap, turboMinutes = cfg.int("turbo_minutes", 30), burnMinutes = cfg.int("burn_off_minutes", 10))
-        programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling, phase = snap.state?.phase) }
+        programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling, phase = snap.state?.phase, mode = snap.state?.mode) }
         ReadingTiles(snap)
         if (still) Panel(Modifier.fillMaxWidth()) { DashboardStill(snap, Modifier) }
-        Panel(Modifier.fillMaxWidth()) { ExtraReadings(snap, labelled = true, small = false) }
+        if (hasExtras(snap)) Panel(Modifier.fillMaxWidth()) { ExtraReadings(snap, labelled = true, small = false) }
         ModeSection(vm, snap)
         FuelCard(vm, snap)
         SootCard(vm, snap)
+        RoomTrend(vm, snap)
     }
 }
 
@@ -124,21 +133,29 @@ fun formatSupply(v: Double?): String = plausibleVoltage(v)?.let { "%.1f V".forma
 
 private data class ReadingItem(val label: String, val value: String, val warn: Boolean = false)
 
-/** True when supply voltage is plausible (>= 5 V) and below the 12 V (11.8 V) or 24 V (23.6 V) threshold. */
-internal fun isLowSupplyVoltage(v: Double?): Boolean =
-    v != null && v >= 5.0 && (v < 11.8 || (v > 18.0 && v < 23.6))
+/** True when a plausible supply voltage is below the limit of its system: 11.8 V, or 23.6 V once it has been above 16 V ([is24]). */
+internal fun isLowSupplyVoltage(v: Double?, is24: Boolean = false): Boolean =
+    plausibleVoltage(v)?.let { it < if (is24 || it > SYSTEM_24V_ABOVE) LOW_VOLTAGE_24V else LOW_VOLTAGE_12V } ?: false
+
+@Composable
+internal fun lowSupply(snap: Snapshot): Boolean {
+    val v = snap.state?.voltage
+    var is24 by rememberSaveable(snap.device?.address) { mutableStateOf(false) }
+    if (v != null && v > SYSTEM_24V_ABOVE) is24 = true
+    return isLowSupplyVoltage(v, is24)
+}
 
 @Composable
 private fun ReadingTiles(snap: Snapshot) {
     val s = snap.state ?: return
-    val unit = s.tempUnit ?: "C"
+    val unit = snap.shown.tempUnit
     val stale = snap.stale || snap.link == "reconnecting"
     Panel(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f), plain = true)
-            ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = isLowSupplyVoltage(s.voltage), plain = true)
+            ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = lowSupply(snap), plain = true)
             if (snap.usage?.tracking != false) ReadingTile(
-                "Fuel est.", snap.usage?.let { "%.1f L".format(it.fuelLeftL) } ?: "--", stale, Modifier.weight(1f),
+                "Fuel est.", snap.usage?.let { snap.shown.volume(it.fuelLeftL) } ?: "--", stale, Modifier.weight(1f),
                 warn = snap.usage?.low == true, plain = true,
             )
         }
@@ -146,18 +163,22 @@ private fun ReadingTiles(snap: Snapshot) {
 }
 
 /** Everything beyond the main three, but for what the drawing's own labels show. */
-private fun extraItems(snap: Snapshot, live: List<Pair<String, String>>): List<ReadingItem> = buildList {
+private fun extraItems(snap: Snapshot, live: List<Pair<String, String>>, soot: Boolean): List<ReadingItem> = buildList {
     val s = snap.state ?: return@buildList
-    s.coPpm?.let { co -> add(ReadingItem("CO", "${Math.round(co)} ppm", warn = co >= 50.0)) }
-    if (s.altitude != null) add(ReadingItem("Altitude", "${s.altitude} ${if (s.altitudeUnit == "ft") "ft" else "m"}"))
+    s.coPpm?.let { co -> add(ReadingItem("CO level", "${Math.round(co)} ppm", warn = co >= 50.0)) }
+    snap.shown.altitude?.let { add(ReadingItem("Altitude", "$it ${snap.shown.altitudeUnit}")) }
     if (s.remainingMin != null) add(ReadingItem("Run time left", "%d:%02d h".format(s.remainingMin!! / 60, s.remainingMin!! % 60)))
     snap.usage?.let { u ->
         add(ReadingItem("Heating time", fmtDur(u.sessionRunS)))
         add(ReadingItem("Total run time", "%.1f h".format(u.totalRunS / 3600)))
+        if (u.tracking && soot) add(ReadingItem("Soot est.", "${Math.round(u.sootPct)} %", warn = u.sootDue))
         if (u.tracking) add(ReadingItem("Time left (est.)", if (isOn(s)) fmtHours(u.hoursLeft) else "--"))
     }
-    live.forEach { (name, value) -> add(ReadingItem(name, value)) }
+    live.forEach { (name, value) -> add(ReadingItem(name, snap.shown.text(value))) }
 }
+
+internal fun hasExtras(snap: Snapshot, labelled: Boolean = true): Boolean =
+    splitReadings(snap.state?.info.orEmpty(), labelled).let { it.facts.isNotEmpty() || extraItems(snap, it.live, soot = false).isNotEmpty() }
 
 /** The extra readings in columns, then the things that rarely change on a line of their own. [labelled]: see [splitReadings]. */
 @Composable
@@ -165,7 +186,7 @@ internal fun ExtraReadings(snap: Snapshot, labelled: Boolean, small: Boolean) {
     val t = LocalHeaterTokens.current
     val stale = snap.stale || snap.link == "reconnecting"
     val split = splitReadings(snap.state?.info.orEmpty(), labelled)
-    val items = extraItems(snap, split.live)
+    val items = extraItems(snap, split.live, soot = small)       // the calm page has the soot card itself
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val fit = maxWidth / LocalDensity.current.fontScale
         val columns = if (small && fit >= 310.dp) 4 else if (fit >= 240.dp) 3 else 2
@@ -177,7 +198,7 @@ internal fun ExtraReadings(snap: Snapshot, labelled: Boolean, small: Boolean) {
                 }
             }
             if (split.facts.isNotEmpty()) Text(
-                split.facts.joinToString("  ·  ") { "${it.first} ${it.second}" }, Modifier.fillMaxWidth().testTag("reading_facts"),
+                split.facts.joinToString("  ·  ") { "${it.first} ${snap.shown.text(it.second)}" }, Modifier.fillMaxWidth().testTag("reading_facts"),
                 style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 11.sp, fontFeatureSettings = "tnum"),
             )
         }
@@ -195,7 +216,9 @@ internal fun ExtraReadings(snap: Snapshot, labelled: Boolean, small: Boolean) {
 internal fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: Int, burnMinutes: Int) {
     val t = LocalHeaterTokens.current
     val s = snap.state ?: return
+    if (snap.readingsOnly) return
     val live = snap.controllable
+    val free = snap.free
     val prog = snap.program
     val emergency = prog?.emergency != null
     val shutdown = prog?.program == "shutdown"
@@ -205,12 +228,12 @@ internal fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: In
     val burnOn = prog?.program == "burn_off"
     val pendingPrime = vm.pendingFor("prime")
     val priming = (pendingPrime?.value as? Boolean) ?: (s.phase == "priming")
-    val canPrime = live && !emergency && prog?.program == null && prog?.finishing == null &&
+    val canPrime = free && !emergency && prog?.program == null && prog?.finishing == null &&
         (s.errorCode ?: 0) in snap.caps?.primeFaults.orEmpty() + 0 && !on && s.phase in setOf("off", "standby")
     // never offer full power while stopping, cooling, fan-only, priming, or mid start/stop
     val blocked = emergency || shutdown || pendingPower != null || priming ||
         s.phase in setOf("cooldown", "ventilation", "priming", "shutting_down", "cleaning", "waiting") ||
-        (s.mode == "start_stop" && isOn(s))
+        s.mode == "start_stop"
     var turboSheet by rememberSaveable { mutableStateOf(false) }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -219,22 +242,22 @@ internal fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: In
             pendingPower != null -> TapButton(if (on) "Starting…" else "Stopping…", power, enabled = false) {}
             on && shutdown -> TapButton("Stop now", power, enabled = live && !emergency, confirmHaptic = true) { vm.stopHeater() }
             on -> TapButton("■  Stop", power, enabled = live && !emergency, confirmHaptic = true) { vm.stopHeater() }
-            else -> HoldButton("Hold to start", power, enabled = live && !emergency && !priming) { vm.startHeater() }
+            else -> HoldButton("Hold to start", power, enabled = free && !emergency && !priming) { vm.startHeater() }
         }
         val quick = Modifier.weight(1f)
         when {
             turboOn -> TapButton(
                 "End turbo" + (prog?.remainingS?.let { " " + clock(it) } ?: ""), quick.testTag("turbo_button"), enabled = live, kind = ActionKind.Turbo,
             ) { vm.cancelProgram("end turbo") }
-            on -> TapButton("⚡ Turbo", quick.testTag("turbo_button"), enabled = live && !blocked, kind = ActionKind.Turbo) { turboSheet = true }
-            else -> HoldButton("⚡ Turbo", quick.testTag("turbo_button"), enabled = live && !blocked, kind = ActionKind.Turbo) { vm.turbo(null) }
+            on -> TapButton("⚡ Turbo", quick.testTag("turbo_button"), enabled = free && !blocked, kind = ActionKind.Turbo) { turboSheet = true }
+            else -> HoldButton("⚡ Turbo", quick.testTag("turbo_button"), enabled = free && !blocked, kind = ActionKind.Turbo) { vm.turbo(null) }
         }
         when {
             burnOn -> TapButton(
                 "End burn-off" + (prog?.remainingS?.let { " " + clock(it) } ?: ""), quick.testTag("burn_button"), enabled = live, kind = ActionKind.Burn,
             ) { vm.cancelProgram("end the burn-off") }
-            on -> TapButton("Burn off", quick.testTag("burn_button"), enabled = live && !blocked, kind = ActionKind.Burn) { vm.burnOff() }
-            else -> HoldButton("Burn off", quick.testTag("burn_button"), enabled = live && !blocked, kind = ActionKind.Burn) { vm.burnOff() }
+            on -> TapButton("Burn off", quick.testTag("burn_button"), enabled = free && !blocked, kind = ActionKind.Burn) { vm.burnOff() }
+            else -> HoldButton("Burn off", quick.testTag("burn_button"), enabled = free && !blocked, kind = ActionKind.Burn) { vm.burnOff() }
         }
     }
     if (snap.caps?.supportsPriming == true) {
@@ -306,16 +329,17 @@ private fun TurboSheet(onDismiss: () -> Unit, onPick: (Double) -> Unit) {
 internal fun ModeSection(vm: HeaterViewModel, snap: Snapshot) {
     val t = LocalHeaterTokens.current
     val s = snap.state ?: return
-    val live = snap.controllable
-    val unit = s.tempUnit ?: "C"
+    val live = snap.free
+    val unit = snap.shown.tempUnit
     val caps = snap.caps
+    if (snap.readingsOnly) return
     val order = listOf("temperature", "level", "start_stop", "ventilation", "cleaning", "boost").filter { caps == null || it in caps.modes }
     val pendingMode = vm.pendingFor("mode")?.value as? String
     val mode = pendingMode ?: s.mode
     Panel(Modifier.fillMaxWidth().alpha(if (live) 1f else 0.6f)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // more than four names don't fit on one line of a phone
-            order.chunked(if (order.size > 4) 3 else 4).forEach { line ->
+            // four names don't fit on one line of a phone
+            order.chunked(if (order.size > 4) 3 else if (order.size == 4) 2 else 3).forEach { line ->
               Row(Modifier.fillMaxWidth().semantics { contentDescription = "Mode" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 line.forEach { m ->
                     val on = m == mode
@@ -325,7 +349,8 @@ internal fun ModeSection(vm: HeaterViewModel, snap: Snapshot) {
                         Modifier.weight(1f).heightIn(min = 44.dp).clip(shape).alpha(if (sending) 0.6f else 1f)
                             .background(if (on) t.accent else androidx.compose.ui.graphics.Color.Transparent)
                             .border(1.dp, if (on) t.accent else t.line, shape)
-                            .clickable(enabled = live && !on, role = Role.RadioButton) { vm.setMode(m) }
+                            .alpha(if (m in snap.openModes) 1f else 0.45f)
+                            .clickable(enabled = live && !on && m in snap.openModes, role = Role.RadioButton) { vm.setMode(m) }
                             .semantics { selected = on }
                             .padding(horizontal = 4.dp),
                         contentAlignment = Alignment.Center,
@@ -344,8 +369,7 @@ internal fun ModeSection(vm: HeaterViewModel, snap: Snapshot) {
             if (pendingMode != null) Hint("Sending")
             when {
                 mode == "temperature" || mode == "start_stop" -> TargetStepper(vm, snap, unit, live)
-                mode == "level" || (mode == "ventilation" && snap.family in setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF", "HEATGENIE")) ->
-                    LevelPicker(vm, snap, live)
+                hasLevel(mode, snap.family) -> LevelPicker(vm, snap, live)
                 else -> {}
             }
             modeHelp(mode)?.let { Hint(it) }
@@ -411,23 +435,24 @@ private fun LevelPicker(vm: HeaterViewModel, snap: Snapshot, live: Boolean) {
     val (lo, hi) = snap.caps?.levelRange ?: (1 to 10)
     val pending = vm.pendingFor("level")
     val level = (pending?.value as? Int) ?: s.setLevel
+    val step = snap.caps?.levelStep ?: 1                 // a fan in steps of two counts them 1, 2, 3
     Text(
-        "Level " + (level ?: "--") + if (pending != null) " …" else "",
+        "Level " + (level?.let { it / step } ?: "--") + if (pending != null) " …" else "",
         style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 18.sp),
     )
     Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
-        for (i in lo..hi step (snap.caps?.levelStep ?: 1)) {
+        for (i in lo..hi step step) {
             val frac = 0.28f + 0.72f * (i - lo) / Math.max(1, hi - lo)
             val filled = level != null && i <= level
             Box(
                 Modifier.weight(1f).fillMaxWidth().height(64.dp * frac).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
                     .background(if (filled) t.accent else t.line)
                     .clickable(enabled = live, role = Role.RadioButton) { vm.setLevel(i) }
-                    .semantics { contentDescription = "Level $i"; selected = i == level },
+                    .semantics { contentDescription = "Level ${i / step}"; selected = i == level },
             )
         }
     }
-    if (pending != null) Hint("Setting level ${pending.value}")
+    if (pending != null) Hint("Setting level ${level?.let { it / step }}")
 }
 
 // ------------------------------------------------------------------------------------------------ fuel
@@ -463,25 +488,26 @@ internal fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
                         style = TextStyle(color = t.accentText, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
                     )
                 }
-                val tank = if (u.tankL == Math.floor(u.tankL)) u.tankL.toInt().toString() else "%.1f".format(u.tankL)
+                val tank = snap.shown.size(u.tankL)
                 if (!u.tracking) {
-                    Text("$tank L tank", style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp))
+                    Text("$tank tank", style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp))
                     Text(
                         "Fuel tracking is off, so this shows a full tank. You can turn it on in Settings.",
                         style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
                     )
                 } else {
                     Text(
-                        "%.1f L  ·  %d %% of %s L".format(u.fuelLeftL, Math.round(u.fuelPct), tank),
+                        "${snap.shown.volume(u.fuelLeftL)}  ·  ${Math.round(u.fuelPct)} % of $tank",
                         style = TextStyle(color = if (u.low) t.dangerText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp),
                     )
                     Text(
-                        "%.1f kg  ·  %s".format(u.fuelWeightKg, if (on && u.hoursLeft != null) "${fmtHours(u.hoursLeft)} left" else "Standby"),
+                        snap.shown.weight(u.fuelWeightKg) + "  ·  " + if (on && u.hoursLeft != null) "${fmtHours(u.hoursLeft)} left" else "Standby",
                         style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
                     )
                     u.rateLph?.let {
-                        Text("Using about %.2f L/h".format(it), style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
+                        Text("Using about ${snap.shown.rate(it)}", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp))
                     }
+                    if (LocalScene.current != null) HourBars(u, fp.rateFactor, lvl, snap.caps?.levelRange?.second ?: 10)
                     if (u.low) Text("Fuel is low: refill soon.", style = TextStyle(color = t.dangerText, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp))
                     TapButton("Refilled", Modifier.fillMaxWidth().padding(top = 4.dp).testTag("refilled_button"), kind = ActionKind.Burn) { sheet = true }
                 }
@@ -494,18 +520,46 @@ internal fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
             Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("I've refilled the tank", style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 18.sp))
                 Text(
-                    "Marks the tank full. If you know how many litres went in, enter them: the app uses it to calibrate its fuel estimate.",
+                    "Marks the tank full. If you know how much went in, enter it: the app uses it to calibrate its fuel estimate.",
                     style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 13.sp),
                 )
                 OutlinedTextField(
-                    litres, { litres = it }, Modifier.fillMaxWidth(), label = { Text("Litres added (optional)") }, singleLine = true,
+                    litres, { litres = it }, Modifier.fillMaxWidth(), label = { Text("${snap.shown.volumeWord.replaceFirstChar(Char::uppercase)} added (optional)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
                 TapButton("Tank is full", Modifier.fillMaxWidth()) {
                     sheet = false
-                    vm.refill(litres.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 })
+                    vm.refill(litres.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let(snap.shown::fromVolume))
                 }
                 TapButton("Cancel", Modifier.fillMaxWidth(), kind = ActionKind.Burn) { sheet = false }
+            }
+        }
+    }
+}
+
+/** Hours the fuel would last at each level; the highest is full power, also on heaters with fewer than ten (app.js `hourBars`). */
+internal fun hoursAtLevels(u: UsageSnapshot, rateFactor: Double, top: Int = 10): List<Double> =
+    (0 until maxOf(2, top)).map { u.fuelLeftL / ((u.lphMin + (u.lphMax - u.lphMin) * it / (maxOf(2, top) - 1)) * u.factor * rateFactor) }
+
+@Composable
+private fun HourBars(u: UsageSnapshot, rateFactor: Double, level: Int, most: Int) {
+    val t = LocalHeaterTokens.current
+    val hours = hoursAtLevels(u, rateFactor, most)
+    val top = hours.max().coerceAtLeast(0.1)
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp).testTag("hour_bars").clearAndSetSemantics {
+            contentDescription = "Hours left at each level, from ${Math.round(hours[0])} at level 1 to ${Math.round(hours.last())} at level ${hours.size}"
+        },
+        horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom,
+    ) {
+        hours.forEachIndexed { i, h ->
+            val now = i + 1 == level
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height((34 * h / top).coerceAtLeast(3.0).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(if (now) t.accent else t.line))
+                for (text in listOf("${Math.round(h)} h", "L${i + 1}")) Text(
+                    text, maxLines = 1, softWrap = false,
+                    style = TextStyle(color = if (now) t.text else t.muted, fontFamily = t.fonts.body, fontWeight = if (now) FontWeight.Bold else FontWeight.Normal, fontSize = 9.sp, letterSpacing = (-0.3).sp),
+                )
             }
         }
     }
@@ -549,11 +603,11 @@ internal fun SootCard(vm: HeaterViewModel, snap: Snapshot) {
                     if (burn) "High-heat burn-off clearing carbon deposits."
                     else if (!u.tracking) "Soot tracking is off, so this shows a clean burner. You can turn it on in Settings."
                     else if (u.sootDue) "Run a Burn-off to keep the glow-plug screen clean."
-                    else "Low levels build soot; L8–L10 or Burn-off clears it.",
+                    else "Low levels build soot; full power or Burn-off clears it.",
                     style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
                 )
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TapButton("Burn off", Modifier.weight(1f), enabled = snap.controllable && !burn, kind = ActionKind.Burn) { vm.burnOff() }
+                    if (!snap.readingsOnly) TapButton("Burn off", Modifier.weight(1f), enabled = snap.free && !burn, kind = ActionKind.Burn) { vm.burnOff() }
                     if (u.tracking) TapButton("Cleaned", Modifier.weight(1f), kind = ActionKind.Turbo) { vm.resetSoot() }
                 }
             }

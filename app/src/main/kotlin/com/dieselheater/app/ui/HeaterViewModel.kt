@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -547,7 +548,8 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
 
     private fun tempRange(): IntRange = snapshot.value.caps?.tempRange?.let { it.first..it.second } ?: (8..36)
 
-    private fun tempUnit(): String = snapshot.value.state?.tempUnit ?: "C"
+    /** The unit the heater counts in, whatever is shown: targets are whole numbers of it. */
+    private fun tempUnit(): String = snapshot.value.shown.stepUnit
 
     /** The target shown while it is dragged (nothing is sent until [sendTarget]). */
     fun draftTarget(c: Double) {
@@ -673,6 +675,29 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         command("change ${label.lowercase()}", "set:$key", value, pendLabel = label.lowercase()) { it.setSetting(key, value) }
     }
 
+    /** Give the heater a new PIN: null when it took it, else why not. It is finished even if the screen is left. */
+    suspend fun changePinNow(pin: String): String? = viewModelScope.async {
+        val r = call { it.changePin(pin) }
+        refreshConfig()
+        if (r.ok) {
+            message("The heater took the new PIN.")
+            null
+        } else r.error ?: "No response."
+    }.await()
+
+    fun factoryReset() {
+        viewModelScope.launch {
+            val r = call { it.factoryReset() }
+            refreshConfig()
+            if (r.ok) message("The heater has been reset.") else message("Couldn't reset the heater: ${r.error ?: "no response"}", error = true)
+        }
+    }
+
+    /** The controller has changed a setting by itself. */
+    private suspend fun refreshConfig() {
+        service.value?.config()?.let { _config.value = it }
+    }
+
     /** Timers being edited; null shows what the heater reports. */
     var timerDraft by mutableStateOf<TimerDraft?>(null)
         private set
@@ -771,6 +796,7 @@ fun modeName(mode: String): String = when (mode) {
     "boost" -> "Boost"
     "start_stop" -> "Auto start/stop"
     "cleaning" -> "Clean-out"
+    "smart" -> "Smart"
     else -> mode
 }
 

@@ -6,7 +6,10 @@ import com.dieselheater.core.alerts.plausibleVoltage
 import com.dieselheater.core.config.AppConfig
 import com.dieselheater.core.model.HeaterState
 import com.dieselheater.core.model.Mono
+import com.dieselheater.core.model.Capabilities
 import com.dieselheater.core.model.Protocol
+import com.dieselheater.core.model.Shown
+import com.dieselheater.core.model.shown
 import com.dieselheater.core.model.SystemMono
 import com.dieselheater.core.model.Timer
 import com.dieselheater.core.model.pyRound1
@@ -103,6 +106,7 @@ const val EMERGENCY_BUSY = "An emergency stop is in progress. Wait until the hea
 const val NO_PROTOCOL = "Connected, but the device didn't answer in any supported heater protocol. " +
     "Check the PIN in Settings, or look at the raw data on the Diagnostics tab."
 const val STEP_CONFIRM_S = 3.0                // how long one level/target step may take to show in the readings
+const val FACTORY_PIN = 1234
 const val STEP_TIMEOUT_S = 60.0               // a whole change made in confirmed steps
 const val NOT_CONNECTED = "Not connected to a heater."
 const val NO_PROTOCOL_DETECTED = "No supported heater protocol was detected on this device."
@@ -133,7 +137,7 @@ val FAMILY_LABELS: Map<String, String> = mapOf(
     "AA66" to "AirHeaterBLE (AA66)", "AA66-enc" to "AirHeaterBLE (AA66, encrypted)",
     "CBFF" to "Sunster V2.1 (CBFF)", "NEO" to "Sunster Neo (DZ06)", "ABBA" to "HeaterCC (ABBA)",
     "HCALORY" to "Hcalory (MVP1)", "HCALORY2" to "Hcalory (MVP2)", "HCALORY12" to "Hcalory (MVP1.2)", "FDIK" to "FDIK A5.0",
-    "HEATGENIE" to "HeatGenie / Boygu",
+    "HEATGENIE" to "HeatGenie / Boygu", "CRONUS" to "Webasto Cronus (readings only)",
 )
 
 /** Settings whose change needs a reconnect (Python api.CREDENTIALS). */
@@ -142,7 +146,8 @@ private val CREDENTIALS = listOf("pin", "neo_password", "mac_override")
 /** Reject values the setting's own spec doesn't allow (the UI also limits them). */
 internal fun checkSettingRange(p: Protocol, key: String, value: Int) {
     val spec = p.capabilities().settings.firstOrNull { it.key == key }
-    if (spec == null || spec.kind == "action") return   // unknown keys are rejected by the codec itself
+    requireNotNull(spec) { "'$key' is not supported by this heater, or not in its present state." }
+    if (spec.kind == "action") return
     val ok = when (spec.kind) {
         "choice" -> value in (spec.options ?: emptyList()).map { it.first }
         "bool" -> value == 0 || value == 1
@@ -255,6 +260,7 @@ class HeaterController(
     private var pollJob: Job? = null
     private var reconnectJob: Job? = null
     private var reconnectWaiting = false            // the reconnect loop is waiting (connect or back-off)
+    private var quiet = false                       // no questions while the heater's PIN is being changed
     private var lastProgress = 0.0                  // mono: when the link came up, or the last status arrived (watchdog)
     private val wlock = Mutex()                     // one write at a time
     private val cmdLock = Mutex()                   // one command's frames never interleave with another's
@@ -401,7 +407,9 @@ class HeaterController(
             if ((p.state.errorCode ?: 0) !in p.capabilities().primeFaults + 0 || p.state.phase == "fault") {
                 return@onLoop CmdResult(false, "Clear the heater fault before priming the fuel pump.")
             }
-            if (p.state.powerOn == true || p.state.phase !in setOf("off", "standby")) {
+            if (p.state.powerOn == true || p.state.phase !in setOf("off", "standby") ||
+                (p is HeatGenieProtocol && p.state.phaseRaw != 5)
+            ) {
                 return@onLoop CmdResult(false, "Fuel pump priming is only allowed when the heater is in standby.")
             }
             if (p is HeatGenieProtocol && (p.pumpActive || p.fanActive || p.glowPlugActive)) {
@@ -427,6 +435,106 @@ class HeaterController(
         }
         res
     }
+
+    /** Give the heater a new PIN. Kept here only once the heater has taken it; until then the old one stays in use. */
+    suspend fun changePin(new: String): CmdResult =
+        if (!Regex("[0-9]{4}").matches(new)) CmdResult(false, "The PIN must be four digits.")
+        else credentialCommand("PIN change", { it.pinChange.isNotEmpty() }) { p ->
+            val old = p.pin
+            val pin = new.toInt()
+            if (askPin(p, pin) == true) p.pin = pin
+            if (askPin(p, pin) != true) {                                 // once more, to be sure
+                val back = p.pin == old || askPin(p, old) == true
+                if (back) p.pin = old
+                error(
+                    if (back) "The heater didn't take the new PIN, so the old one still applies. Is its controller in Bluetooth pairing mode?"
+                    else "The heater took the new PIN, then stopped answering. The app keeps the new PIN; if it doesn't connect with it, enter the old one in Settings.",
+                )
+            }
+            pin
+        }
+
+    /** Everything back to the factory settings, the PIN included. */
+    suspend fun factoryReset(): CmdResult = credentialCommand("factory reset", { it.factoryReset }) { p ->
+        for (f in p.cmdFactoryReset()) write(p.writeUuid, f, "factory reset")
+        delay(3_000)
+        if (askPin(p, FACTORY_PIN) == true) FACTORY_PIN else {
+            check(askPin(p, p.pin) == true) { "The heater stopped answering after the reset. Reconnect with the factory PIN, 1234." }
+            p.pin
+        }
+    }
+
+    /** [make] returns the PIN the heater now answers to; it is saved even if nobody is waiting any more. */
+    private suspend fun credentialCommand(label: String, has: (Capabilities) -> Boolean, make: suspend (Protocol) -> Int): CmdResult = onLoop {
+        if (programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)
+        refusal()?.let { return@onLoop it }
+        val p = proto!!
+        if (!has(p.capabilities())) return@onLoop CmdResult(false, "This heater doesn't support that over Bluetooth.")
+        if (programs.busy()) return@onLoop CmdResult(false, "Wait for the active programme to finish first.")
+        // a running heater must never be left with a PIN the stop button doesn't know
+        if (p.state.powerOn == true) return@onLoop CmdResult(false, "Stop the heater first.")
+        val job = scope.async { quietly(p, make) }
+        val failure: String = try {
+            if (withTimeoutOrNull(30_000) { job.await(); true } == true) return@onLoop CmdResult(true)
+            job.cancel()
+            COMMAND_TIMED_OUT
+        } catch (e: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            CANCELLED_BY_EMERGENCY
+        } catch (e: Exception) {
+            desc(e)
+        }
+        addLog("error", note = "$label failed: $failure")
+        CmdResult(false, failure)
+    }
+
+    /** Run with the regular questions held back: an answer to one of them must not be taken for this one's. */
+    private suspend fun quietly(p: Protocol, make: suspend (Protocol) -> Int) {
+        val job = currentCoroutineContext()[Job]!!
+        val before = p.pin
+        var done = false
+        cmdJobs += job
+        try {
+            cmdLock.withLock {
+                quiet = true
+                p.tryingPin = true
+                delay(1_000)
+                p.pin = make(p)
+                done = true
+            }
+        } finally {
+            // the PIN it answered to last is the one to keep, even if something went wrong after that
+            if (done || p.pin != before) {
+                config.set("pin", JsonPrimitive(p.pin))
+                try {
+                    saveConfig?.invoke(config)
+                } catch (e: Exception) {
+                    addLog("error", note = "The PIN couldn't be saved: ${desc(e)}")
+                }
+            }
+            quiet = false
+            p.endPinTry()
+            cmdJobs -= job
+        }
+    }
+
+    /** True: the heater takes this PIN; false: it refused; null: no answer. */
+    private suspend fun askPin(p: Protocol, pin: Int): Boolean? {
+        for (f in p.tryPin(pin)) write(p.writeUuid, f, "PIN check")
+        repeat(30) {
+            delay(100)
+            p.pinAnswer?.let { return it }
+        }
+        return null
+    }
+
+    /** Save, run or delete one of the heater's saved targets. */
+    suspend fun scene(action: String, scene: Int, temp: Int? = null, diff: Int? = null): CmdResult =
+        if (action == "run") userChange("scene run") { it.cmdScene(action, scene, temp, diff) }
+        else onLoop {
+            if (programs.emergencyActive()) CmdResult(false, EMERGENCY_BUSY)
+            else command({ it.cmdScene(action, scene, temp, diff) }, "scene $action", keepSteps = true)
+        }
 
     /** Replace the heater's own timers with these. */
     suspend fun setTimers(items: List<Timer>): CmdResult = onLoop {
@@ -528,7 +636,7 @@ class HeaterController(
     suspend fun setRates(lphMin: Double, lphMax: Double): CmdResult = onLoop {
         usageCall { u ->
             u.setRates(lphMin, lphMax)
-            proto?.state?.let { u.refreshRate(it) }
+            proto?.let { u.refreshRate(it.state, it.capabilities().levelRange.second) }
         }
     }
 
@@ -542,7 +650,7 @@ class HeaterController(
         try { saveConfig?.invoke(config) } catch (_: Exception) {}
         usage?.let { u ->
             u.setFuelType(type)
-            proto?.state?.let { u.refreshRate(it) }
+            proto?.let { u.refreshRate(it.state, it.capabilities().levelRange.second) }
         }
         publish()
         CmdResult(true)
@@ -620,6 +728,7 @@ class HeaterController(
             _log.value = emptyList()
         }
         applyOptionsNow()
+        publish()
         val changed = CREDENTIALS.any { config[it] != before[it] }
         val notice = if (changed && reconnectNow()) CREDENTIALS_NOTICE else null
         ConfigResult(config.toMap(), notice)
@@ -865,7 +974,8 @@ class HeaterController(
                 else if (device != null && link != "idle") programs.status(HeaterState(), mono.now()) else null,
             usage = usage?.snapshot(),
             devices = devices, scanning = scanning, error = error, notice = notice, exitPending = exitPending,
-            controlsLocked = p?.controlsLocked,
+            controlsLocked = p?.controlsLocked, stopOnly = p?.stopOnly, openModes = p?.openModes().orEmpty(),
+            shown = shown(p, config.units).copy(clock12h = config.clock12h, labelFuel = config.labelFuel, labelSoot = config.labelSoot),
         )
     }
 
@@ -896,7 +1006,7 @@ class HeaterController(
             u.lowPct = config.lowFuelPct.toDouble()
             u.setFuelType(config.fuelType)
             u.tracking = config.trackFuelSoot
-            proto?.state?.let { u.refreshRate(it) }
+            proto?.let { u.refreshRate(it.state, it.capabilities().levelRange.second) }
         }
         publish()
     }
@@ -1201,6 +1311,7 @@ class HeaterController(
         info("Detected ${FAMILY_LABELS[found.family] ?: found.family}")
         val save = saveConfig
         if (!demo && save != null) {
+            config.set("last_device_advert", JsonPrimitive(advert(t)))
             config.set("last_device", JsonPrimitive(address))
             config.set("last_device_name", JsonPrimitive(name))
             try {
@@ -1267,6 +1378,10 @@ class HeaterController(
         startReconnectLoop()
     }
 
+    /** What it advertises, or what it did when we last met: a reconnect may not see an advertisement. */
+    private fun advert(t: Transport): String =
+        t.advert.ifEmpty { if (!demo && device?.address == config.lastDevice) config.lastDeviceAdvert else "" }
+
     private suspend fun detect(t: Transport, token: Int, chars: Map<String, Set<String>>): Protocol? {
         fun live() = current(t, token) && linkUp     // the link this detection was started on
         unsupportedFamily = null
@@ -1282,7 +1397,8 @@ class HeaterController(
         }
         val mac = mac()
         val notifying = mutableSetOf<String>()
-        for (c in Detect.probeOrder(candidates)) {
+        val advert = advert(t)
+        for (c in Detect.probeOrder(candidates, advert)) {
             if (!live()) return null
             info("Trying ${Detect.LABELS[c.family] ?: c.family}…")
             val q = Channel<ByteArray>(Channel.UNLIMITED)
@@ -1305,7 +1421,7 @@ class HeaterController(
                 var found = c
                 for (attempt in 0 until attempts) {
                     try {
-                        for (frame in Detect.probeFrames(c.family, config, mac)) {
+                        for (frame in Detect.probeFrames(c.family, config, mac, advert = advert)) {
                             write(c.writeUuid, frame, "probe ${c.family}")
                             delay(ms(FRAME_GAP_S))
                             if (!live()) return null
@@ -1339,7 +1455,7 @@ class HeaterController(
                     if (match != null) break
                 }
                 if (match == null) continue
-                val p = Detect.make(if (demo && found.family == "AA") "DEMO" else found.family, config, mac, found.writeUuid to found.notifyUuid)
+                val p = Detect.make(if (demo && found.family == "AA") "DEMO" else found.family, config, mac, found.writeUuid to found.notifyUuid, advert = advert)
                 p.clockSet = usage?.clockSet
                 p.restoreTimers(usage?.timers)
                 // Hand the match and everything queued behind it to the codec (e.g. Neo's settings
@@ -1399,7 +1515,7 @@ class HeaterController(
                 usage?.let { u ->
                     val act = programs.saveState().active
                     val burnOffActive = act != null && act.kind in setOf("burn_off", "shutdown")
-                    u.update(p.state, m, burnOffActive = burnOffActive)
+                    u.update(p.state, m, burnOffActive = burnOffActive, top = p.capabilities().levelRange.second)
                     u.setClock(p.clockSet)
                     u.setTimers(p.savedTimers)
                     val idx = p.state.settings["tank_volume"]
@@ -1471,6 +1587,10 @@ class HeaterController(
         while (true) {
             val p = proto
             if (link != "connected" || p == null) return
+            if (quiet) {
+                delay(200)
+                continue
+            }
             try {
                 write(p.writeUuid, p.statusRequest(), "status request")
                 failures = 0

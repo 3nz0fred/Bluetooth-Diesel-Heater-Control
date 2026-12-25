@@ -19,6 +19,10 @@ data class Timer(
     val value: Int? = null,                   // level, or target in the heater's own unit
 )
 
+/** A saved target with its own restart difference, in the heater's own unit. */
+@Serializable
+data class Scene(val id: Int, val temp: Int, val diff: Int)
+
 @Serializable
 class HeaterState(
     @SerialName("power_on") var powerOn: Boolean? = null,
@@ -42,11 +46,15 @@ class HeaterState(
     var settings: MutableMap<String, Int> = mutableMapOf(),
     var info: MutableMap<String, String> = mutableMapOf(),
     var timers: List<Timer>? = null,          // null: not reported (yet)
+    var scenes: List<Scene>? = null,
+    var scene: Int? = null,                   // the one that is running
+    @SerialName("pump_on") var pumpOn: Boolean? = null,   // as the heater reports it; null: it doesn't say
+    @SerialName("glow_on") var glowOn: Boolean? = null,   // the same for the glow plug
 ) {
     fun copyDeep(): HeaterState = HeaterState(
         powerOn, phase, phaseRaw, mode, setLevel, setTemp, gear, cabinTemp, caseTemp, voltage,
         altitude, altitudeUnit, tempUnit, errorCode, errorText, coPpm, remainingMin, primingRemainingS,
-        LinkedHashMap(settings), LinkedHashMap(info), timers,
+        LinkedHashMap(settings), LinkedHashMap(info), timers, scenes, scene, pumpOn, glowOn,
     )
 
     /** Replace every field with those of [o] (deep-copied). */
@@ -58,6 +66,7 @@ class HeaterState(
         altitudeUnit = c.altitudeUnit; tempUnit = c.tempUnit; errorCode = c.errorCode
         errorText = c.errorText; coPpm = c.coPpm; remainingMin = c.remainingMin
         primingRemainingS = c.primingRemainingS
+        scenes = c.scenes; scene = c.scene; pumpOn = c.pumpOn; glowOn = c.glowOn
         settings = c.settings; info = c.info; timers = c.timers
     }
 }

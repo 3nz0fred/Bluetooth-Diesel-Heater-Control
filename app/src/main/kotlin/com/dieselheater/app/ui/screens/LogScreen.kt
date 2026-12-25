@@ -103,8 +103,6 @@ private suspend fun exportText(vm: HeaterViewModel): String = vm.withController 
     it.exportLogText(version = BuildConfig.VERSION_NAME, revision = BuildConfig.VERSION_CODE.toString(), zone = ZoneId.systemDefault())
 }
 
-private val TimeFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.ROOT)
-
 private fun isPoll(e: LogEntry) = e.note == "status request" || e.note == "status"
 
 private const val MAX_ROWS = 1500
@@ -183,7 +181,7 @@ fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
             }
         } else {
             LazyColumn(Modifier.fillMaxWidth().weight(1f).testTag("log_list"), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                items(shown, key = { it.seq }) { LogRow(it) }
+                items(shown, key = { it.seq }) { LogRow(it, snap.shown) }
             }
         }
     }
@@ -215,7 +213,7 @@ private suspend fun share(vm: HeaterViewModel, ctx: android.content.Context) {
 }
 
 @Composable
-private fun LogRow(e: LogEntry) {
+private fun LogRow(e: LogEntry, units: com.dieselheater.core.model.Shown) {
     val t = LocalHeaterTokens.current
     val colour = when (e.dir) {
         "tx" -> t.accentText
@@ -227,7 +225,7 @@ private fun LogRow(e: LogEntry) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Top) {
             Text(
-                TimeFormat.format(Instant.ofEpochMilli((e.t * 1000).toLong()).atZone(ZoneId.systemDefault())),
+                units.stamp(Instant.ofEpochMilli((e.t * 1000).toLong()).atZone(ZoneId.systemDefault()).toLocalTime(), 'm'),
                 style = TextStyle(color = t.muted, fontFamily = mono, fontSize = 11.sp),
             )
             Text(

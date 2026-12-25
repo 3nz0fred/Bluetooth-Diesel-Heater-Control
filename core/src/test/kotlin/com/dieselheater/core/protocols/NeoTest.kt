@@ -172,8 +172,8 @@ class NeoTest {
         assertEquals(170, p.state.phaseRaw)
         assertEquals(true, p.state.powerOn)
         p.parse(status5a25(state = 160))
-        assertEquals("standby", p.state.phase)
-        assertEquals(false, p.state.powerOn)
+        assertEquals("waiting", p.state.phase)          // on, resting
+        assertEquals(true, p.state.powerOn)
     }
 
     @Test
@@ -213,7 +213,7 @@ class NeoTest {
         assertEquals("Unknown (9)", p.state.info["Work mode"])
         assertEquals("Unknown (6)", p.state.info["Tank"])
         // a value outside the maker's lists is shown but not offered
-        assertEquals(listOf("auto_start_stop", "max_heat"), p.capabilities().settings.map { it.key })
+        assertEquals(listOf("auto_start_stop", "max_heat"), p.capabilities().settings.filter { it.group.isEmpty() }.map { it.key })
     }
 
     @Test

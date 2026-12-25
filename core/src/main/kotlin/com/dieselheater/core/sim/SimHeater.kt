@@ -18,6 +18,7 @@ import kotlin.random.Random
 const val OUTSIDE_C = 4.0
 const val SELF_TEST_S = 4.0
 const val IGNITION_S = 15.0
+const val PREHEAT_S = 7.0              // of the ignition: the glow plug alone, before the pump starts
 const val COOLDOWN_S = 35.0
 const val CLEANING_S = 60.0
 const val PRIMING_S = 60.0
@@ -266,7 +267,7 @@ class SimHeater(
     private fun report(): DemoExtras {
         val gear = gear()
         val rpm = if (phase == "running" || phase == "ventilation") 1800 + 280 * gear else FAN_RPM[phase] ?: 0
-        val pump = if (phase == "running") 0.8 + 0.42 * gear else PUMP_HZ[phase] ?: 0.0
+        val pump = if (phase == "running") 0.8 + 0.42 * gear else if (phase == "ignition" && phaseT < PREHEAT_S) 0.0 else PUMP_HZ[phase] ?: 0.0
         val minutes = (runS / 60).toInt()
         return DemoExtras(
             phase = phase.takeIf { it in setOf("cleaning", "waiting", "priming") },

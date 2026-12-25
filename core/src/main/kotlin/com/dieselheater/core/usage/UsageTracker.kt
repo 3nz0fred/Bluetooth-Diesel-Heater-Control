@@ -11,6 +11,7 @@ import java.math.RoundingMode
 
 private const val MAX_GAP_S = 15.0
 private const val SAVE_EVERY_S = 30.0
+private const val CLEAR_PCT_H = 180.0     // soot cleared per hour at full power (an assumption, like all soot figures: no heater measures it)
 private const val MIN_CALIBRATION_L = 1.0
 private const val SOOT_DUE_PCT = 75.0
 
@@ -163,11 +164,14 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
     // updates -------------------------------------------------------------
     private fun profile(): FuelProfile = FUEL_PROFILES[fuelType] ?: FUEL_PROFILES.getValue("diesel")
 
-    private fun rateFor(level: Int): Double =
+    private fun rateFor(level: Double): Double =
         (lphMin + (lphMax - lphMin) * (level - 1) / 9) * factor * profile().rateFactor
 
-    /** [now] is a monotonic or wall clock reading in seconds (only differences matter). */
-    fun update(s: HeaterState, now: Double, burnOffActive: Boolean = false) {
+    /**
+     * [now] is a monotonic or wall clock reading in seconds (only differences matter). [top]: the heater's highest level;
+     * some have fewer than ten, and theirs is full power too.
+     */
+    fun update(s: HeaterState, now: Double, burnOffActive: Boolean = false, top: Int = 10) {
         var dt = lastNow?.let { now - it } ?: 0.0
         if (dt < 0 || dt > MAX_GAP_S) dt = 0.0
         lastNow = now
@@ -179,17 +183,16 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
             fuelLeftL = t
         }
 
-        val raw = (s.gear?.takeIf { it != 0 } ?: s.setLevel?.takeIf { it != 0 } ?: 5)
-        val level = clamp(raw.toDouble(), 1.0, 10.0).toInt()
+        val level = levelOf(s, top)
         val rate = rateFor(level)
         rateLph = rate
 
-        if (s.phase == "running" && dt > 0) {
+        if (s.phase == "running" && s.mode != "ventilation" && dt > 0) {
             totalRunS += dt
             sessionRunS += dt
-            if (tracking) burn(s, level, rate, dt, burnOffActive)
+            if (tracking) burn(level, rate, dt, burnOffActive)
         } else if (s.phase == "cleaning" && dt > 0 && tracking) {
-            sootPct = clamp(sootPct - 180.0 * dt / 3600.0, 0.0, 100.0)
+            sootPct = clamp(sootPct - CLEAR_PCT_H * dt / 3600.0, 0.0, 100.0)
         }
 
         if (lastSave == null || now - lastSave!! >= SAVE_EVERY_S) {
@@ -198,13 +201,12 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         }
     }
 
-    private fun burn(s: HeaterState, level: Int, rate: Double, dt: Double, burnOffActive: Boolean) {
+    private fun burn(level: Double, rate: Double, dt: Double, burnOffActive: Boolean) {
         val burned = rate * dt / 3600.0
         fuelLeftL = maxOf(0.0, fuelLeftL!! - burned)
         usedSinceRefill += burned
-        if (s.mode == "ventilation") return
         val deltaSoot = when {
-            burnOffActive -> -180.0 * dt / 3600.0
+            burnOffActive || level >= 10 -> -CLEAR_PCT_H * dt / 3600.0      // the same flame, whoever asked for it
             level <= 4 -> 4.0 * profile().sootFactor * dt / 3600.0
             level <= 7 -> 1.4 * profile().sootFactor * dt / 3600.0
             else -> -2.5 * dt / 3600.0
@@ -260,9 +262,15 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         save()
     }
 
-    fun refreshRate(s: HeaterState) {
-        val level = clamp((s.gear?.takeIf { it != 0 } ?: s.setLevel ?: 5).toDouble(), 1.0, 10.0).toInt()
-        rateLph = rateFor(level)
+    fun refreshRate(s: HeaterState, top: Int = 10) {
+        rateLph = rateFor(levelOf(s, top))
+    }
+
+    /** The level on a scale of 1 to 10. */
+    private fun levelOf(s: HeaterState, top: Int): Double {
+        val most = maxOf(2, top)
+        val raw = s.gear?.takeIf { it != 0 } ?: s.setLevel?.takeIf { it != 0 } ?: 5
+        return 1 + (raw.coerceIn(1, most) - 1) * 9.0 / (most - 1)
     }
 
     fun resetTotal() {

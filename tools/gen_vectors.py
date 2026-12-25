@@ -64,12 +64,13 @@ def sweep_codec(rp):
     from heater_app.protocols.base import c_to_f, f_to_c as _f
     from heater_app.protocols.cbff import CBFFProtocol
     from heater_app.protocols.fdik import FDIKProtocol
-    from heater_app.protocols.hcalory import Hcalory2Protocol, HcaloryProtocol
+    from heater_app.protocols.cronus import CronusProtocol
+    from heater_app.protocols.hcalory import Hcalory2Protocol, Hcalory12Protocol, HcaloryProtocol
     from heater_app.protocols.heatgenie import HeatGenieProtocol
     from heater_app.protocols.neo import NeoProtocol
     classes = {"AA": AAProtocol, "CBFF": CBFFProtocol, "NEO": NeoProtocol, "ABBA": ABBAProtocol,
                "HCALORY": HcaloryProtocol, "HCALORY2": Hcalory2Protocol, "FDIK": FDIKProtocol,
-               "HEATGENIE": HeatGenieProtocol}
+               "HCALORY12": Hcalory12Protocol, "CRONUS": CronusProtocol, "HEATGENIE": HeatGenieProtocol}
 
     # 1. the distinct parsed states of the corpus (each from a fresh instance + one frame)
     corpus = [(fam, {}, None) for fam in classes]
@@ -141,7 +142,8 @@ def sweep_codec(rp):
             vals = _setting_values(specs[key]) if key in specs else [0, 1]
             calls_set += [("cmd_setting", (key, v)) for v in vals]
         misc = [("status_request", ()), ("handshake", ()), ("take_pending", ()),
-                ("capabilities", ())]
+                ("capabilities", ()), ("try_pin", (4321,)), ("cmd_factory_reset", ()),
+                *(("cmd_scene", a) for a in (("save", 1, 20, 3), ("run", 1, None, None), ("delete", 2, None, None)))]
         groups = [
             ("power_on", ctor, [("cmd_power", (True,))]),
             ("power_off", ctor, [("cmd_power", (False,))]),
@@ -329,7 +331,7 @@ def sweep_detect(rp):
         for f in frames:
             for mac in (None, MAC):
                 detect.classify(f, mac)
-        for fam in ("AA", "CBFF", "NEO", "ABBA", "XYZ"):
+        for fam in ("AA", "CBFF", "NEO", "ABBA", "CRONUS", "XYZ"):
             for cfg in ({}, {"pin": 4321, "neo_password": 5, "fan_only_opt_in": True}):
                 for mac in (None, MAC, MAC.lower(), "dc:32:62:35:28:d3"):
                     try:

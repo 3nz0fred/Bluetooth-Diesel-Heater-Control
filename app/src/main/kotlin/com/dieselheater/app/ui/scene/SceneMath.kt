@@ -12,7 +12,10 @@ import kotlin.math.sin
 /** What each part of the heater is doing, 0..1 (heat a little over), worked out from the readings the heater sends. */
 data class Parts(val fan: Float = 0f, val flame: Float = 0f, val glow: Float = 0f, val pump: Float = 0f, val heat: Float = 0f)
 
-/** app.js `heaterParts`. */
+/**
+ * app.js `heaterParts`. Ignition starts with the glow plug alone. When the pump joins in is known only on heaters that report
+ * it, so nothing is pumped or lit without that.
+ */
 fun heaterParts(s: HeaterState?): Parts {
     if (s == null) return Parts()
     val level = (s.gear?.takeIf { it != 0 } ?: s.setLevel?.takeIf { it != 0 } ?: 5).coerceIn(1, 10) / 10f
@@ -20,13 +23,17 @@ fun heaterParts(s: HeaterState?): Parts {
         s.phase == "ventilation" || (s.phase == "running" && s.mode == "ventilation") -> Parts(fan = 0.3f + 0.6f * level)
         s.phase == "running" -> Parts(fan = 0.35f + 0.6f * level, flame = 0.25f + 0.75f * level, pump = 0.2f + 0.8f * level)
         s.phase == "cleaning" -> Parts(fan = 0.95f, flame = 1f, pump = 1f)
-        s.phase == "self_test" -> Parts(fan = 0.3f, glow = 0.4f)
-        s.phase == "ignition" -> Parts(fan = 0.35f, glow = 1f, flame = 0.12f, pump = 0.3f)
+        s.phase == "self_test" -> Parts(fan = 0.3f)
+        s.phase == "ignition" -> Parts(fan = 0.35f, glow = 1f, flame = if (s.pumpOn == true) 0.12f else 0f)
         s.phase == "cooldown" || s.phase == "shutting_down" -> Parts(fan = 0.8f)
         s.phase == "priming" -> Parts(pump = 1f)
         else -> Parts()
     }
-    return p.copy(heat = s.caseTemp?.let { ((it - 20) / 190).coerceIn(0.0, 1.1).toFloat() } ?: (p.flame * 0.7f))
+    return p.copy(
+        pump = when (s.pumpOn) { null -> p.pump; true -> if (p.pump > 0) p.pump else 0.3f; else -> 0f },
+        glow = when (s.glowOn) { null -> p.glow; true -> 1f; else -> 0f },
+        heat = s.caseTemp?.let { ((it - 20) / 190).coerceIn(0.0, 1.1).toFloat() } ?: (p.flame * 0.7f),
+    )
 }
 
 /** Where each label points on the heater. */
@@ -34,6 +41,11 @@ internal val PARTS: Map<String, FloatArray> = linkedMapOf(
     "Fan" to floatArrayOf(-2.04f, 0.68f, 0f), "Glow plug" to floatArrayOf(-0.98f, 1.02f, 0.1f), "Burner" to floatArrayOf(-0.1f, 0.5f, 0f),
     "Exchanger" to floatArrayOf(1.7f, 0.76f, 0f), "Fuel pump" to floatArrayOf(0.55f, -1.28f, 0.4f),
 )
+
+/** The estimates, each shown in the first section and in the close-up of its own part. */
+internal val TANK_MARK = floatArrayOf(3.25f, -0.2f, 1.55f)
+internal val TANK_FOOT = floatArrayOf(3.05f, -1.45f, 1.55f)      // the label goes under it where the tank runs off a narrow screen
+internal val SOOT_MARK = floatArrayOf(-0.62f, -0.54f, 0f)
 
 /** A camera stop: what it looks at, the half-width and half-height it must fit, and its turn and tilt. */
 private class Stop(val x: Float, val y: Float, val z: Float, val halfW: Float, val halfH: Float, val yaw: Float, val pitch: Float)
@@ -133,16 +145,25 @@ fun stageStop(from: Float, now: Float, velocity: Float, tops: FloatArray, extras
     return if (i == 0) start else tops[i - 1] + extras[i - 1]
 }
 
+/**
+ * Twelve blades. One that moves near half the gap in a frame looks as if it turns backwards, so a frame never turns the fan
+ * further than 0.3 of a gap: at full speed that is a 30th of a second, and a late frame waits instead of jumping (scene.js).
+ */
+internal const val BLADE_GAP = (Math.PI / 6).toFloat()
+internal fun fanTurn(dt: Float, speed: Float): Float = min(dt * speed * 4.7f, BLADE_GAP * 0.3f)
+
+private const val UNSAID = "Not reported"
+
 /** What each label says (app.js `partWords`), keyed like [PARTS]. */
-fun partWords(s: HeaterState?, p: Parts): Map<String, String> = mapOf(
+fun partWords(s: HeaterState?, p: Parts, unit: String = "C"): Map<String, String> = mapOf(
     "Fan" to partWord(s?.info?.get("Fan speed"), if (p.fan > 0) "Running" else "Off"),
-    "Glow plug" to partWord(s?.info?.get("Glow plug"), if (p.glow > 0.3f) "On" else "Off"),
+    "Glow plug" to partWord(s?.info?.get("Glow plug"), if (s?.phase == "self_test" && s.glowOn == null) UNSAID else if (p.glow > 0.3f) "On" else "Off"),
     "Burner" to when {
         p.flame > 0.2f && s?.phase == "cleaning" -> "Cleaning"
         p.flame > 0.2f -> "Level ${s?.gear?.takeIf { it != 0 } ?: s?.setLevel?.takeIf { it != 0 } ?: "--"}"
         s?.phase == "ignition" -> "Lighting"
         else -> "Off"
     },
-    "Exchanger" to (s?.caseTemp?.let { DialMath.formatTemp(it, s.tempUnit ?: "C") + "°" } ?: "--"),
-    "Fuel pump" to partWord(s?.info?.get("Fuel pump"), if (p.pump > 0) "Running" else "Off"),
+    "Exchanger" to (s?.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--"),
+    "Fuel pump" to partWord(s?.info?.get("Fuel pump"), if (s?.phase == "ignition" && s.pumpOn == null) UNSAID else if (p.pump > 0) "Running" else "Off"),
 )

@@ -43,6 +43,7 @@ class UsageVectorTest {
                     json.decodeFromJsonElement<HeaterState>(args.getValue("state")),
                     args.getValue("now").jsonPrimitive.double,
                     burnOffActive = args["burn_off_active"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.boolean ?: false,
+                    top = args["top"]?.jsonPrimitive?.int ?: 10,
                 )
                 "refill" -> t.refill(dbl(args["litres_added"]))
                 "set_tank" -> t.setTank(args.getValue("litres").jsonPrimitive.double)

@@ -17,6 +17,14 @@ class NewFamilyVectorTest {
     }
 
     @TestFactory
+    fun `codec_HCALORY12 vectors`(): List<DynamicTest> = codecCaseTests("codec_HCALORY12") { ctor, clocks ->
+        Hcalory12Protocol(pin = ctor.getValue("pin").jsonPrimitive.int, clock = clocks.wall)
+    }
+
+    @TestFactory
+    fun `codec_CRONUS vectors`(): List<DynamicTest> = codecCaseTests("codec_CRONUS") { _, clocks -> CronusProtocol(clocks.mono) }
+
+    @TestFactory
     fun `codec_HEATGENIE vectors`(): List<DynamicTest> = codecCaseTests("codec_HEATGENIE") { _, clocks ->
         HeatGenieProtocol(clocks.wall) { clocks.nonce().toInt() }
     }

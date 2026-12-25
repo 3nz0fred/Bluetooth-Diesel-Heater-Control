@@ -38,6 +38,39 @@ abstract class Protocol {
     /** "level" / "temperature": changed by up/down presses, one step each. */
     open val stepped: Set<String> get() = emptySet()
 
+    /** The unit whose whole degrees the heater's target moves in. */
+    open val countsIn: String get() = state.tempUnit ?: "C"
+
+    /** Why nothing but Stop can be used: a fault to clear first, a password to enter. */
+    open val stopOnly: String? get() = null
+
+    /** The modes that can be chosen right now: the rest are shown, but can't be pressed. */
+    fun openModes(): List<String> = if (stopOnly != null) emptyList() else capabilities().modes.filter {
+        try { cmdMode(it); true } catch (e: IllegalArgumentException) { false }
+    }
+
+    // -- changing the PIN -----------------------------------------------------
+    open var pin: Int = 0
+    /** The heater's answer to the PIN being tried. */
+    var pinAnswer: Boolean? = null
+        protected set
+    var tryingPin = false
+
+    open fun tryPin(pin: Int): List<ByteArray> =
+        throw IllegalArgumentException("This heater's PIN can't be changed over Bluetooth.")
+
+    fun endPinTry() {
+        pinAnswer = null
+        tryingPin = false
+    }
+
+    open fun cmdFactoryReset(): List<ByteArray> =
+        throw IllegalArgumentException("This heater can't be reset over Bluetooth.")
+
+    /** Save, run or delete one of the saved targets. */
+    open fun cmdScene(action: String, scene: Int, temp: Int? = null, diff: Int? = null): List<ByteArray> =
+        throw IllegalArgumentException("Scenes are not supported by $family")
+
     private var pending: MutableList<ByteArray> = mutableListOf()
 
     open fun handshake(): List<ByteArray> = emptyList()

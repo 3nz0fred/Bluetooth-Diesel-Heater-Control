@@ -10,6 +10,8 @@ private const val MAX_LOCKED_BEACONS = 3
 private val FAULT_FAMILIES = mapOf(128 to "XMZ", 129 to "TY", 130 to "JW")
 private val CBFF_MODES = mapOf(1 to "level", 2 to "temperature", 3 to "ventilation", 4 to "boost")
 private val CBFF_MODE_CODES = CBFF_MODES.entries.associate { (k, v) -> v to k }
+private val TIMER_MODES = CBFF_MODES + (6 to "smart")              // only ever seen in timers
+private val TIMER_CODES = TIMER_MODES.entries.associate { (k, v) -> v to k }
 private val ON_STATES = setOf(2, 5, 6)
 private val FAN_BOARDS = setOf(1, 11, 21)            // as the Sunster app offers them
 private val BOOST_BOARDS = setOf(1, 10)
@@ -74,7 +76,7 @@ private fun isStatus(f: ByteArray): Boolean {
 }
 
 class CbffProtocol(
-    var pin: Int = 1234,
+    override var pin: Int = 1234,
     mac: String? = null,
     var allowVentilation: Boolean = false,
     private val clock: WallClock = SystemWallClock,
@@ -222,6 +224,8 @@ class CbffProtocol(
             throw IllegalArgumentException("Waiting for the heater to report its settings first.")
         }
         if (key == "sync_clock") return listOf(out(buildFeaa(0x03, 0x01, clockPayload())))
+        // the maker's app uses the older heaters' command for this one, unencrypted
+        if (key == "rf433") return listOf(build(17, if (value != 0) 21 else 20, pin))
         val slot = SETTING_SLOTS[key] ?: return super.cmdSetting(key, value)
         if (key !in state.settings) {
             throw IllegalArgumentException("The heater reports '$key' as unsupported")
@@ -271,7 +275,7 @@ class CbffProtocol(
     override fun capabilities(): Capabilities {
         val st = state.settings
         val inF = state.tempUnit == "F"            // offsets and differences are in the heater's own unit
-        val unit = if (inF) "°F" else "°C"
+        val unit = if (inF) "F" else "C"
         val offset = if (inF) 27 else 15
         val (startMin, diffMax) = if (inF) 2 to 18 else 1 to 10
         val installed = V21_LANGUAGES.filter { (code, _) ->
@@ -283,21 +287,31 @@ class CbffProtocol(
             SettingSpec("language", "Voice / display language", "choice", installed),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
             SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
-            SettingSpec("temp_offset", "Temperature sensor offset", "int", min = -offset, max = offset,
-                help = "Calibrates the room-temperature reading ($unit)."),
+            SettingSpec("temp_offset", "Temperature sensor offset", "int", min = -offset, max = offset, unit = unit,
+                help = "Calibrates the room-temperature reading."),
             SettingSpec("auto_start_stop", "Auto start / stop", "bool",
                 help = "Heater stops when the room is warm and restarts when it cools."),
-            SettingSpec("startup_temp_diff", "Restart below target by ($unit)", "int", min = startMin, max = diffMax),
-            SettingSpec("shutdown_temp_diff", "Stop above target by ($unit)", "int", min = 0, max = diffMax),
+            SettingSpec("startup_temp_diff", "Restart below target by", "int", min = startMin, max = diffMax, unit = unit),
+            SettingSpec("shutdown_temp_diff", "Stop above target by", "int", min = 0, max = diffMax, unit = unit),
             SettingSpec("backlight", "Display backlight", "int", min = 0, max = 10),
-            SettingSpec("wifi", "Wi-Fi module", "bool"),
+            SettingSpec("rf433", "433 MHz remote", "bool"),
         )
-        val visible = specs.filter { it.key in st }.toMutableList()
+        val visible = specs.filter { it.key in st && (it.key != "auto_start_stop" || state.mode == "temperature") }.toMutableList()
         visible.add(SettingSpec("sync_clock", "Sync heater clock to PC", "action"))
-        val modes = listOf("level", "temperature") + (if (ventSupported()) listOf("ventilation") else emptyList()) +
+        val listed = modes?.and(3) ?: 3
+        val offered = listOf(1 to "level", 2 to "temperature").filter { (bit, m) -> listed and bit != 0 || state.mode == m }
+            .map { it.second } + (if (ventSupported()) listOf("ventilation") else emptyList()) +
             (if (boostSupported() || state.mode == "boost") listOf("boost") else emptyList())
-        return Capabilities(modes = modes, levelRange = 1 to maxLevel, settings = visible, timers = timerSpec())
+        return Capabilities(modes = offered, levelRange = 1 to maxLevel, settings = visible, timers = timerSpec(),
+            credential = "pin", pinChange = PAIRING, factoryReset = true, fanOptIn = modes == null && board !in FAN_BOARDS)
     }
+
+    override fun tryPin(pin: Int): List<ByteArray> {
+        pinAnswer = null
+        return listOf(out(buildFeaa(0x06, 0x00, byteArrayOf((pin % 100).toByte(), (pin / 100).toByte()))))
+    }
+
+    override fun cmdFactoryReset(): List<ByteArray> = listOf(out(buildFeaa(0x03, 0x03)))
 
     // -- timers ---------------------------------------------------------------
     override fun readTimers(): ByteArray = out(buildFeaa(0x02, 0x00))
@@ -317,7 +331,7 @@ class CbffProtocol(
 
     private fun timer(t: ByteArray): Timer {
         val byTimes = t.u(0) and BY_TIMES != 0
-        val mode = if (t.size == 8) CBFF_MODES[t.u(6)] else null
+        val mode = if (t.size == 8) TIMER_MODES[t.u(6)] else null
         return Timer(t.u(0) and 1 != 0, if (t.u(1) == EVERY_DAY) 127 else if (t.u(1) in ONCE) 0 else t.u(1) and 127,
             (t.u(2) * 60 + t.u(3)) % 1440, off = if (byTimes) (t.u(4) * 60 + t.u(5)) % 1440 else 0,
             minutes = if (byTimes) null else t.u16le(4), repeat = t.u(1) !in ONCE,
@@ -344,7 +358,7 @@ class CbffProtocol(
             val old = timerSlots[i]
             if (item == timer(old)) continue
             val t = if (item.mode == "boost") item.copy(value = BOOST_PARAM) else item
-            val top = when (t.mode) { "temperature" -> lo to hi; "level", "ventilation" -> 1 to maxLevel; else -> null }
+            val top = when (t.mode) { "temperature", "smart" -> lo to hi; "level", "ventilation" -> 1 to maxLevel; else -> null }
             require(top == null || (t.value ?: 0) in top.first..top.second) {
                 "The timer's ${if (t.mode == "temperature") "target" else "level"} must be between ${top!!.first} and ${top.second}."
             }
@@ -353,7 +367,7 @@ class CbffProtocol(
             val body = mutableListOf(timerKind shl 4 or wanted.size)
             if (wanted.size > 1) body += i
             body += listOf(if (t.enabled) 1 else 0, week, t.on / 60, t.on % 60) + end
-            if (timerKind != 1) body += t.mode?.let { listOf(CBFF_MODE_CODES.getValue(it), t.value ?: 0) } ?: listOf(255, 255)
+            if (timerKind != 1) body += t.mode?.let { listOf(TIMER_CODES.getValue(it), t.value ?: 0) } ?: listOf(255, 255)
             frames += out(buildFeaa(0x02, 0x02, ByteArray(body.size) { body[it].toByte() }))
         }
         return cmdSetting("sync_clock", 0) + frames + readTimers()
@@ -390,7 +404,8 @@ class CbffProtocol(
                 encrypt = wasEnc
                 if (f.u(6) == 0x86 && f.size > 9) {
                     authenticated = f.u(8) == 0x01
-                    if (authenticated != true) problem = CBFF_PIN_PROBLEM
+                    pinAnswer = authenticated
+                    if (authenticated != true && !tryingPin) problem = CBFF_PIN_PROBLEM
                 } else if (f.u(6) == 0x82 && f.u(7) <= 4 && f.size >= 10) {
                     parseTimers(f)
                 } else if (f.u(6) == 0x80 && f.u(7) == 0x03 && f.size >= 29) {
@@ -488,7 +503,11 @@ class CbffProtocol(
             }
             val unit = key == "temp_unit" || key == "altitude_unit"
             if (unit) v = unitSlot(v, key == "altitude_unit")
-            if (v == 255 || (key == "pump_type" && v in 20..21)) continue   // 20/21: remote control off/on, not a pump
+            if (key == "pump_type" && v in 20..21) {          // remote control off/on, not a pump
+                st["rf433"] = v - 20
+                continue
+            }
+            if (v == 255) continue
             if ((key == "tank_volume" || key == "pump_type") && part == NO_TANK_OR_PUMP) continue
             if (unit) v = v and 0x0F
             st[key] = v

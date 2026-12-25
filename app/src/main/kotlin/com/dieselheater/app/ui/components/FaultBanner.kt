@@ -38,11 +38,17 @@ import com.dieselheater.app.ui.theme.LocalHeaterTokens
  * with a warning triangle so it does not rely on colour alone. Announced to screen readers. It is drawn
  * above the scanline layer, which sits behind all content, so no effect can cover it.
  */
+private const val FAULT_HINT = "Stop the heater, fix the cause, then start it again."
+
+/** The heater's own number, unless the text already carries the maker's (a different one would only confuse). */
+fun faultTitle(code: Int?, text: String): String =
+    if (code == null || code == 0 || Regex("""\bE\d\d\b""").containsMatchIn(text)) "Fault" else "Fault E-%02d".format(code)
+
 @Composable
 fun FaultBanner(code: Int?, text: String, modifier: Modifier = Modifier) {
     val t = LocalHeaterTokens.current
     val shape = RoundedCornerShape(14.dp)
-    val title = if (code != null) "Fault E-%02d".format(code) else "Fault"
+    val title = faultTitle(code, text)
     Row(
         modifier
             .fillMaxWidth()
@@ -50,7 +56,7 @@ fun FaultBanner(code: Int?, text: String, modifier: Modifier = Modifier) {
             .background(t.dangerFill)
             .semantics(mergeDescendants = true) {
                 liveRegion = LiveRegionMode.Assertive
-                contentDescription = "$title. $text"
+                contentDescription = "$title. $text. $FAULT_HINT"
             }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -81,6 +87,7 @@ fun FaultBanner(code: Int?, text: String, modifier: Modifier = Modifier) {
                 ),
             )
             Text(text, style = TextStyle(color = t.onDanger, fontFamily = t.fonts.body, fontSize = 13.sp))
+            Text(FAULT_HINT, style = TextStyle(color = t.onDanger, fontFamily = t.fonts.body, fontSize = 12.sp))
         }
     }
 }

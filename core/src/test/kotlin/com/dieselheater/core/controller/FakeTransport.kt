@@ -27,6 +27,8 @@ import kotlin.coroutines.cancellation.CancellationException
 /* Test support for the controller ports (tests/test_controller.py's FakeTransport and fixtures). */
 
 const val ADDR = "AA:BB:CC:DD:EE:FF"
+val ENC66_SAMPLE: ByteArray =          // the same family with encryption: settings, timer and clock
+    "da077272776c726471787673f56faa6415617077f56e386470617073766e8d6470a97373136f726470617373776f7264".unhex()
 val AA55_SAMPLE: ByteArray = "aa5500010303e8030108007e00c800190000".unhex()     // running, level 8, 25 °C
 val AA55_OFF: ByteArray = "aa5500000000e8030108007e00c800190000".unhex()        // standby, level 8
 val AA55_L10: ByteArray = "aa5500010303e803010a007e00c800190000".unhex()        // running, level 10 (e.g. in turbo)
@@ -67,6 +69,7 @@ open class FakeTransport(
     var failWrites = false
     var failStatus = false
     override val mac: String? = ADDR
+    override var advert: String = ""
     override var lastDisconnectReason: String? = null
     var failNextStatusWrites = 0      // the next N status requests are refused, the link stays up
 

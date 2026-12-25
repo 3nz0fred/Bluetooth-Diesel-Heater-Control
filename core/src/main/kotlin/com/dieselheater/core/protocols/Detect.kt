@@ -26,14 +26,13 @@ object Detect {
         "HCALORY12" to "Hcalory (MVP1.2)",
         "FDIK" to "FDIK A5.0",
         "HEATGENIE" to "HeatGenie / Boygu",
+        "CRONUS" to "Webasto Cronus",
     )
 
     private val BD39 = "0000bd39-0000-1000-8000-00805f9b34fb"
     private val BDF7 = "0000bdf7-0000-1000-8000-00805f9b34fb"
     private val BDF8 = "0000bdf8-0000-1000-8000-00805f9b34fb"
     private val ENV_SENSING = uuid16(0x181A)
-    private const val CRONUS_NOTIFY = "4229d528-33d0-4aa7-9af1-00b03fc128f9"
-    private const val CRONUS_WRITE = "2ed964d9-1371-45ee-a84b-1d134d5ce7b7"
 
     /**
      * A heater family we recognise from its GATT layout but have no protocol for. Never probed or written to.
@@ -42,7 +41,7 @@ object Detect {
     fun recognisedOnly(chars: Map<String, Set<String>>, services: Set<String>): String? {
         val c = chars.keys.map { it.lowercase() }.toSet()
         val sv = services.map { it.lowercase() }.toSet()
-        if (familiesForGatt(chars).isNotEmpty() || hasHcalory2(chars)) return null
+        if (familiesForGatt(chars).isNotEmpty() || hasHcalory2(chars) || hasCronus(chars)) return null
         return when {
             BD39 in sv || (BDF7 in c && BDF8 in c) -> "Hcalory MVP2 (BD39)"
             CRONUS_NOTIFY in c || CRONUS_WRITE in c -> "Webasto Cronus"
@@ -54,6 +53,11 @@ object Detect {
     private fun hasHcalory2(chars: Map<String, Set<String>>): Boolean {
         val c = chars.entries.associate { (k, v) -> k.lowercase() to v }
         return c[BDF7].orEmpty().any { it in WRITES } && c[BDF8].orEmpty().any { it == "notify" || it == "indicate" }
+    }
+
+    private fun hasCronus(chars: Map<String, Set<String>>): Boolean {
+        val c = chars.entries.associate { (k, v) -> k.lowercase() to v }
+        return c[CRONUS_WRITE].orEmpty().any { it in WRITES } && c[CRONUS_NOTIFY].orEmpty().any { it == "notify" || it == "indicate" }
     }
 
     fun unsupportedMessage(family: String): String =
@@ -100,6 +104,7 @@ object Detect {
             base += Candidate("HCALORY12", abba.writeUuid, abba.notifyUuid)
         }
         if (hasHcalory2(chars)) base += Candidate("HCALORY2", BDF7, BDF8)
+        if (hasCronus(chars)) base += Candidate("CRONUS", CRONUS_WRITE, CRONUS_NOTIFY)
         val sv = services.map { it.lowercase() }.toSet()
         if (ENV_SENSING in sv) {
             val lower = chars.entries.associate { (k, v) -> k.lowercase() to v }
@@ -121,9 +126,10 @@ object Detect {
      * Twice round: a first reply that was slow or lost must not write off a working heater. The later Hcalory
      * models come after that: an older one that was only slow would be taken for them.
      */
-    fun probeOrder(candidates: List<Candidate>): List<Candidate> {
+    fun probeOrder(candidates: List<Candidate>, advert: String = ""): List<Candidate> {
         val (last, first) = candidates.partition { it.family == "HCALORY12" }
-        return first + first + last
+        val own = when (hcaloryVersion(advert)) { "MVP1" -> "HCALORY"; "MVP1_2", "MVP1_3" -> "HCALORY12"; else -> null }
+        return candidates.filter { it.family == own } + first + first + last     // an Hcalory heater that says what it is
     }
 
     fun classify(frame: ByteArray, mac: String?): String? {
@@ -134,6 +140,7 @@ object Detect {
         if (CbffProtocol(mac = mac).parse(frame)) return "CBFF"
         if (validFeaa(frame) || (!mac.isNullOrEmpty() && validFeaa(crypt(frame, mac)))) return "CBFF"
         if (frame.size >= 2 && frame.u(0) == 0xAB && frame.u(1) == 0xBA) return "ABBA"
+        if (validCronus(frame)) return "CRONUS"
         if (validFdik(frame, setOf(FDIK_STATUS))) return "FDIK"
         if (frame.hasHcaloryPrefix()) return "HCALORY"
         if (HeatGenieProtocol().parse(frame)) return "HEATGENIE"
@@ -158,7 +165,7 @@ object Detect {
 
     fun make(
         family: String, pin: Int, neoPassword: Long, fanOnlyOptIn: Boolean, mac: String?,
-        uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch,
+        uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch, advert: String = "",
     ): Protocol {
         val p: Protocol = when (family) {
             "AA" -> AaProtocol(pin = pin, allowVentilation = fanOnlyOptIn)
@@ -170,9 +177,11 @@ object Detect {
             "HCALORY2" -> Hcalory2Protocol(pin = pin)
             "HCALORY12" -> Hcalory12Protocol(pin = pin)
             "FDIK" -> FdikProtocol()
+            "CRONUS" -> CronusProtocol()
             "HEATGENIE" -> HeatGenieProtocol()
             else -> throw IllegalArgumentException("Unknown heater family $family")
         }
+        if (p is HcaloryProtocol) p.version = hcaloryVersion(advert)
         if (uuids != null) {
             p.writeUuid = uuids.first
             p.notifyUuid = uuids.second
@@ -183,19 +192,19 @@ object Detect {
     /** Python `make(family, cfg, mac, uuids)`: pin, Neo password and fan-only opt-in come from the settings. */
     fun make(
         family: String, cfg: AppConfig, mac: String?,
-        uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch,
+        uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch, advert: String = "",
     ): Protocol = make(
-        family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, uuids, now,
+        family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, uuids, now, advert,
     )
 
-    fun probeFrames(family: String, cfg: AppConfig, mac: String?, now: () -> Long = ::localEpoch): List<ByteArray> =
-        probeFrames(family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, now)
+    fun probeFrames(family: String, cfg: AppConfig, mac: String?, now: () -> Long = ::localEpoch, advert: String = ""): List<ByteArray> =
+        probeFrames(family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, now, advert)
 
     fun probeFrames(
         family: String, pin: Int, neoPassword: Long, fanOnlyOptIn: Boolean, mac: String?,
-        now: () -> Long = ::localEpoch,
+        now: () -> Long = ::localEpoch, advert: String = "",
     ): List<ByteArray> {
-        val p = make(family, pin, neoPassword, fanOnlyOptIn, mac, now = now)
+        val p = make(family, pin, neoPassword, fanOnlyOptIn, mac, now = now, advert = advert)
         if (family == "CBFF") {
             var frames = p.handshake() + listOf(p.statusRequest())
             if (!mac.isNullOrEmpty()) { // also try the unencrypted dialect

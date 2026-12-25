@@ -167,6 +167,7 @@ class ControllerConfigTest {
     fun `auto sync sets the clock once per connection`() = ctest { r ->
         val t = r.fake()
         val c = r.controller({ t }, cfg = mapOf("auto_sync_clock" to true))
+        t.sample = ENC66_SAMPLE                                // older heaters have no clock to set
         c.connect(ADDR)
         assertTrue(waitFor { t.clockWrites().size == 1 })
         delay(3_000)
@@ -231,6 +232,7 @@ class ControllerConfigTest {
     fun `auto sync can be off and starts when switched on`() = ctest { r ->
         val t = r.fake()
         val c = r.controller({ t }, cfg = mapOf("auto_sync_clock" to false), saveConfig = {})
+        t.sample = ENC66_SAMPLE                                // older heaters have no clock to set
         c.connect(ADDR)
         assertTrue(waitFor { c.snap().fresh })
         delay(3_000)
@@ -243,6 +245,7 @@ class ControllerConfigTest {
     fun `auto sync waits for an emergency stop`() = ctest { r ->
         val t = r.fake()
         val c = r.controller({ t }, cfg = mapOf("auto_sync_clock" to false), saveConfig = {})
+        t.sample = ENC66_SAMPLE                                // older heaters have no clock to set
         c.connect(ADDR)
         assertTrue(waitFor { c.snap().fresh })
         assertTrue(c.emergencyStop().ok)                       // the sample keeps saying "running": still stopping
@@ -260,6 +263,7 @@ class ControllerConfigTest {
             }
         }
         val c = r.controller({ t }, cfg = mapOf("auto_sync_clock" to true))
+        t.sample = ENC66_SAMPLE                                // older heaters have no clock to set
         c.connect(ADDR)
         assertTrue(waitFor { c.log.value.any { it.dir == "error" && "clock" in it.note.lowercase() } })
         assertEquals("connected", c.snap().link)

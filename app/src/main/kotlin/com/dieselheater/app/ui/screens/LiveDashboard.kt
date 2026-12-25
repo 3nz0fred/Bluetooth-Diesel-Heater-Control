@@ -80,6 +80,13 @@ import com.dieselheater.app.ui.scene.Camera
 import com.dieselheater.app.ui.scene.LocalScene
 import com.dieselheater.app.ui.scene.LocalSection
 import com.dieselheater.app.ui.scene.PARTS
+import com.dieselheater.app.ui.scene.SOOT_MARK
+import com.dieselheater.app.ui.scene.TANK_FOOT
+import com.dieselheater.app.ui.scene.TANK_MARK
+import com.dieselheater.app.ui.theme.HeaterTokens
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.text.TextLayoutResult
 import com.dieselheater.app.ui.scene.SceneHost
 import com.dieselheater.app.ui.scene.heaterParts
 import com.dieselheater.app.ui.scene.partWords
@@ -256,13 +263,13 @@ private fun SectionCards(i: Int, vm: HeaterViewModel, snap: Snapshot, lay: LiveL
             val labelled by remember(lay, room) { derivedStateOf { lay.labelled(room) } }
             CoreReadings(snap, labelled, extras = !short)
             ActionButtons(vm, snap, turboMinutes = cfg.int("turbo_minutes", 30), burnMinutes = cfg.int("burn_off_minutes", 10))
-            programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling, phase = snap.state?.phase) }
+            programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling, phase = snap.state?.phase, mode = snap.state?.mode) }
             ModeSection(vm, snap)
-            if (short) Panel(Modifier.fillMaxWidth()) { ExtraReadings(snap, labelled, small = true) }
+            if (short && hasExtras(snap, labelled)) Panel(Modifier.fillMaxWidth()) { ExtraReadings(snap, labelled, small = true) }
         }
         1 -> FuelCard(vm, snap)
         2 -> SootCard(vm, snap)
-        else -> RoomTrend(vm, snap.state?.tempUnit ?: "C")
+        else -> RoomTrend(vm, snap)
     }
 }
 
@@ -281,7 +288,7 @@ private fun StatusLine(snap: Snapshot) {
 private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
     val t = LocalHeaterTokens.current
     val s = snap.state ?: return
-    val unit = s.tempUnit ?: "C"
+    val unit = snap.shown.tempUnit
     val stale = snap.stale || snap.link == "reconnecting"
     val room = s.cabinTemp?.let { DialMath.formatTemp(it, unit) }
     val roomTile: @Composable (Modifier) -> Unit = { m ->
@@ -295,9 +302,9 @@ private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
     }
     val tiles: @Composable RowScope.() -> Unit = {
         ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f), plain = true)
-        ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = isLowSupplyVoltage(s.voltage), plain = true)
+        ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = lowSupply(snap), plain = true)
         snap.usage?.takeIf { it.tracking }?.let { u ->
-            ReadingTile("Fuel est.", "%.1f L".format(u.fuelLeftL), stale, Modifier.weight(1f), warn = u.low, plain = true)
+            ReadingTile("Fuel est.", snap.shown.volume(u.fuelLeftL), stale, Modifier.weight(1f), warn = u.low, plain = true)
         }
     }
     Panel(Modifier.fillMaxWidth()) {
@@ -316,7 +323,7 @@ private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
                 }
             }
           }
-          if (extras) {
+          if (extras && hasExtras(snap, labelled)) {
               HorizontalDivider(color = t.muted.copy(alpha = 0.25f))
               ExtraReadings(snap, labelled, small = true)
           }
@@ -341,7 +348,8 @@ internal fun Modifier.turns(host: SceneHost, density: Float): Modifier = pointer
 
 /** The picture in words, on its own patch of the screen: over the whole page it would hide the controls from a screen reader. */
 private fun Modifier.describesPicture(snap: Snapshot): Modifier = semantics {
-    contentDescription = "Live picture of the heater. " + partWords(snap.state, heaterParts(snap.state)).entries.joinToString { "${it.key} ${it.value.lowercase()}" }
+    contentDescription = "Live picture of the heater. " + partWords(snap.state, heaterParts(snap.state), snap.shown.tempUnit).entries.joinToString { "${it.key} ${it.value.lowercase()}" } +
+        snap.shown.fuelTag(snap.usage)?.let { ", fuel $it" }.orEmpty() + snap.shown.sootTag(snap.usage)?.let { ", soot $it" }.orEmpty()
 }
 
 /** What each part is doing, written beside it. Not shown away from the first section or where there is no room for the words. */
@@ -349,12 +357,20 @@ private fun Modifier.describesPicture(snap: Snapshot): Modifier = semantics {
 private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) {
     val t = LocalHeaterTokens.current
     val s = snap.state
-    val words = remember(s) { partWords(s, heaterParts(s)) }
+    val words = remember(s, snap.shown) { partWords(s, heaterParts(s), snap.shown.tempUnit) }
     val measurer = rememberTextMeasurer()
     val name = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp)
     val value = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp)
     val texts = remember(words, t) { PARTS.keys.map { measurer.measure(it, name) to measurer.measure(words.getValue(it), value) } }
+    val fuel = snap.shown.fuelTag(snap.usage)
+    val soot = snap.shown.sootTag(snap.usage)
+    val marks = remember(fuel, soot, t) {
+        listOf(Triple("Fuel (est.)", fuel, TANK_MARK), Triple("Soot (est.)", soot, SOOT_MARK)).map { (n, v, p) -> v?.let { Triple(measurer.measure(n, name), measurer.measure(it, value), p) } }
+    }
     Canvas(Modifier.fillMaxSize().clipToBounds()) {
+        lay.camera(host)?.let { cam ->
+            marks.forEachIndexed { i, mark -> if (mark != null) estimate(mark.first, mark.second, cam, lay, mark.third, section = i + 1, above = i == 0, t) }
+        }
         val a = max(0f, 1 - lay.at * 3)
         val cam = lay.camera(host) ?: return@Canvas
         if (a == 0f || !lay.labelled(LABEL_ROOM.toPx())) return@Canvas
@@ -376,6 +392,37 @@ private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) {
             drawText(v, topLeft = Offset(x - v.size.width / 2f, y + n.size.height), alpha = a)
         }
     }
+}
+
+/**
+ * An estimate beside its part: in the first section if there is room for labels, and in the part's own [section]. Where the tank
+ * runs off the side of a narrow screen its label goes underneath, clear of the section dots.
+ */
+private fun DrawScope.estimate(
+    name: TextLayoutResult, value: TextLayoutResult, cam: Camera, lay: LiveLayout, at: FloatArray, section: Int, above: Boolean, t: HeaterTokens,
+) {
+    val first = if (lay.labelled(LABEL_ROOM.toPx())) 1 - lay.at * 3 else 0f
+    val a = max(first, 1 - abs(lay.at - section) * 3)
+    if (a <= 0f) return
+    fun point(at: FloatArray) = cam.project(at).let { Offset(it[0] - lay.stage.left, it[1] - lay.stage.top) }
+    val mark = point(at)
+    val cut = above && mark.x > size.width - 32.dp.toPx()
+    val p = if (cut) point(TANK_FOOT) else mark
+    if (p.x < 0) return
+    val w = max(name.size.width, value.size.width).toFloat()
+    val h = name.size.height + value.size.height
+    val gap = if (cut) 4.dp.toPx() else 14.dp.toPx()
+    val end = if (lay.twoPane) size.height else lay.marks[if (lay.at < 0.5f) 0 else section] - if (lay.at < 0.5f) lay.lift else 0f
+    val y = if (above && !cut) max(p.y - gap - h, 0f) else p.y + gap
+    if (y + h > end) return
+    val pad = 6.dp.toPx()
+    val x = p.x.coerceIn(w / 2 + pad, size.width - w / 2 - if (cut) 36.dp.toPx() else pad)
+    // on its own ground: the fuel line and the fins run behind these two
+    drawRoundRect(t.menu, Offset(x - w / 2 - pad, y - 2.dp.toPx()), Size(w + pad * 2, h + 4.dp.toPx()), CornerRadius(8.dp.toPx()), alpha = a * 0.78f)
+    if (!cut) drawLine(t.muted, Offset(x, if (above) y + h + 2.dp.toPx() else y - 2.dp.toPx()), p, 1.dp.toPx(), alpha = a * 0.7f)
+    if (!cut) drawCircle(t.text, 2.dp.toPx(), p, alpha = a)
+    drawText(name, topLeft = Offset(x - name.size.width / 2f, y), alpha = a)
+    drawText(value, topLeft = Offset(x - value.size.width / 2f, y + name.size.height), alpha = a)
 }
 
 /** Where you are in the page, and a tap to go elsewhere. */

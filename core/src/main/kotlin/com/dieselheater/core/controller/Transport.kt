@@ -38,6 +38,9 @@ interface Transport {
 
     /** Why the platform last reported the link down (e.g. "status 8"), for the diagnostics log; null if unknown. */
     val lastDisconnectReason: String? get() = null
+    /** The maker data the heater advertises, as upper-case hex (some name their model there); "" if not seen. */
+    val advert: String get() = ""
+
     suspend fun scan(timeoutS: Double): List<DeviceInfo>
 
     /**

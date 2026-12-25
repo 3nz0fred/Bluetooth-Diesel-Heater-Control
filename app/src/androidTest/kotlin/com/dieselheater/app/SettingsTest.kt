@@ -138,25 +138,19 @@ class SettingsTest {
         rule.onNodeWithTag("refilled_button").assertDoesNotExist()
     }
 
+    /** The demo heater asks for no PIN, so none is offered while it is connected; reconnecting is tested in the core. */
     @Test
-    fun pin_change_reconnects_with_notice() {
+    fun the_pin_can_be_set_when_no_heater_is_connected() {
+        rule.onNodeWithTag("pin_field").assertDoesNotExist()
+        runBlocking { vm.disconnectNow() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("pin_field").fetchSemanticsNodes().isNotEmpty() }
         scrollTo("pin_field")
         rule.onNodeWithTag("pin_field").performTextReplacement("4321")
+        Thread.sleep(1_500)                             // the keyboard slides in and moves the page; a tap during that misses Save
+        rule.waitForIdle()
         scrollTo("advanced_save")
         rule.onNodeWithTag("advanced_save").performClick()
-        rule.waitUntil(15_000) { rule.onAllNodesWithText("Reconnecting to the heater", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(4321, vm.config.value.int("pin"))
+        rule.waitUntil(10_000) { vm.config.value.int("pin") == 4321 }
         assertEquals(4321, savedConfig().pin)
-        // the demo heater only answers the factory PIN, so it cannot be reached with the new one...
-        rule.waitUntil(30_000) { vm.snapshot.value.let { !(it.link == "connected" && it.fresh) } }
-        // ...and putting the right one back reconnects it, again with the notice (once the first notice has gone from the screen)
-        rule.waitUntil(20_000) { rule.onAllNodesWithText("Reconnecting to the heater", substring = true).fetchSemanticsNodes().isEmpty() }
-        scrollTo("pin_field")
-        rule.onNodeWithTag("pin_field").performTextReplacement("1234")
-        scrollTo("advanced_save")
-        rule.onNodeWithTag("advanced_save").performClick()
-        rule.waitUntil(15_000) { rule.onAllNodesWithText("Reconnecting to the heater", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        rule.waitUntil(60_000) { vm.snapshot.value.let { it.link == "connected" && it.fresh } }
-        assertEquals(1234, vm.config.value.int("pin"))
     }
 }

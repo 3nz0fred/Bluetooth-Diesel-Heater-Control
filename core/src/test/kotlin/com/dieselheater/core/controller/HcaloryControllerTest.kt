@@ -24,10 +24,9 @@ private class HcaloryTransport(scope: CoroutineScope) : FakeTransport(scope) {
     }
 }
 
-/** A heater we only recognise: it must never be written to. */
+/** Half of a layout we know: recognised, and never written to. */
 private class CronusTransport(scope: CoroutineScope) : FakeTransport(scope) {
     override fun chars(): Map<String, Set<String>> = mapOf(
-        "2ed964d9-1371-45ee-a84b-1d134d5ce7b7" to setOf("write"),
         "4229d528-33d0-4aa7-9af1-00b03fc128f9" to setOf("notify"))
 }
 

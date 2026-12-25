@@ -17,6 +17,8 @@ private fun assertFrames(exp: List<ByteArray>, act: List<ByteArray>) {
 private val FIVE_PAST_ONE = WallClock { java.time.LocalDateTime.of(2026, 12, 25, 13, 5) }
 private const val PLAIN55 = "aa5500010303e8030108007e00c800190000"
 
+private val ENC66 = com.dieselheater.core.controller.ENC66_SAMPLE
+
 class AaTest {
     @Test
     fun `test_command_vectors`() {
@@ -406,7 +408,8 @@ class AaTest {
 
     @Test
     fun `test_timer_warns_it_starts_unattended`() {
-        val spec = AaProtocol().capabilities().settings.associateBy { it.key }
+        val timed = xorPassword(xorPassword(ENC66).also { it[23] = 0; it[24] = 90 })       // a run time of 90 min
+        val spec = AaProtocol().also { it.parse(timed) }.capabilities().settings.associateBy { it.key }
         assertTrue("by itself" in spec.getValue("timer_enabled").help)
     }
 
@@ -437,7 +440,7 @@ class AaTest {
 
     @Test
     fun `the backlight goes up to 100 until the heater says otherwise`() {
-        val spec = AaProtocol().capabilities().settings.associateBy { it.key }
+        val spec = AaProtocol().also { it.parse(ENC66) }.capabilities().settings.associateBy { it.key }
         assertEquals(100 to "100", spec.getValue("backlight").options!!.last())
     }
 
@@ -462,7 +465,8 @@ class AaTest {
 
     @Test
     fun `test_capabilities_lists_settings`() {
-        val caps = AaProtocol().capabilities()
+        assertTrue(AaProtocol().capabilities().settings.isEmpty())          // the older heaters report none
+        val caps = AaProtocol().also { it.parse(ENC66) }.capabilities()
         val keys = caps.settings.map { it.key }.toSet()
         assertTrue(setOf("language", "temp_unit", "tank_volume", "pump_type", "temp_offset", "sync_clock").all { it in keys })
         assertEquals(listOf("level", "temperature"), caps.modes)

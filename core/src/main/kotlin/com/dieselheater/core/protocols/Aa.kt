@@ -15,7 +15,7 @@ const val CMD_TIMER_EN = 13
 
 private val SETTING_CMDS = mapOf(
     "language" to 14, "temp_unit" to 15, "tank_volume" to 16, "pump_type" to 17,
-    "auto_start_stop" to 18, "altitude_unit" to 19, "temp_offset" to 20, "backlight" to 21, "gear_comp" to 22,
+    "auto_start_stop" to 18, "altitude_unit" to 19, "temp_offset" to 20, "backlight" to 21,
     "timer_start" to CMD_TIMER_START, "timer_duration" to CMD_TIMER_RUN,
     "timer_enabled" to CMD_TIMER_EN,
 )
@@ -24,7 +24,6 @@ private val SETTING_CMDS = mapOf(
 private val BACKLIGHT_PERCENT = listOf(255 to "Off") + ((1..10) + (20..100 step 10)).map { it to "$it" }
 private val BACKLIGHT_STEPS = listOf(200 to "Off") + (1..8).map { 200 + it to "$it" }
 private val BACKLIGHTS = (BACKLIGHT_PERCENT + BACKLIGHT_STEPS).map { it.first }.toSet()
-private val GEAR_COMP = listOf(240 to "0.5") + (1..5).map { 240 + it to "$it" }
 private val STEPS = mapOf(0 to "standby", 1 to "self_test", 2 to "ignition", 3 to "running",
     4 to "cooldown", 6 to "ventilation")
 private val MODES = mapOf(0 to "manual", 1 to "level", 2 to "temperature", 3 to "ventilation")
@@ -56,8 +55,10 @@ private fun ByteArray.s16be(i: Int): Int = u16be(i).toShort().toInt()
 /** What the clock reading can be called: a running clock, one counted on from our own sync, or only the time it was set to. */
 val CLOCK_NAMES = listOf("Heater clock", "Heater clock (est.)", "Clock last set")
 
+const val PAIRING = "First put the heater's own controller in Bluetooth pairing mode (see its manual)."
+
 open class AaProtocol(
-    var pin: Int = 1234,
+    override var pin: Int = 1234,
     private val clock: WallClock = SystemWallClock,
     var allowVentilation: Boolean = false,
     private val mono: Mono = SystemMono,
@@ -84,6 +85,12 @@ open class AaProtocol(
     private fun b(cmd: Int, arg: Int = 0): ByteArray = build(cmd, arg, pin)
 
     override fun statusRequest(): ByteArray = b(CMD_STATUS)
+
+    /** In pairing mode the heater takes the PIN of the next request as its own; it answers only its own PIN. */
+    override fun tryPin(pin: Int): List<ByteArray> {
+        pinAnswer = null
+        return listOf(build(CMD_STATUS, 0, pin))
+    }
 
     override fun cmdPower(on: Boolean): List<ByteArray> = listOf(b(CMD_POWER, if (on) 1 else 0))
 
@@ -153,15 +160,13 @@ open class AaProtocol(
             SettingSpec("language", "Voice / display language", "choice", LANGUAGES),
             SettingSpec("tank_volume", "Fuel tank volume", "choice", TANKS),
             SettingSpec("pump_type", "Fuel pump type", "choice", PUMPS),
-            SettingSpec("temp_offset", "Temperature sensor offset", "int", min = -9, max = 9,
-                help = "Calibrates the room-temperature reading (\u00B0C)."),
+            SettingSpec("temp_offset", "Temperature sensor offset", "int", min = -9, max = 9, unit = "C",
+                help = "Calibrates the room-temperature reading."),
             SettingSpec("auto_start_stop", "Auto start / stop", "bool",
                 help = "Heater stops when the room is warm and restarts when it cools."),
             SettingSpec("backlight", "Display backlight", "choice",
                 if ((state.settings["backlight"] ?: 0) in 200..208) BACKLIGHT_STEPS else BACKLIGHT_PERCENT,
                 experimental = true),
-            SettingSpec("gear_comp", "Gear compensation", "choice", GEAR_COMP, experimental = true,
-                help = "Changes how the heater runs at each level. Note the current value first."),
             SettingSpec("rf433", "433 MHz remote", "bool", experimental = true),
             SettingSpec("timer_start", "Timer start time", "time", min = 0, max = 1439,
                 experimental = true, help = "Every day at this time. Changing it also sets the heater's clock."),
@@ -174,11 +179,14 @@ open class AaProtocol(
             SettingSpec("sync_clock", "Sync heater clock to PC", "action",
                 help = if (clockStuck) "This heater only reports when its clock was last set, not its running time." else ""),
         )
-        s = if (!encrypted) s.filter { it.key != "gear_comp" }
-        else s.filter { it.kind == "action" || it.key in state.settings } // these report theirs: hide the rest
+        // the older heaters report no settings, and the maker's app offers none; these report theirs: hide the rest.
+        // Auto start / stop goes with the thermostat.
+        s = if (!encrypted) emptyList()
+        else s.filter { (it.kind == "action" || it.key in state.settings) && (it.key != "auto_start_stop" || state.mode == "temperature") }
         val modes = listOf("level", "temperature") + (if (ventSupported()) listOf("ventilation") else emptyList()) +
             (if (mainboard == MAX_HEAT_BOARD) listOf("boost") else emptyList())
-        return Capabilities(modes = modes, levelRange = 1 to maxLevel, settings = s)
+        return Capabilities(modes = modes, levelRange = 1 to maxLevel, settings = s, credential = "pin", pinChange = PAIRING,
+            fanOptIn = encrypted && mainboard !in VENT_BOARDS)
     }
 
     /**
@@ -216,6 +224,7 @@ open class AaProtocol(
 
     private fun common(runState: Int, step: Int, mode: Int) {
         val s = state
+        pinAnswer = true
         s.powerOn = runState != 0
         s.phaseRaw = step
         s.phase = STEPS[step] ?: "unknown"
@@ -338,7 +347,6 @@ open class AaProtocol(
         // 20/21: Bluetooth off/on, not a tank
         if ((s.settings["tank_volume"] ?: 0) > 10) s.settings.remove("tank_volume")
         if (f.u(36) in BACKLIGHTS) s.settings["backlight"] = f.u(36) else s.settings.remove("backlight")
-        if (f.u(15) in 240..245) s.settings["gear_comp"] = f.u(15)
         if ("timer_enabled" in s.settings) {                    // two-byte minutes: 255 is a real value (04:15)
             f.u16be(21).let { if (it < 1440) s.settings["timer_start"] = it }
             s.settings["timer_duration"] = f.u16be(23)          // 65535: no time limit

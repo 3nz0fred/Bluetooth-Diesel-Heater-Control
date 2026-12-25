@@ -20,6 +20,11 @@ private const val OP_FAN = 0xAB
 private val NEO_EXTRA_MODES = mapOf("ventilation" to (OP_FAN to "Fan only"), "cleaning" to (OP_CLEAN to "Clean-out"))
 private const val FACTORY_PASSWORD = 100000000L
 const val NEO_PASSWORD_PROBLEM = "This heater has its own password. Enter it in Settings, then reconnect."
+private fun otherKind(type: Int) = "This isn't an air heater (type $type). Only its readings and Stop can be used here."
+/** Where in the 5C reply, and how many bytes. */
+private val INSTALLER = mapOf("neo_fuel" to (3 to 1), "neo_pump_min" to (6 to 1), "neo_pump_max" to (7 to 1),
+    "neo_fan_min" to (8 to 2), "neo_fan_max" to (10 to 2), "neo_glow" to (12 to 1))
+private const val FITTED = "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?"
 private val NEO_FUELS = mapOf(1 to "Diesel", 2 to "Petrol", 3 to "Methanol")
 /** Bytes of the 5C (configuration) and 5D (board) replies. */
 private val CONFIG_SLOTS = mapOf("max_heat" to 13, "auto_start_stop" to 14, "neo_tank" to 15, "pump_flow" to 16)
@@ -93,6 +98,9 @@ class NeoProtocol(
     private var measured: Int? = null           // metres
     private var lastTarget: Int? = null
     private var asked = 0
+    private var onlyStop: String? = null
+    override val stopOnly: String? get() = onlyStop
+    override val countsIn: String get() = "C"                   // °F is only what its screen shows
 
     init {
         family = "NEO"
@@ -119,7 +127,11 @@ class NeoProtocol(
         return levelTarget(s.setLevel?.takeIf { it != 0 } ?: 1)
     }
 
-    private fun levelTarget(level: Int): Int = clamp(neoLevelTarget(level), range.first, range.second)
+    private fun levelTarget(level: Int): Int {
+        val (lo, hi) = range
+        val top = neoLevel(hi)            // the highest level of a heater that stops early is its maximum
+        return if (hi < NEO_LEVEL_TARGETS.last() && top != null && level >= top) hi else clamp(neoLevelTarget(level), lo, hi)
+    }
 
     private fun noteLevel(target: Int) {
         manual = target
@@ -162,7 +174,7 @@ class NeoProtocol(
     override fun cmdMode(mode: String): List<ByteArray> {
         NEO_EXTRA_MODES[mode]?.let { (opcode, name) ->
             if (state.mode == mode) return emptyList()
-            needStandby(name)
+            needStandby(name)                 // its own app starts them in state 0 only, never in 160
             return listOf(ctl(opcode))
         }
         val rt = RUN_CODES[mode] ?: throw IllegalArgumentException("Unsupported mode $mode")
@@ -186,6 +198,17 @@ class NeoProtocol(
             val c = (config ?: throw IllegalArgumentException("Waiting for the heater to report its settings first."))
                 .copyOfRange(2, 17)
             c[at - 2] = (if (key == "max_heat") value + 1 else value).toByte()
+            return listOf(withCrc(byteArrayOf(0x26, 0x12) + c + byteArrayOf(1)), startup(0x5C, true))
+        }
+        INSTALLER[key]?.let { (at, size) ->
+            val whole = config ?: throw IllegalArgumentException("Waiting for the heater to report its settings first.")
+            val now = state.settings + (key to value)
+            require(!key.startsWith("neo_pump") || now.getValue("neo_pump_max") >= now.getValue("neo_pump_min") + 10) {
+                "The highest pump speed must be at least 1 Hz above the lowest."
+            }
+            val c = whole.copyOfRange(2, 17)
+            if (size == 2) c[at - 2] = (value shr 8).toByte()
+            c[at - 3 + size] = value.toByte()
             return listOf(withCrc(byteArrayOf(0x26, 0x12) + c + byteArrayOf(1)), startup(0x5C, true))
         }
         if (key in BOARD_SLOTS) {
@@ -223,11 +246,19 @@ class NeoProtocol(
             SettingSpec("max_heat", "Maximum heat", "bool", help = "Lets the heater run at its highest output."),
             SettingSpec("neo_tank", "Fuel tank volume", "choice", NEO_TANKS.mapIndexed { i, n -> i to "$n L" }),
             SettingSpec("pump_flow", "Fuel pump size", "choice", NEO_PUMPS.mapIndexed { i, n -> i to "$n ml" },
-                help = "Must match the pump that is fitted."),
+                help = "Must match the pump that is fitted.", group = "installer", confirm = FITTED),
+            SettingSpec("neo_fuel", "Fuel", "choice", listOf(1, 2).map { it to NEO_FUELS.getValue(it) }, group = "installer", confirm = FITTED),
+            SettingSpec("neo_glow", "Glow plug power", "choice", (1..6).map { it to "${65 + 5 * it} W" }, group = "installer", confirm = FITTED),
+            SettingSpec("neo_pump_min", "Lowest pump speed (Hz)", "int", min = 8, max = 35, scale = 10, group = "installer", confirm = FITTED),
+            SettingSpec("neo_pump_max", "Highest pump speed (Hz)", "int", min = 20, max = 90, scale = 10, group = "installer", confirm = FITTED),
+            SettingSpec("neo_fan_min", "Lowest fan speed (rpm)", "int", min = 1300, max = 3200, step = 50, group = "installer", confirm = FITTED),
+            SettingSpec("neo_fan_max", "Highest fan speed (rpm)", "int", min = 3200, max = 5000, step = 50, group = "installer", confirm = FITTED),
         ).filter { it.key in state.settings }
         val refuel = SettingSpec("reset_fuel", "Heater's fuel level", "action", button = "Set to full",
             help = "Tells the heater its tank has just been filled.")
+        val levels = (1..10).filter { neoLevelTarget(it) in range.first..range.second }.ifEmpty { listOf(1) }
         return Capabilities(modes = listOf("level", "temperature", "ventilation", "cleaning"), tempRange = range,
+            levelRange = levels.first() to levels.last(), credential = "password",
             settings = if (state.altitude == null) specs else specs + refuel,
             timers = TimerSpec(7, perDay = true, once = true, reported = false))
     }
@@ -254,7 +285,12 @@ class NeoProtocol(
                 if (frame.size >= 17) parseConfig(frame)
                 if (frame.size >= 23) {                      // a warning only: a stop must always go out
                     val own = (frame.u16(17).toLong() shl 16) or frame.u16(19).toLong()
-                    problem = if (own == 0L || own == FACTORY_PASSWORD || own == (password and 0xFFFFFFFFL)) null else NEO_PASSWORD_PROBLEM
+                    onlyStop = when {
+                        !air -> otherKind(frame.u(2))
+                        own == 0L || own == FACTORY_PASSWORD || own == (password and 0xFFFFFFFFL) -> null
+                        else -> NEO_PASSWORD_PROBLEM
+                    }
+                    problem = onlyStop
                 }
             } else if (head == 0xA5 && frame.size >= 8) {
                 if (frame.u(4) in RUN_TYPES) {
@@ -288,6 +324,7 @@ class NeoProtocol(
         val st = state.settings
         st["max_heat"] = if (f.u(13) == 2) 1 else 0
         st["auto_start_stop"] = if (f.u(14) == 1) 1 else 0
+        for ((key, slot) in INSTALLER) st[key] = if (slot.second == 2) f.u16(slot.first) else f.u(slot.first)
         for ((key, options) in listOf("neo_tank" to NEO_TANKS, "pump_flow" to NEO_PUMPS)) {
             val v = f.u(CONFIG_SLOTS.getValue(key))
             if (v < options.size) st[key] = v else st.remove(key)
@@ -319,7 +356,7 @@ class NeoProtocol(
         s.phaseRaw = raw
         s.phase = NEO_PHASES[raw] ?: "unknown"
         if (raw in NEO_ON_STATES) s.powerOn = true else if (raw in NEO_OFF_STATES) s.powerOn = false
-        if (raw == 160 && (s.settings["auto_start_stop"] ?: 0) != 0) {    // resting: it lights by itself when the room cools
+        if (raw == 160) {                          // "standby": on but resting. Its own app offers only Off here.
             s.powerOn = true
             s.phase = "waiting"
         }
@@ -350,6 +387,7 @@ class NeoProtocol(
         s.caseTemp = f.u16(18).toShort().toDouble()
         s.info["Fan speed"] = "${f.u16(7)} rpm"
         s.info["Fuel pump"] = "${f.u(16) / 10.0} Hz"
+        s.pumpOn = f.u(16) > 0
         s.info["Fuel level"] = "${f.u(17)} %"
         s.info["Glow plug (raw)"] = "${f.u16(11)} / ${f.u16(13)}"      // scale not known
         s.info["Run state (raw)"] = raw.toString()

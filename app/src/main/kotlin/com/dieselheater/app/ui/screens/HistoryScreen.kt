@@ -70,7 +70,8 @@ import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.core.controller.HistoryPoint
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import com.dieselheater.core.controller.Snapshot
+import com.dieselheater.core.model.Shown
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -200,7 +201,7 @@ fun HistoryScreen(vm: HeaterViewModel, wide: Boolean) {
     val snap by vm.snapshot.collectAsState()
     var range by rememberSaveable { mutableStateOf(15) }
     var selT by remember { mutableStateOf<Double?>(null) }
-    val unit = snap.state?.tempUnit ?: "C"
+    val unit = snap.shown.tempUnit
     val nowT = points.lastOrNull()?.t ?: (System.currentTimeMillis() / 1000.0)
     val deg = if (DialMath.isF(unit)) "°F" else "°C"
     fun disp(c: Double?): Double? = c?.let { DialMath.toDisplay(it, unit) }
@@ -220,15 +221,15 @@ fun HistoryScreen(vm: HeaterViewModel, wide: Boolean) {
             )
             RangePicker(range) { range = it; selT = null }
         }
-        val readout = selT?.let { st -> readoutText(points, range, nowT, st, listOf(room, target, exch, volt)) }
+        val readout = selT?.let { st -> readoutText(snap.shown, points, range, nowT, st, listOf(room, target, exch, volt)) }
         Text(
             readout ?: if (hasData) "Touch a chart to read a value." else "Readings will appear here once the heater reports in.",
             Modifier.heightIn(min = 34.dp),
             style = TextStyle(color = if (readout != null) t.text else t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
         )
-        ChartPane("Room and target", listOf(room, target), points, range, nowT, 200.dp * h, minSpan = 4.0, selT = selT, onSelect = { selT = it }, tag = "chart_room")
-        ChartPane("Heat exchanger", listOf(exch), points, range, nowT, 130.dp * h, minSpan = 20.0, selT = selT, onSelect = { selT = it }, tag = "chart_exchanger")
-        ChartPane("Supply voltage", listOf(volt), points, range, nowT, 110.dp * h, minSpan = 1.0, selT = selT, onSelect = { selT = it }, tag = "chart_voltage")
+        ChartPane("Room and target", listOf(room, target), snap.shown, points, range, nowT, 200.dp * h, minSpan = 4.0, selT = selT, onSelect = { selT = it }, tag = "chart_room")
+        ChartPane("Heat exchanger", listOf(exch), snap.shown, points, range, nowT, 130.dp * h, minSpan = 20.0, selT = selT, onSelect = { selT = it }, tag = "chart_exchanger")
+        ChartPane("Supply voltage", listOf(volt), snap.shown, points, range, nowT, 110.dp * h, minSpan = 1.0, selT = selT, onSelect = { selT = it }, tag = "chart_voltage")
         Text(
             "History is kept while the app is open, up to one hour.",
             style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
@@ -237,16 +238,14 @@ fun HistoryScreen(vm: HeaterViewModel, wide: Boolean) {
     }
 }
 
-private fun readoutText(points: List<HistoryPoint>, minutes: Int, nowT: Double, selT: Double, series: List<Series>): String? {
+private fun readoutText(shown: Shown, points: List<HistoryPoint>, minutes: Int, nowT: Double, selT: Double, series: List<Series>): String? {
     val inWin = points.filter { it.t >= nowT - minutes * 60 && it.t <= nowT }
     val best = inWin.minByOrNull { abs(it.t - selT) } ?: return null
-    val time = ClockFormat.format(Instant.ofEpochMilli((best.t * 1000).toLong()).atZone(ZoneId.systemDefault()))
+    val time = shown.stamp(Instant.ofEpochMilli((best.t * 1000).toLong()).atZone(ZoneId.systemDefault()).toLocalTime(), 's')
     val parts = series.mapNotNull { s -> s.pick(best)?.let { "${s.name} ${"%.${s.digits}f".format(Locale.ROOT, it)}${if (s.unit == "V") " V" else s.unit}" } }
     return (listOf(time) + parts).joinToString("  ·  ")
 }
 
-private val ClockFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
-private val AxisFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
 @Composable
 private fun RangePicker(selected: Int, onPick: (Int) -> Unit) {
@@ -299,8 +298,9 @@ private class PaneModel(
 
 /** Room and target over the last 15 minutes, for the dashboard. */
 @Composable
-internal fun RoomTrend(vm: HeaterViewModel, unit: String) {
+internal fun RoomTrend(vm: HeaterViewModel, snap: Snapshot) {
     val t = LocalHeaterTokens.current
+    val unit = snap.shown.tempUnit
     val points by vm.history.collectAsState()
     var selT by remember { mutableStateOf<Double?>(null) }
     val deg = if (DialMath.isF(unit)) "°F" else "°C"
@@ -312,7 +312,7 @@ internal fun RoomTrend(vm: HeaterViewModel, unit: String) {
             Series("Room", t.accent, { disp(it.cabin) }, deg, 1, width = 2.5f, fill = true, heat = true),
             Series("Target", t.accentText, { disp(it.target) }, deg, 0, dashed = true, width = 1.5f),
         ),
-        points, 15, nowT, 130.dp, minSpan = 4.0, selT = selT, onSelect = { selT = it }, tag = "chart_dashboard",
+        snap.shown, points, 15, nowT, 130.dp, minSpan = 4.0, selT = selT, onSelect = { selT = it }, tag = "chart_dashboard",
     )
 }
 
@@ -320,6 +320,7 @@ internal fun RoomTrend(vm: HeaterViewModel, unit: String) {
 private fun ChartPane(
     title: String,
     series: List<Series>,
+    shown: Shown,
     points: List<HistoryPoint>,
     minutes: Int,
     nowT: Double,
@@ -334,7 +335,7 @@ private fun ChartPane(
     val nowRef = rememberUpdatedState(nowT)
     val selectRef = rememberUpdatedState(onSelect)
     // built once per (data, window, theme, size), not on every redraw
-    val cache = remember(points, minutes, nowT, t, series.first().unit) { SizeCache<PaneModel>() }
+    val cache = remember(points, minutes, nowT, t, series.first().unit, shown.clock12h) { SizeCache<PaneModel>() }
     Panel(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -373,7 +374,7 @@ private fun ChartPane(
                     }
                 },
         ) {
-            val model = cache.get(size.width, size.height) { buildPane(t, measurer, series, points, minutes, nowT, minSpan) }
+            val model = cache.get(size.width, size.height) { buildPane(t, measurer, series, shown, points, minutes, nowT, minSpan) }
             drawPane(t, model, points, minutes, nowT, selT)
         }
     }
@@ -383,6 +384,7 @@ private fun DrawScope.buildPane(
     t: HeaterTokens,
     measurer: TextMeasurer,
     series: List<Series>,
+    shown: Shown,
     points: List<HistoryPoint>,
     minutes: Int,
     nowT: Double,
@@ -414,7 +416,7 @@ private fun DrawScope.buildPane(
     val zone = ZoneId.systemDefault()
     var tick = ceil(t0 / every) * every
     while (tick <= nowT) {
-        xLabels.add((left + ((tick - t0) / windowS * w).toFloat()) to measurer.measure(AxisFormat.format(Instant.ofEpochSecond(tick.toLong()).atZone(zone)), axis))
+        xLabels.add((left + ((tick - t0) / windowS * w).toFloat()) to measurer.measure(shown.stamp(Instant.ofEpochSecond(tick.toLong()).atZone(zone).toLocalTime()), axis))
         tick += every
     }
     val dashLen = 5.dp.toPx()

@@ -19,7 +19,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
 /** One advertising device as the platform scanner reports it. */
-data class ScanHit(val address: String, val name: String?, val rssi: Int?, val serviceUuids: Set<String>)
+data class ScanHit(val address: String, val name: String?, val rssi: Int?, val serviceUuids: Set<String>, val advert: String = "")
+
+/** Maker data (by company number) as it goes over the air, in hex. */
+fun advertHex(makerData: Map<Int, ByteArray>): String = makerData.toSortedMap().entries.joinToString("") { (id, data) ->
+    (byteArrayOf(id.toByte(), (id shr 8).toByte()) + data).joinToString("") { "%02X".format(it) }
+}
 
 /** Platform scan, kept behind an interface so the transport is testable on the JVM. */
 interface BleScanner {
@@ -80,8 +85,15 @@ class AndroidBleTransport internal constructor(
     override var lastDisconnectReason: String? = null
         private set
 
+    private val adverts = java.util.concurrent.ConcurrentHashMap<String, String>()     // from the scans so far, by address
+
+    @Volatile
+    override var advert: String = ""
+        private set
+
     override suspend fun scan(timeoutS: Double): List<DeviceInfo> {
         val hits = scanner.scan((timeoutS * 1000).toLong())
+        hits.filter { it.advert.isNotEmpty() }.forEach { adverts[it.address] = it.advert }
         val byAddress = LinkedHashMap<String, ScanHit>()
         for (h in hits) byAddress[h.address] = h
         return byAddress.values.map { h ->
@@ -109,6 +121,7 @@ class AndroidBleTransport internal constructor(
             s.ensureAlive()
             s.ready = true
             mac = address
+            advert = adverts[address].orEmpty()
             services = s.serviceIds.toSet()
             serviceChars = s.serviceChars.mapValues { it.value.toSet() }
             return s.props.toMap()

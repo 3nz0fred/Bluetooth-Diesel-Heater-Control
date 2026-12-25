@@ -50,6 +50,8 @@ import com.dieselheater.app.ui.components.HeaterNavBar
 import com.dieselheater.app.ui.components.HeaterNavRail
 import com.dieselheater.app.ui.components.NavIcon
 import com.dieselheater.app.ui.screens.ConnectScreen
+import com.dieselheater.app.ui.screens.DashboardHeader
+import com.dieselheater.core.controller.Snapshot
 import com.dieselheater.app.ui.screens.DashboardScreen
 import com.dieselheater.app.ui.screens.HistoryScreen
 import com.dieselheater.app.ui.screens.InfoScreen
@@ -142,12 +144,16 @@ fun AppScaffold(vm: HeaterViewModel, widthOverrideDp: Int? = null) {
         val width = WidthClass.of(widthOverrideDp ?: maxWidth.value.toInt())
         val content: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize()) {
-                when (tab) {
-                    0 -> HeaterTab(vm, width)
-                    1 -> HistoryScreen(vm, width.wide)
-                    2 -> SettingsScreen(vm, width.wide)
-                    3 -> LogScreen(vm, width.wide)
-                    else -> InfoScreen(vm, width.wide)
+                if (tab == 0) HeaterTab(vm, width) else Column(Modifier.fillMaxSize()) {
+                    if (showsHeater(snap)) DashboardHeader(vm, snap)         // Emergency stop is on every tab
+                    Box(Modifier.weight(1f)) {
+                        when (tab) {
+                            1 -> HistoryScreen(vm, width.wide)
+                            2 -> SettingsScreen(vm, width.wide)
+                            3 -> LogScreen(vm, width.wide)
+                            else -> InfoScreen(vm, width.wide)
+                        }
+                    }
                 }
                 SnackbarHost(
                     snackbar,
@@ -183,12 +189,14 @@ fun AppScaffold(vm: HeaterViewModel, widthOverrideDp: Int? = null) {
     }
 }
 
+/** There is a heater to show readings of, and to stop. */
+private fun showsHeater(snap: Snapshot) = snap.state != null && snap.statusAge != null && snap.link in setOf("connected", "reconnecting")
+
 @Composable
 private fun HeaterTab(vm: HeaterViewModel, width: WidthClass) {
     val snap by vm.snapshot.collectAsState()
-    val showing = snap.state != null && snap.statusAge != null && snap.link in setOf("connected", "reconnecting")
     when {
-        !showing -> ConnectScreen(vm)
+        !showsHeater(snap) -> ConnectScreen(vm)
         LocalScene.current != null -> LiveDashboard(vm, twoPane = width.wide)
         else -> DashboardScreen(vm, twoPane = width.wide)
     }

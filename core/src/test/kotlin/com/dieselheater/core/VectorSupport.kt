@@ -129,6 +129,7 @@ fun replayCodecCase(case: JsonObject, factory: (JsonObject, ReplayClocks) -> Pro
             val v = step.getValue("value")
             when (val attr = step.getValue("attr").jsonPrimitive.content) {
                 "allow_ventilation" -> setAllowVentilation(p, v.jsonPrimitive.boolean)
+                "version" -> (p as com.dieselheater.core.protocols.HcaloryProtocol).version = v.jsonPrimitive.content
                 "clock_set" -> p.clockSet = (v as? JsonArray)?.let { it[0].jsonPrimitive.int to it[1].jsonPrimitive.double }
                 "state" -> p.state.assignFrom(vectorJson.decodeFromJsonElement<com.dieselheater.core.model.HeaterState>(v))
                 else -> fail("$where: unknown set attr $attr")
@@ -151,6 +152,10 @@ fun replayCodecCase(case: JsonObject, factory: (JsonObject, ReplayClocks) -> Pro
                         step["caps"]?.let { assertJsonEquals(it, capsJson(p), "$where.caps") }
                         step["pending"]?.let { assertJsonEquals(it, hexList(p.peekPending()), "$where.pending") }
                         step["problem"]?.let { assertJsonEquals(it, p.problem?.let(::JsonPrimitive) ?: JsonNull, "$where.problem") }
+                        step["stop_only"]?.let { assertJsonEquals(it, p.stopOnly?.let(::JsonPrimitive) ?: JsonNull, "$where.stop_only") }
+                        step["pin_answer"]?.let { assertJsonEquals(it, p.pinAnswer?.let(::JsonPrimitive) ?: JsonNull, "$where.pin_answer") }
+                        step["shown"]?.let { assertJsonEquals(it, vectorJson.encodeToJsonElement(shown(p, "us")), "$where.shown") }
+                        step["open"]?.let { assertJsonEquals(it, JsonArray(p.openModes().map(::JsonPrimitive)), "$where.open") }
                     }
                 }
                 "status_request" -> out = JsonPrimitive(p.statusRequest().hex())
@@ -162,6 +167,10 @@ fun replayCodecCase(case: JsonObject, factory: (JsonObject, ReplayClocks) -> Pro
                 "cmd_temp" -> out = hexList(p.cmdTemp(args[0].jsonPrimitive.double))
                 "cmd_setting" -> out = hexList(p.cmdSetting(args[0].jsonPrimitive.content, args[1].jsonPrimitive.double.toInt()))
                 "cmd_timers" -> out = hexList(p.cmdTimers(vectorJson.decodeFromJsonElement(args[0])))
+                "try_pin" -> out = hexList(p.tryPin(args[0].jsonPrimitive.int))
+                "cmd_factory_reset" -> out = hexList(p.cmdFactoryReset())
+                "cmd_scene" -> out = hexList(p.cmdScene(args[0].jsonPrimitive.content, args[1].jsonPrimitive.int,
+                    args[2].jsonPrimitive.intOrNull, args[3].jsonPrimitive.intOrNull))
                 "note_step_limit" -> p.noteStepLimit(args[0].jsonPrimitive.content, args[1].jsonPrimitive.double.toInt())
                 "capabilities" -> assertJsonEquals(step.getValue("caps"), capsJson(p), "$where.caps")
                 else -> fail("$where: unknown op")

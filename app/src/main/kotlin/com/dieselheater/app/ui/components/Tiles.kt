@@ -86,7 +86,7 @@ fun ReadingTile(key: String, value: String, stale: Boolean = false, modifier: Mo
                 color = if (warn) t.dangerText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.SemiBold, fontSize = if (small) 14.sp else 17.sp,
                 fontFeatureSettings = "tnum",
             ),
-            maxLines = 1,
+            maxLines = 2,                              // a long one ("212 h 0 min") goes on rather than being cut
         )
     }
     if (plain) Column(said) { body() } else Panel(said, border = if (stale || warn) t.dangerText else null) { body() }

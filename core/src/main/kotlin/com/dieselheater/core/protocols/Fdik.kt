@@ -30,6 +30,12 @@ fun validFdik(f: ByteArray, kinds: Set<Int> = setOf(FDIK_STATUS, FDIK_SETTING, F
     f.size == 7 && f.u(0) == 0xAA && f.u(1) == 0x55 && f.u(2) in kinds &&
         ((0..5).sumOf { f.u(it) } and 0xFF) == f.u(6)
 
+private const val KEY_PUMP = 4
+private val PUMP_BUTTON = SettingSpec("fuel_pump", "Fuel pump", "action", button = "Press",
+    help = "Fills the fuel line, like the pump button in the heater's own app. The heater doesn't " +
+        "report whether its pump is running, so stay beside it.",
+    confirm = "The app can't see or stop the pump once it runs. Are you beside the heater, able to switch it off?")
+
 class FdikProtocol(mono: Mono = SystemMono) : ToggleProtocol(mono) {
     override val serviceUuid: String = uuid16(0xFFF0)
     override val stepped: Set<String> = setOf("level", "temperature")
@@ -79,7 +85,16 @@ class FdikProtocol(mono: Mono = SystemMono) : ToggleProtocol(mono) {
     override fun cmdTemp(c: Double): List<ByteArray> = steps("temperature", stepTarget("temperature", c))
 
     override fun capabilities(): Capabilities =
-        Capabilities(modes = listOf("level", "temperature"), levelRange = 1 to 6, absoluteLevel = false)
+        Capabilities(modes = listOf("level", "temperature"), levelRange = 1 to 6, absoluteLevel = false,
+            settings = if (idle()) listOf(PUMP_BUTTON) else emptyList())
+
+    private fun idle() = state.powerOn == false && state.phase == "standby"
+
+    override fun cmdSetting(key: String, value: Int): List<ByteArray> {
+        if (key != "fuel_pump") return super.cmdSetting(key, value)
+        require(idle()) { "The fuel pump button only works while the heater is off and has cooled down." }
+        return listOf(buildFdik(0xBB, KEY_PUMP))
+    }
 
     override fun frameLength(head: ByteArray): Int? =
         if (head.size >= 7 && validFdik(head.copyOf(7))) 7 else null
