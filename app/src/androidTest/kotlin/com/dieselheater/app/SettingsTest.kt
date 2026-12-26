@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -80,6 +83,42 @@ class SettingsTest {
     }
 
     @Test
+    fun adding_fuel_is_not_the_same_as_filling_up() {
+        fun left() = vm.snapshot.value.usage!!.fuelLeftL
+        fun press(button: String, amount: String?) {
+            if (amount != null) { scrollTo("fuel_amount"); rule.onNodeWithTag("fuel_amount").performTextReplacement(amount); Thread.sleep(1_000); rule.waitForIdle() }
+            // the message about the last one may still lie over the buttons
+            rule.waitUntil(15_000) { rule.onAllNodesWithText("Fuel left is now", substring = true).fetchSemanticsNodes().isEmpty() }
+            scrollTo(button)
+            rule.onNodeWithTag(button).performClick()
+        }
+        press("fuel_set", "5")
+        rule.waitUntil(10_000) { Math.abs(left() - 5) < 0.05 }
+        press("fuel_add", "2")
+        rule.waitUntil(10_000) { Math.abs(left() - 7) < 0.05 }
+        scrollTo("fuel_add").assertIsNotEnabled()                   // nothing entered: nothing to add
+        rule.onNodeWithTag("fuel_set").assertIsNotEnabled()
+        press("fuel_fill", null)
+        rule.waitUntil(10_000) { Math.abs(left() - 20) < 0.05 }
+        rule.waitUntil(10_000) { vm.log.value.any { it.dir == "tx" && it.note.contains("reset_fuel") } }      // and the heater's gauge with it
+        rule.onNodeWithTag("tab_heater").performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithText("Tank marked full", substring = true).fetchSemanticsNodes().isEmpty() }
+        scrollTo("refilled_button").performClick()
+        rule.onNodeWithTag("sheet_add").assertIsNotEnabled()
+        rule.onNodeWithTag("sheet_fill").assertIsEnabled()
+    }
+
+    @Test
+    fun a_tank_size_the_heater_does_not_have_is_explained() {
+        scrollTo("tank_field")
+        rule.onNodeWithTag("tank_field").performTextReplacement("12")
+        rule.onNodeWithTag("tank_field").performImeAction()
+        rule.waitUntil(10_000) { vm.snapshot.value.usage?.tankL == 12.0 }
+        rule.onNodeWithText("The heater itself is set to 20 L: it has no setting for 12 L.", substring = true).assertExists()
+        assertEquals(4, vm.snapshot.value.state?.settings?.get("tank_volume"))
+    }
+
+    @Test
     fun look_choices_are_saved() {
         for ((tag, key, value) in listOf(
             Triple("look_mode_Black", "look_mode", "black"), Triple("look_colour_ocean", "look_colour", "ocean"), Triple("look_surface_Flat", "look_surface", "flat"),
@@ -125,14 +164,15 @@ class SettingsTest {
     @Test
     fun turning_tracking_off_shows_a_full_tank_and_hides_its_settings() {
         scrollTo("track_switch")
-        rule.onNodeWithTag("refill_button").assertExists()
+        rule.onNodeWithTag("fuel_fill").assertExists()
+        rule.onNodeWithTag("setting_reset_fuel").assertDoesNotExist()
         rule.onNodeWithTag("track_switch").performClick()
         rule.waitUntil(10_000) { vm.snapshot.value.usage?.tracking == false }
         assertEquals(100.0, vm.snapshot.value.usage!!.fuelPct, 0.0)
         assertEquals(0.0, vm.snapshot.value.usage!!.sootPct, 0.0)
         rule.waitForIdle()
-        rule.onNodeWithTag("refill_button").assertDoesNotExist()
-        rule.onNodeWithTag("reset_soot").assertDoesNotExist()
+        for (tag in listOf("fuel_fill", "label_fuel_switch", "low_fuel_Off", "lph_min_field", "fuel_type_Diesel")) rule.onNodeWithTag(tag).assertDoesNotExist()
+        rule.onNodeWithTag("setting_reset_fuel").assertExists()         // the heater's own gauge can still be set
         rule.onNodeWithTag("tab_heater").performClick()
         rule.onNodeWithText("Fuel tracking is off", substring = true).assertExists()
         rule.onNodeWithTag("refilled_button").assertDoesNotExist()

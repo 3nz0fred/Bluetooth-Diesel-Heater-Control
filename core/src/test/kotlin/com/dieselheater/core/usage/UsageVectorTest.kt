@@ -46,6 +46,7 @@ class UsageVectorTest {
                     top = args["top"]?.jsonPrimitive?.int ?: 10,
                 )
                 "refill" -> t.refill(dbl(args["litres_added"]))
+                "add_fuel" -> t.addFuel(args.getValue("litres").jsonPrimitive.double)
                 "set_tank" -> t.setTank(args.getValue("litres").jsonPrimitive.double)
                 "set_fuel_left" -> t.setFuelLeft(args.getValue("litres").jsonPrimitive.double)
                 "set_rates" -> t.setRates(args.getValue("lph_min").jsonPrimitive.double,

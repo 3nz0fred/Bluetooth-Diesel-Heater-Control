@@ -143,6 +143,23 @@ class SupportedScreensTest {
         assertEquals(false, has("setting_sync_clock"))
     }
 
+    /** Every setting of every heater is on the page, has its place elsewhere, or waits for its switch. */
+    @Test
+    fun no_heater_loses_a_setting() {
+        val elsewhere = setOf("tank_volume", "neo_tank", "reset_fuel", "fuel_pump")
+        for ((name, snap) in heaters) {
+            if (snap.stopOnly != null || snap.caps == null || snap.state == null) continue
+            show(name, page = true)
+            if (has("installer_settings")) rule.onNodeWithTag("installer_settings").performScrollTo().performClick()
+            rule.waitForIdle()
+            val waits = mapOf("startup_temp_diff" to "auto_start_stop", "shutdown_temp_diff" to "auto_start_stop", "co_limit" to "co_shutoff")
+            for (spec in snap.caps!!.settings) {
+                if (spec.key in elsewhere || snap.state!!.settings[waits[spec.key]] == 0 && has("setting_${waits[spec.key]}")) continue
+                assertEquals("$name ${spec.key}", true, has("setting_${spec.key}") || has("setting_${spec.key}_plus"))
+            }
+        }
+    }
+
     @Test
     fun installer_settings_wait_until_asked_for() {
         show("neo", page = true)
@@ -169,6 +186,7 @@ class SupportedScreensTest {
             show(name)
             assertEquals(name, heaters.getValue(name).caps!!.modes.isNotEmpty(), has("power_button"))
             assertEquals(name, heaters.getValue(name).caps!!.supportsPriming, has("prime_button"))
+            assertEquals(name, heaters.getValue(name).caps!!.settings.any { it.key == "fuel_pump" }, has("fuel_pump_button"))
         }
     }
 }

@@ -243,6 +243,13 @@ internal fun CommitField(
 /** The number in a field: decimal comma or point, null when it is not one. */
 internal fun parseNumber(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
 
+/** A smaller title inside a card. */
+@Composable
+internal fun SubHeading(text: String) {
+    val t = LocalHeaterTokens.current
+    Text(text, Modifier.padding(top = 12.dp, bottom = 2.dp), style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 13.sp))
+}
+
 @Composable
 internal fun Note(text: String) {
     val t = LocalHeaterTokens.current

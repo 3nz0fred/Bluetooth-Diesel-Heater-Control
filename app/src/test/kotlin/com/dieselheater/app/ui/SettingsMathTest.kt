@@ -63,6 +63,6 @@ class SettingsMathTest {
     fun log_screen_state_follows_the_switch() {
         assertEquals(true, com.dieselheater.app.ui.screens.logOff(mapOf("diagnostics_log" to kotlinx.serialization.json.JsonPrimitive(false))))
         assertEquals(false, com.dieselheater.app.ui.screens.logOff(emptyMap()))
-        assertEquals("Logging is off — turn it on in Settings", com.dieselheater.app.ui.screens.LOG_OFF_TEXT)
+        assertEquals("Nothing is being recorded. Turn on \"Keep a log\" to record Bluetooth traffic.", com.dieselheater.app.ui.screens.LOG_OFF_TEXT)
     }
 }

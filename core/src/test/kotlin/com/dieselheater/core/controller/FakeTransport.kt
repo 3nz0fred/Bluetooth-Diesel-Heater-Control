@@ -203,8 +203,8 @@ class LockedCbffTransport(scope: CoroutineScope) : FakeTransport(scope) {
     }
 }
 
-/** Sunster Neo GATT layout: answers the startup handshake and polls. */
-class NeoTransport(scope: CoroutineScope) : FakeTransport(scope) {
+/** Sunster Neo GATT layout: answers the startup handshake and polls. [settings]: its 15 setting bytes, which it lets be changed. */
+class NeoTransport(scope: CoroutineScope, private var settings: ByteArray = byteArrayOf(0, 0, 8, 36) + ByteArray(11)) : FakeTransport(scope) {
     override fun chars(): Map<String, Set<String>> =
         mapOf(uuid16(0xFFF1) to setOf("write"), uuid16(0xFFF2) to setOf("notify"))
 
@@ -218,8 +218,9 @@ class NeoTransport(scope: CoroutineScope) : FakeTransport(scope) {
 
     override suspend fun write(uuid: String, data: ByteArray) {
         writes += data.copyOf()
+        if (u(data[0]) == 0x26) settings = data.copyOfRange(2, 17)
         val reply = when {
-            u(data[0]) == 0x29 && u(data[2]) == 0x5C -> framed(0x5C, byteArrayOf(0, 0, 8, 36) + ByteArray(16))
+            u(data[0]) == 0x29 && u(data[2]) == 0x5C -> framed(0x5C, settings + ByteArray(5))
             u(data[0]) == 0x29 && u(data[2]) == 0xFF -> framed(0xA5, byteArrayOf(1, 0, 2, 22, 0x05, 0xDC.toByte()))
             u(data[0]) == 0xA5 -> ByteArray(39).also { st ->
                 st[0] = 0x5A; st[1] = 0x25; st[3] = 160.toByte(); st[6] = 126; st[15] = 22

@@ -143,19 +143,13 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     /** A turbo or burn-off was finished by the app itself (see [HeaterService.endingHint]); the hint dialog follows it. */
     val endingHintPending: StateFlow<Boolean> = HeaterService.endingHint
 
-    /** Close the hint; [dontShowAgain] remembers it in the settings until "Reset hints". */
+    /** Close the hint; [dontShowAgain] remembers it in the settings. */
     fun dismissEndingHint(dontShowAgain: Boolean) {
         HeaterService.clearEndingHint()
         if (dontShowAgain) {
             val now = _config.value.string(HINTS_DISMISSED_KEY)
             saveConfig(mapOf(HINTS_DISMISSED_KEY to JsonPrimitive(withHintDismissed(now, HINT_PROGRAMME_ENDING))))
         }
-    }
-
-    /** Settings, "Reset hints": every dismissed hint is shown again when it next applies. */
-    fun resetHints() {
-        saveConfig(mapOf(HINTS_DISMISSED_KEY to JsonPrimitive("")))
-        message("Hints are on again.")
     }
 
     /** Why the service could not be started in the background (null when it could); show it and offer the permission. */
@@ -608,13 +602,31 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         }) { it.emergencyStop() }
     }
 
+    /** The tank was filled to the top; [litres] is what went in, if known. */
     fun refill(litres: Double?) {
         command("record the refill", onOk = { r ->
-            message(
+            if (r.notice != null) message(r.notice!!, error = true)
+            else message(
                 if (litres != null && r.factor != null) "Tank marked full. Fuel-use calibration is now ${Math.round(r.factor!! * 100)} % of the standard figures."
                 else "Tank marked full.",
             )
         }) { it.refill(litres) }
+    }
+
+    /** Some fuel was added. */
+    fun addFuel(litres: Double?) {
+        command("add the fuel", onOk = { sayFuelLeft() }) { it.addFuel(litres) }
+    }
+
+    /** What is in the tank now. */
+    fun setFuelLeft(litres: Double?) {
+        if (litres == null || litres < 0) message("Enter how much is in the tank first.", error = true)
+        else command("set the fuel left", onOk = { sayFuelLeft() }) { it.setFuelLeft(litres) }
+    }
+
+    private fun sayFuelLeft() {
+        val snap = snapshot.value
+        snap.usage?.let { message("Fuel left is now about ${snap.shown.volume(it.fuelLeftL)}.") }
     }
 
     fun setFuelType(type: String) {
@@ -628,21 +640,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
             message("Tank size must be between 0.5 and 200 litres.", error = true)
             return
         }
-        viewModelScope.launch {
-            val r = call { it.setTank(litres) }
-            if (!r.ok) {
-                message("Couldn't set the tank size: ${r.error ?: "no response"}", error = true)
-                return@launch
-            }
-            val snap = snapshot.value
-            val hasHeaterTank = snap.caps?.settings?.any { it.key == "tank_volume" } == true
-            if (snap.controllable && hasHeaterTank && litres in 5.0..50.0 && Math.abs(litres % 5.0) < 1e-6) {
-                val idx = Math.round(litres / 5.0).toInt()
-                if (snap.state?.settings?.get("tank_volume") != idx) {
-                    call { it.setSetting("tank_volume", idx) }
-                }
-            }
-        }
+        command("set the tank size", onOk = { r -> r.notice?.let { message(it, error = true) } }) { it.setTank(litres) }
     }
 
     fun resetSoot() {
@@ -671,6 +669,11 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** A setting of the heater itself (its own menu): pending until the heater's status carries the value. */
+    /** A setting that is a button (the fuel pump, the clock, the fuel level). */
+    fun pressAction(spec: com.dieselheater.core.model.SettingSpec, done: String = "${spec.label}: sent to the heater.") {
+        run("send \"${spec.label}\"", done) { it.setSetting(spec.key, 0) }
+    }
+
     fun setHeaterSetting(key: String, value: Int, label: String) {
         command("change ${label.lowercase()}", "set:$key", value, pendLabel = label.lowercase()) { it.setSetting(key, value) }
     }

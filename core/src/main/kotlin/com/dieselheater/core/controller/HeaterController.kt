@@ -7,6 +7,8 @@ import com.dieselheater.core.config.AppConfig
 import com.dieselheater.core.model.HeaterState
 import com.dieselheater.core.model.Mono
 import com.dieselheater.core.model.Capabilities
+import com.dieselheater.core.model.HEATER_TANKS
+import com.dieselheater.core.model.heaterTank
 import com.dieselheater.core.model.Protocol
 import com.dieselheater.core.model.Shown
 import com.dieselheater.core.model.shown
@@ -253,7 +255,7 @@ class HeaterController(
     private var fresh = false                       // a status arrived since the last (re)connect
     private var clockDue = 0.0                      // when auto_sync_clock may next run; 0 on a new connection
     private var lastPower: Pair<Boolean, Double>? = null   // (on, mono) of the last power command
-    private var lastHeaterTankIdx: Int? = null
+    private var lastHeaterTank: Double? = null
     private var gen = 0                             // connect generation; bumps supersede older attempts
     private var connectJob: Job? = null
     private var userDisconnect = true
@@ -428,9 +430,9 @@ class HeaterController(
             checkSettingRange(p, key, value)
             p.cmdSetting(key, value)
         }, "setting $key=$value", keepSteps = true)
-        if (res.ok && key == "tank_volume" && value in 1..10) {
-            lastHeaterTankIdx = value
-            usage?.let { syncTank(it, 5.0 * value) }
+        heaterTank(mapOf(key to value))?.takeIf { res.ok }?.let { (_, litres) ->
+            lastHeaterTank = litres
+            usage?.let { syncTank(it, litres) }
             publish()
         }
         res
@@ -611,7 +613,24 @@ class HeaterController(
     // run time & fuel -------------------------------------------------------------
     suspend fun refill(litresAdded: Double? = null): CmdResult = onLoop {
         val res = usageCall { it.refill(litresAdded) }
-        if (res.ok) res.copy(factor = usage?.factor) else res   // so the UI can say how it calibrated
+        if (!res.ok) return@onLoop res
+        val done = res.copy(factor = usage?.factor)             // so the UI can say how it calibrated
+        if (offers("reset_fuel")) tellHeater(done, "reset_fuel", 0, "fuel level") else done     // the heater keeps a gauge of its own
+    }
+
+    suspend fun addFuel(litres: Double?): CmdResult = onLoop {
+        if (litres == null || !litres.isFinite() || litres <= 0) CmdResult(false, "Enter how much you added.")
+        else usageCall { it.addFuel(litres) }
+    }
+
+    private fun offers(key: String): Boolean {
+        val p = proto ?: return false
+        return link == "connected" && fresh && p.controlsLocked == null && p.capabilities().settings.any { it.key == key }
+    }
+
+    private suspend fun tellHeater(res: CmdResult, key: String, value: Int, what: String): CmdResult {
+        val sent = setSetting(key, value)
+        return if (sent.ok) res else res.copy(notice = "Saved in the app, but the heater didn't take the $what: ${sent.error}")
     }
 
     private fun syncTank(u: UsageTracker, litres: Double) {
@@ -629,7 +648,15 @@ class HeaterController(
         }
     }
 
-    suspend fun setTank(litres: Double): CmdResult = onLoop { usageCall { syncTank(it, litres) } }
+    /** The tank size, in the app and, where the heater has that size too, in the heater. */
+    suspend fun setTank(litres: Double): CmdResult = onLoop {
+        val res = usageCall { syncTank(it, litres) }
+        val (key, now) = heaterTank(proto?.state?.settings) ?: return@onLoop res
+        val tank = usage?.tankL ?: return@onLoop res
+        if (!res.ok || kotlin.math.abs(now - tank) < 0.01 || !offers(key)) return@onLoop res
+        val index = HEATER_TANKS.getValue(key).entries.firstOrNull { kotlin.math.abs(it.value - tank) < 0.01 }?.key ?: return@onLoop res
+        tellHeater(res, key, index, "tank size")
+    }
 
     suspend fun setFuelLeft(litres: Double): CmdResult = onLoop { usageCall { it.setFuelLeft(litres) } }
 
@@ -1207,7 +1234,7 @@ class HeaterController(
         historyBuf.clear()
         _history.value = emptyList()
         lastPower = null
-        lastHeaterTankIdx = null
+        lastHeaterTank = null
         if (!same || usage == null) {               // same heater (e.g. new PIN): programmes carry on
             programs = ProgramEngine { config }
             if (!demo) {
@@ -1346,7 +1373,7 @@ class HeaterController(
         historyBuf.clear()
         _history.value = emptyList()
         lastPower = null
-        lastHeaterTankIdx = null
+        lastHeaterTank = null
         if (!same || usage == null) {
             programs = ProgramEngine { config }
             usage = UsageTracker(if (target.demo) null else usageStoreFor?.invoke(address), address,
@@ -1518,14 +1545,10 @@ class HeaterController(
                     u.update(p.state, m, burnOffActive = burnOffActive, top = p.capabilities().levelRange.second)
                     u.setClock(p.clockSet)
                     u.setTimers(p.savedTimers)
-                    val idx = p.state.settings["tank_volume"]
-                    if (idx != null && idx in 1..10) {
-                        if (lastHeaterTankIdx == null) {
-                            lastHeaterTankIdx = idx
-                        } else if (lastHeaterTankIdx != idx) {
-                            lastHeaterTankIdx = idx
-                            syncTank(u, 5.0 * idx)
-                        }
+                    heaterTank(p.state.settings)?.let { (_, litres) ->
+                        val before = lastHeaterTank
+                        lastHeaterTank = litres
+                        if (before != null && before != litres) syncTank(u, litres)     // changed at the heater
                     }
                 }
                 actions = programs.tick(p.state, m)
@@ -2223,7 +2246,7 @@ class HeaterController(
         demo = false
         statusAt = null
         fresh = false
-        lastHeaterTankIdx = null
+        lastHeaterTank = null
         exitPending = false                         // gone: nothing left to wait for
         info("Disconnected")
     }
@@ -2282,7 +2305,7 @@ class HeaterController(
             demo = false
             statusAt = null
             fresh = false
-            lastHeaterTankIdx = null
+            lastHeaterTank = null
             exitPending = false
             info("Disconnected (timed programme kept running on heater)")
         } finally {

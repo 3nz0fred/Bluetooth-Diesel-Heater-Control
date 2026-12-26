@@ -407,7 +407,7 @@ def _wrap_engine_op(cls, name) -> None:
 
 
 # -- usage tracker ----------------------------------------------------------------
-USAGE_OPS = ("update", "refill", "set_tank", "set_fuel_left", "set_rates", "set_fuel_type", "reset_soot", "reset_total", "set_clock",
+USAGE_OPS = ("update", "refill", "add_fuel", "set_tank", "set_fuel_left", "set_rates", "set_fuel_type", "reset_soot", "reset_total", "set_clock",
              "save", "snapshot")
 
 

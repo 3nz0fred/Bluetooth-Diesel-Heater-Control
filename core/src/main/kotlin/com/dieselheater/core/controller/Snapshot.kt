@@ -69,6 +69,8 @@ data class CmdResult(
     val error: String? = null,
     val queued: Boolean = false,
     val factor: Double? = null,
+    /** Done here, but the heater did not take its part. */
+    val notice: String? = null,
 )
 
 /** Result of [HeaterController.setConfig]: the settings as stored, plus a notice when it reconnects. */

@@ -38,6 +38,38 @@ class SupportedTest {
             appRows(with("CRONUS", Capabilities(emptyList()))))
     }
 
+    private fun placed(settings: Map<String, Int>, vararg keys: String): SettingSections =
+        settingSections(keys.map { SettingSpec(it, it, "bool", group = if (it == "pump_type") "installer" else "") }, settings)
+    private fun List<PlacedSetting>.names() = map { (if (it.sub) "  " else "") + it.spec.key }
+
+    /** The same cases as tests/test_settings_sections.py. */
+    @Test
+    fun `settings that depend on another follow it`() {
+        val got = placed(mapOf("auto_start_stop" to 1, "co_shutoff" to 1), "temp_unit", "startup_temp_diff", "co_limit", "language", "sync_clock",
+            "auto_start_stop", "co_shutoff", "shutdown_temp_diff", "pump_type", "timer_enabled", "altitude_correction", "high_altitude", "tank_volume")
+        assertEquals(listOf("auto_start_stop", "  startup_temp_diff", "  shutdown_temp_diff", "high_altitude", "  altitude_correction",
+            "co_shutoff", "  co_limit"), got.main.names())
+        assertEquals(listOf("temp_unit", "language"), got.display.names())
+        assertEquals(listOf("timer_enabled"), got.timer.names())
+        assertEquals(listOf("pump_type"), got.installer.names())
+    }
+
+    @Test
+    fun `they go while the other is off, but only if it is there to turn on`() {
+        val off = mapOf("auto_start_stop" to 0, "co_shutoff" to 0, "high_altitude" to 0)
+        assertEquals(listOf("auto_start_stop", "high_altitude", "  altitude_correction", "co_shutoff"),
+            placed(off, "auto_start_stop", "startup_temp_diff", "shutdown_temp_diff", "co_shutoff", "co_limit", "high_altitude", "altitude_correction").main.names())
+        assertEquals(listOf("startup_temp_diff", "shutdown_temp_diff"), placed(off, "startup_temp_diff", "shutdown_temp_diff").main.names())
+        assertEquals(listOf("auto_start_stop", "something_new"), placed(emptyMap(), "something_new", "auto_start_stop").main.names())
+    }
+
+    @Test
+    fun `the tank sizes are the heater's own`() {
+        val neo = SettingSpec("neo_tank", "Fuel tank volume", "choice", (0..5).map { it to "$it" })
+        assertEquals(listOf(5.0, 7.0, 9.0, 10.0, 15.0, 20.0), heaterTankSizes(listOf(sync, neo)))
+        assertEquals(emptyList<Double>(), heaterTankSizes(listOf(sync)))
+    }
+
     @Test
     fun `a fault or a password leaves only Stop`() {
         val s = with("HEATGENIE", Capabilities(listOf("level")))

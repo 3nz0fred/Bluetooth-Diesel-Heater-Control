@@ -24,7 +24,6 @@ private fun otherKind(type: Int) = "This isn't an air heater (type $type). Only 
 /** Where in the 5C reply, and how many bytes. */
 private val INSTALLER = mapOf("neo_fuel" to (3 to 1), "neo_pump_min" to (6 to 1), "neo_pump_max" to (7 to 1),
     "neo_fan_min" to (8 to 2), "neo_fan_max" to (10 to 2), "neo_glow" to (12 to 1))
-private const val FITTED = "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?"
 private val NEO_FUELS = mapOf(1 to "Diesel", 2 to "Petrol", 3 to "Methanol")
 /** Bytes of the 5C (configuration) and 5D (board) replies. */
 private val CONFIG_SLOTS = mapOf("max_heat" to 13, "auto_start_stop" to 14, "neo_tank" to 15, "pump_flow" to 16)
@@ -37,7 +36,6 @@ private val NEO_ON_STATES = setOf(1, 2, 3, 4, 5, 170, 171)
 private val NEO_OFF_STATES = setOf(0, 6, 7, 8, 160)
 private val NEO_HEADS = setOf(0x5A, 0x5C, 0xA5, 0x5D)
 private val NEO_LEVEL_TARGETS = listOf(8, 11, 14, 17, 20, 23, 26, 29, 32, 35)
-private val NEO_TANKS = listOf(5, 7, 9, 10, 15, 20)      // litres, by the number the heater reports
 private val NEO_PUMPS = listOf(16, 22, 28, 32)           // ml
 
 /** The target (°C) that a manual level 1..10 stands for on this board (levels outside the range are clamped). */

@@ -98,9 +98,9 @@ your phone's maker:
 |---|---|
 | Heater | A live cutaway of the heater driven by its own readings (a part the heater says nothing about is marked "Not reported"), room temperature, hold-to-start, Stop, Thermostat / Fixed level mode, run phase (standby → self-test → ignition → heating → cool-down), heat exchanger temperature, supply voltage, fuel estimate, every other reading the heater sends (CO, altitude, fan speed, run time left, heater clock and more), run-time totals, fault banner with plain-language fault text, pending and out-of-range states. Swipe up for the **fuel tank**, the **soot** in the burner and the last 15 minutes. Drag sideways to turn the heater |
 | History | Room and target, heat exchanger and supply voltage over 5, 15 or 60 minutes |
-| Settings | Every setting the heater reports (units, language, pump type, sensor offset, auto start/stop, backlight, clock sync), the heater's own **weekly timers**, programmes, unified **Tank size** (presets `5 L`–`50 L` + custom `0.5–200 L`, synced with the heater when supported), 5 fuel types & soot reset, looks, Calm mode, fuel and soot tracking, PIN, Sunster Neo password, refresh rate, reconnect on launch, automatic clock sync, an address override under Advanced, and the **Keep a diagnostics log** switch |
-| Log | Collapsible **Diagnostics facts** summary plus live log of every Bluetooth frame sent and received, with decoded notes. Export as a text file or share it, and clear it. With **Keep a diagnostics log** off, no frames are recorded |
-| Info | App version and build, the connected heater and its protocol, the MIT licence, third-party notices, links, and the updater (see [Updates](#updates)) |
+| Settings | Every setting the heater reports (units, language, pump type, sensor offset, auto start/stop, backlight, clock sync), the heater's own **weekly timers**, programmes, fuel added, **tank size** (the heater's own sizes, or any from `0.5` to `200 L`) and fuel type. Appearance, units, 12- or 24-hour clock, reconnect on launch, clock sync, background connection, notifications and battery. **Advanced:** PIN, Sunster Neo password, address, refresh rate and fuel use |
+| Log | Collapsible **Diagnostics facts** summary plus live log of every Bluetooth frame sent and received, with decoded notes. Export as a text file or share it, and clear it. Untick **Keep a log** to record nothing |
+| Info | App version and build, the connected heater and its protocol, the MIT licence, third-party notices, links, and the updater with its automatic check (see [Updates](#updates)) |
 
 Changes you make show as *pending* until the heater confirms them. The app never shows a
 value the heater hasn't reported.
@@ -112,7 +112,7 @@ The layout keeps clear of rounded screen corners and camera cut-outs on every de
 
 **Calm mode** swaps the live heater for the classic dial and a still drawing: nothing moves, and it uses the least power. It also comes on when Android's "Remove animations" setting is on, or when the phone can't draw the live picture.
 
-**Track fuel and soot** (Settings → Fuel and run time) can be turned off. The tank then stays full and the burner clean, and nothing is estimated. While it is on, the fuel and soot labels on the heater picture each have their own switch. Soot is a rough guide: no heater measures it.
+**Track fuel and soot** (Settings → Fuel and run time) can be turned off. The tank then stays full and the burner clean, and nothing is estimated. While it is on, the fuel and soot labels on the heater picture each have their own switch under Appearance. Soot is a rough guide: no heater measures it.
 
 ### Programmes and safety
 | Control | What it does |
@@ -126,7 +126,7 @@ The layout keeps clear of rounded screen corners and camera cut-outs on every de
 | **Auto start/stop** | HeatGenie boards that have it: the heater stops when the room is warm and lights by itself when it cools. Elsewhere it is a switch in the heater's settings. |
 | **Heater timers** | Sunster V2.1, HeaterCC, HeatGenie, Sunster Neo and Hcalory: the start times stored in the heater itself. They run even with the app closed. Nothing is sent until you save. AirHeaterBLE heaters hold one timer that repeats every day; give it a run time, because some never start without one. A Neo heater can't report its timers, so the app shows the ones it sent. |
 | **Fuel pump priming** | Supported on HeatGenie / Boygu via a confirmed two-stage handshake (standby only, with a live countdown and Stop priming). Any fault other than a flame-out or failed ignition must be cleared first. |
-| **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). Tap **Refilled** (optionally with litres added) to reset and self-calibrate. Low-fuel warning at 15 % by default. |
+| **Heating time, fuel left, weight, soot & time left** | Estimates from heat output while connected (0.16 to 0.52 L/h by level, adjustable), with 5 fuel types (Diesel, Red Diesel, Winter Diesel, Kerosene, HVO), live fuel weight (`kg`), custom tank size (`0.5–200 L`), and estimated soot buildup (`0–100 %`). **Add fuel** has two buttons: "Filled to the top" (the amount is optional and calibrates the estimate) and "Added this much". Low-fuel warning at 15 % by default. |
 
 On heaters without a Bluetooth priming command, use the heater's own panel.
 
@@ -139,8 +139,8 @@ target, whether the heater is in range, and any programme countdown. It has **St
 - **Quiet reconnect:** if the heater goes out of range, the app reconnects by itself as soon as it is seen again.
 - **Endings out of range:** if a turbo or burn-off ends while the heater is out of range, the ending is sent the moment the link is back. The phone vibrates once when the link drops during a programme, so you know the heater is still at its programme level.
 - **Alerts (vibrate):** a fault code appears, fuel is low, supply voltage is low, CO is high, a programme finishes or fails, or an emergency stop is confirmed or fails. Each one alerts once per occurrence.
-- **Notifications** (Settings): one switch for all alerts, or a switch each for connection, faults and low voltage, fuel, and programme results. Carbon monoxide and emergency-stop results are always shown. The ongoing status notification can be made minimal, and a button opens Android's own notification settings.
-- **"Why did my turbo end?"** If a turbo or burn-off was cut short (the link dropped, or you left the app with the background connection off), the app puts your previous setting back when it can and explains why in a pop-up with **OK**, **Don't show this again** and **Open settings**. Settings > **Reset hints** brings it back.
+- **Notifications** (Settings): one switch for all alerts, or a choice each for connection, faults and low voltage, low fuel (off, or at 10 to 25 %), and programme results. Carbon monoxide and emergency-stop results are always shown. The ongoing status notification can be made minimal, and a button opens Android's own notification settings.
+- **"Why did my turbo end?"** If a turbo or burn-off was cut short (the link dropped, or you left the app with the background connection off), the app puts your previous setting back when it can and explains why in a pop-up with **OK**, **Don't show this again** and **Open settings**.
 - **Swiping the app away** from Recents: a timed **Turbo** or **Burn-off** stays persisted on wall-clock time without throttling the heater down, so reconnecting later computes the exact remaining delta (or restores immediately if elapsed). Untimed programmes, shutdowns, and emergency stops still finish safely as before.
 - **Android stopping the app:** if the phone kills the app, the saved programme resumes when it restarts, with a notice such as "The phone stopped the app — resumed turbo". Saved programmes older than 12 hours are discarded.
 

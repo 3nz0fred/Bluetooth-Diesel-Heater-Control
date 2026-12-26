@@ -282,6 +282,11 @@ internal fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: In
             ) { vm.primePump(true) }
         }
     }
+    snap.caps?.settings?.firstOrNull { it.key == "fuel_pump" }?.let { spec ->      // no priming mode: the heater has a button for it
+        var ask by rememberSaveable { mutableStateOf(false) }
+        TapButton(spec.label, Modifier.fillMaxWidth().testTag("fuel_pump_button"), enabled = free && !emergency, kind = ActionKind.Turbo) { ask = true }
+        if (ask) AskFirst(spec.label, spec.confirm, spec.button, onNo = { ask = false }) { ask = false; vm.pressAction(spec) }
+    }
     Text(
         (if (on) "" else "Hold the buttons to start. ") +
             (if (turboMinutes == 0) "Turbo: full power until changed" else "Turbo: full power for $turboMinutes min") +
@@ -509,7 +514,7 @@ internal fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
                     }
                     if (LocalScene.current != null) HourBars(u, fp.rateFactor, lvl, snap.caps?.levelRange?.second ?: 10)
                     if (u.low) Text("Fuel is low: refill soon.", style = TextStyle(color = t.dangerText, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp))
-                    TapButton("Refilled", Modifier.fillMaxWidth().padding(top = 4.dp).testTag("refilled_button"), kind = ActionKind.Burn) { sheet = true }
+                    TapButton("Add fuel", Modifier.fillMaxWidth().padding(top = 4.dp).testTag("refilled_button"), kind = ActionKind.Burn) { sheet = true }
                 }
             }
         }
@@ -518,19 +523,18 @@ internal fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
         var litres by remember { mutableStateOf("") }
         ModalBottomSheet(onDismissRequest = { sheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("I've refilled the tank", style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 18.sp))
+                Text("Add fuel", style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 18.sp))
                 Text(
-                    "Marks the tank full. If you know how much went in, enter it: the app uses it to calibrate its fuel estimate.",
+                    "How much went in? If you filled the tank to the top you can leave this empty, but the amount teaches the app how much your heater uses.",
                     style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 13.sp),
                 )
                 OutlinedTextField(
-                    litres, { litres = it }, Modifier.fillMaxWidth(), label = { Text("${snap.shown.volumeWord.replaceFirstChar(Char::uppercase)} added (optional)") }, singleLine = true,
+                    litres, { litres = it }, Modifier.fillMaxWidth().testTag("sheet_amount"), label = { Text("${snap.shown.volumeWord.replaceFirstChar(Char::uppercase)} added") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 )
-                TapButton("Tank is full", Modifier.fillMaxWidth()) {
-                    sheet = false
-                    vm.refill(litres.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }?.let(snap.shown::fromVolume))
-                }
+                val amount = parseNumber(litres)?.takeIf { it > 0 }?.let(snap.shown::fromVolume)
+                TapButton("Filled to the top", Modifier.fillMaxWidth().testTag("sheet_fill")) { sheet = false; vm.refill(amount) }
+                TapButton("Added this much", Modifier.fillMaxWidth().testTag("sheet_add"), enabled = amount != null, kind = ActionKind.Turbo) { sheet = false; vm.addFuel(amount) }
                 TapButton("Cancel", Modifier.fillMaxWidth(), kind = ActionKind.Burn) { sheet = false }
             }
         }

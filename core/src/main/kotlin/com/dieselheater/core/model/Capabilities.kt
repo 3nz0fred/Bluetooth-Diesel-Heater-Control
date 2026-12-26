@@ -110,4 +110,17 @@ val V21_LANGUAGES = listOf("Off", "English", "Chinese", "Russian", "German", "Tu
 val TEMP_UNITS = listOf(0 to "°C", 1 to "°F")
 val ALT_UNITS = listOf(0 to "Metres", 1 to "Feet")
 val TANKS = listOf(0 to "Off") + (1..10).map { it to "${it * 5} L" }
+val NEO_TANKS = listOf(5, 7, 9, 10, 15, 20)      // litres, by the number a Sunster Neo reports
+val HEATER_TANKS: Map<String, Map<Int, Double>> = linkedMapOf(
+    "tank_volume" to (1..10).associateWith { 5.0 * it },
+    "neo_tank" to NEO_TANKS.withIndex().associate { (i, n) -> i to n.toDouble() },
+)
+
+/** The tank size the heater itself is set to: the setting and the litres, or null. */
+fun heaterTank(settings: Map<String, Int>?): Pair<String, Double>? =
+    HEATER_TANKS.firstNotNullOfOrNull { (key, sizes) -> sizes[settings?.get(key)]?.let { key to it } }
+
+/** What to ask before a value that must match the parts fitted. */
+const val FITTED = "This must match the parts fitted in the heater. A wrong value can overheat it or fill it with fuel. Change it?"
+
 val PUMPS = listOf(0 to "16 µl", 1 to "22 µl", 2 to "28 µl", 3 to "32 µl")

@@ -93,7 +93,7 @@ class UnitsScreensTest {
         shot("dialog")
         rule.onAllNodesWithText("Cancel")[0].performClick()
         rule.onNodeWithTag("tank_field").performScrollTo()
-        assertTrue(has("5.3 gal") && has("gallons per hour"))
+        assertTrue(has("gallons per hour"))
         shot("fuel")
         assertEquals(before, sent())
         rule.onNodeWithTag("tab_history").performClick()

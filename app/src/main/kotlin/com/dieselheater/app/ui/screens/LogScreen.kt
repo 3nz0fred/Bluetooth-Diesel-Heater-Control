@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -107,7 +108,7 @@ private fun isPoll(e: LogEntry) = e.note == "status request" || e.note == "statu
 
 private const val MAX_ROWS = 1500
 
-const val LOG_OFF_TEXT = "Logging is off — turn it on in Settings"
+const val LOG_OFF_TEXT = "Nothing is being recorded. Turn on \"Keep a log\" to record Bluetooth traffic."
 
 /** True when the settings have the diagnostics log switched off. */
 fun logOff(cfg: Map<String, kotlinx.serialization.json.JsonElement>): Boolean = !cfg.bool("diagnostics_log", true)
@@ -164,15 +165,9 @@ fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
                 vm.run("clear the log") { c -> c.clearLog(); com.dieselheater.core.controller.CmdResult(true) }
             }
         }
-        Row(
-            Modifier.heightIn(min = 40.dp).clickable(role = Role.Checkbox) { showPolls = !showPolls },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(
-                showPolls, null,
-                colors = CheckboxDefaults.colors(checkedColor = t.accent, checkmarkColor = t.onAccent, uncheckedColor = t.muted),
-            )
-            Text("Include status polling", Modifier.padding(start = 8.dp), style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontSize = 14.sp))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Tick("Keep a log", !off, "app_diagnostics_log") { vm.saveConfig(mapOf("diagnostics_log" to kotlinx.serialization.json.JsonPrimitive(off))) }
+            Tick("Include status polling", showPolls, "log_polls") { showPolls = !showPolls }
         }
         DiagnosticsFactsPanel(snap, open = factsOpen, onToggle = { factsOpen = !factsOpen })
         if (shown.isEmpty()) {
@@ -184,6 +179,15 @@ fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
                 items(shown, key = { it.seq }) { LogRow(it, snap.shown) }
             }
         }
+    }
+}
+
+@Composable
+private fun Tick(label: String, on: Boolean, tag: String, onClick: () -> Unit) {
+    val t = LocalHeaterTokens.current
+    Row(Modifier.heightIn(min = 40.dp).toggleable(on, role = Role.Checkbox) { onClick() }.testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(on, null, colors = CheckboxDefaults.colors(checkedColor = t.accent, checkmarkColor = t.onAccent, uncheckedColor = t.muted))
+        Text(label, Modifier.padding(start = 8.dp), style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontSize = 14.sp))
     }
 }
 

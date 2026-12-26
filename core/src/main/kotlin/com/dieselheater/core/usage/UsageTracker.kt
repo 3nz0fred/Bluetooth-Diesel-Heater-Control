@@ -2,6 +2,7 @@ package com.dieselheater.core.usage
 
 import com.dieselheater.core.model.HeaterState
 import com.dieselheater.core.model.Timer
+import com.dieselheater.core.model.heaterTank
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -80,6 +81,8 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
     var lphMax = LPH_MAX_DEFAULT; private set
     var factor = 1.0; private set
     var usedSinceRefill = 0.0; private set
+    /** Fuel added without filling the tank. */
+    var addedSinceRefill = 0.0; private set
     var fuelType = "diesel"; private set
     var sootPct = 0.0; private set
     var rateLph: Double? = null; private set
@@ -123,6 +126,7 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         lphMax = clamp(num("lph_max") ?: LPH_MAX_DEFAULT, 0.05, 2.0)
         factor = clamp(num("factor") ?: 1.0, 0.5, 2.0)
         usedSinceRefill = maxOf(0.0, num("used_since_refill") ?: 0.0)
+        addedSinceRefill = maxOf(0.0, num("added_since_refill") ?: 0.0)
         val ft = (rec["fuel_type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         fuelType = if (ft != null && ft in FUEL_PROFILES) ft else "diesel"
         sootPct = clamp(num("soot_pct") ?: 0.0, 0.0, 100.0)
@@ -149,6 +153,7 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
                 "lph_max" to JsonPrimitive(lphMax),
                 "factor" to JsonPrimitive(factor),
                 "used_since_refill" to JsonPrimitive(usedSinceRefill),
+                "added_since_refill" to JsonPrimitive(addedSinceRefill),
                 "fuel_type" to JsonPrimitive(fuelType),
                 "soot_pct" to JsonPrimitive(sootPct),
             )
@@ -177,8 +182,7 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         lastNow = now
 
         if (tankL == null) {
-            val idx = s.settings["tank_volume"]
-            val t = if (idx != null && idx in 1..10) 5.0 * idx else 5.0
+            val t = heaterTank(s.settings)?.second ?: 5.0
             tankL = t
             fuelLeftL = t
         }
@@ -228,7 +232,7 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         // towards the measured value: refill amounts are rough, and a typo ("0") must not
         // double the estimate and make the tank run dry unannounced.
         if (litresAdded != null && litresAdded > 0 && usedSinceRefill >= MIN_CALIBRATION_L) {
-            val added = minOf(litresAdded, tankL!!) // can't add more than the tank holds
+            val added = minOf(litresAdded, tankL!!) + addedSinceRefill // can't add more than the tank holds
             val target = factor * added / usedSinceRefill
             var blended = factor + 0.5 * (target - factor)
             // one refill (maybe mistyped) can move the estimate by at most 25 %
@@ -237,6 +241,16 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         }
         fuelLeftL = tankL
         usedSinceRefill = 0.0
+        addedSinceRefill = 0.0
+        save()
+    }
+
+    /** Some fuel, without filling the tank. */
+    fun addFuel(litres: Double) {
+        ensureTank()
+        val added = clamp(litres, 0.0, tankL!!)
+        fuelLeftL = minOf(tankL!!, fuelLeftL!! + added)
+        addedSinceRefill += added
         save()
     }
 

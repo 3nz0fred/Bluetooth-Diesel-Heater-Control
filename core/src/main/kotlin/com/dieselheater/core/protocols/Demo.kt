@@ -111,7 +111,7 @@ class DemoProtocol(pin: Int = 1234, clock: WallClock = SystemWallClock) : AaProt
         val (sync, own) = c.settings.filter { !it.key.startsWith("timer_") }.partition { it.key == "sync_clock" }
         return c.copy(
             modes = listOf("level", "temperature", "ventilation", "boost", "start_stop", "cleaning"),
-            settings = own + SETTINGS.filter { it.key in state.settings } +
+            settings = own + SETTINGS.filter { s -> s.key in state.settings && own.none { it.key == s.key } } +
                 SettingSpec("reset_fuel", "Heater's fuel level", "action", button = "Set to full",
                     help = "Tells the heater its tank has just been filled.") + sync,
             supportsPriming = true, credential = "", pinChange = "", fanOptIn = false,

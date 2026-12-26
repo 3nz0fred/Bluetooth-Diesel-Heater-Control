@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.dieselheater.app.BuildConfig
 import com.dieselheater.app.service.HeaterService
 import com.dieselheater.app.ui.HeaterViewModel
+import com.dieselheater.app.ui.bool
 import com.dieselheater.app.ui.components.ActionKind
 import com.dieselheater.app.ui.components.TapButton
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
@@ -170,6 +171,10 @@ private fun UpdatePanel(vm: HeaterViewModel, snap: Snapshot) {
             "Check for updates", Modifier.fillMaxWidth().padding(top = 8.dp).testTag("info_check"), kind = ActionKind.Turbo,
             enabled = state !is UpdateState.Checking && state !is UpdateState.Downloading,
         ) { vm.checkForUpdates() }
+        val auto = vm.config.collectAsState().value.bool("update_check")
+        SettingRow("Check automatically", help = "Looks on GitHub at most once a day, when the app opens. It never installs by itself.") {
+            SettingSwitch(auto, { vm.saveConfig(mapOf("update_check" to kotlinx.serialization.json.JsonPrimitive(it))) }, "app_update_check", "Check for updates automatically")
+        }
     }
 }
 

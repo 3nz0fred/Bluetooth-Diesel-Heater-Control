@@ -42,7 +42,7 @@ class NotificationsTest {
 
     private val defaults = mapOf(
         "look_colour" to JsonPrimitive("ember"), "notify_alerts" to JsonPrimitive(true), "notify_status" to JsonPrimitive(true),
-        "notify_fuel" to JsonPrimitive(true), "hints_dismissed" to JsonPrimitive(""),
+        "notify_fuel" to JsonPrimitive(true), "low_fuel_pct" to JsonPrimitive(15), "hints_dismissed" to JsonPrimitive(""),
     )
 
     @Before
@@ -71,14 +71,16 @@ class NotificationsTest {
     @Test
     fun notifications_section_switches_save_and_safety_alerts_are_always_on() {
         rule.onNodeWithTag("notify_master").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("notify_always_co").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("notify_always_emergency").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("notify_fuel").performScrollTo().assertIsEnabled().performClick()
+        rule.onNodeWithTag("notify_always").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("low_fuel_20 %").performScrollTo().assertIsEnabled().performClick()
+        rule.waitUntil(10_000) { savedConfig().toMap().getValue("low_fuel_pct").toString().startsWith("20") }
+        rule.onNodeWithTag("low_fuel_Off").performScrollTo().performClick()
         rule.waitUntil(10_000) { !savedConfig().toMap().getValue("notify_fuel").toString().contains("true") }
         rule.onNodeWithTag("notify_master").performScrollTo().performClick()
         rule.waitUntil(10_000) { savedConfig().toMap().getValue("notify_alerts") == JsonPrimitive(false) }
-        rule.onNodeWithTag("notify_fuel").performScrollTo().assertIsNotEnabled()
-        rule.onNodeWithTag("notify_always_co").performScrollTo().assertIsDisplayed()      // still on, and cannot be switched
+        rule.onNodeWithTag("low_fuel_20 %").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("notify_faults").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithTag("notify_always").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("notify_status").performScrollTo().performClick()
         rule.waitUntil(10_000) { savedConfig().toMap().getValue("notify_status") == JsonPrimitive(false) }
         rule.onNodeWithText("minimal and silent", substring = true).performScrollTo().assertIsDisplayed()
@@ -86,7 +88,7 @@ class NotificationsTest {
     }
 
     @Test
-    fun hint_dialog_explains_and_dont_show_again_sticks_until_reset() {
+    fun hint_dialog_explains_and_dont_show_again_sticks() {
         HeaterService.raiseEndingHint()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("hint_title").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Why did the heater go back to its previous setting?").assertIsDisplayed()
@@ -103,12 +105,12 @@ class NotificationsTest {
         assertEquals(0, rule.onAllNodesWithTag("hint_title").fetchSemanticsNodes().size)
 
         HeaterService.clearEndingHint()
-        rule.onNodeWithTag("reset_hints").performScrollTo().performClick()
+        runBlocking { vm.saveConfigNow(mapOf("hints_dismissed" to JsonPrimitive(""))) }
         rule.waitUntil(10_000) { savedConfig().hintsDismissed.isEmpty() }
         HeaterService.raiseEndingHint()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("hint_title").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("hint_open_settings").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("hint_title").fetchSemanticsNodes().isEmpty() }
-        rule.onNodeWithText("Stay connected in the background").assertIsDisplayed()
+        rule.onNodeWithText("Stay connected in the background").performScrollTo().assertIsDisplayed()
     }
 }

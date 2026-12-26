@@ -2,6 +2,31 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.3.0] - 2026-12-26
+
+### Fixed
+- **"Refilled" always marked the tank full**, however little you added. There are now three choices: **Filled to the top**, **Added this much** and **Set to this much**. The amount you add on the way still counts towards the fuel-use calibration at the next full tank.
+- **Sunster Neo tank size** is now linked with the app's own, as on the other heaters. Before, a Neo set to 15 L started at 5 L in the app.
+- **A tank size the heater doesn't have** (12 L, for example) no longer leaves the two different without telling you. **Tank size** says what the heater itself is set to.
+- The demo heater listed the 433 MHz remote twice.
+
+### Changed
+- **Settings are easier to find.** Settings that belong together sit together, and nothing is listed twice:
+  - The temperature differences come right after **Auto start / stop**, the CO limit after **Stop when CO is too high**, and the altitude after **High-altitude mode**. The differences and the CO limit hide while their switch is off.
+  - Units, language, voice and backlight of the heater are grouped as **Heater's own display**. The pump type moved to **Installer settings** and asks before it is changed.
+  - One fuel section: amount, tank size and fuel type. The tank sizes offered are the heater's own, where it has any.
+  - **Low fuel** is one setting under **Notifications**: off, 10, 15, 20 or 25 %.
+  - The heater clock has one row: sync automatically, or sync now.
+  - AirHeaterBLE's daily timer has its own card.
+  - Calm mode and the fuel and soot labels are together under **Appearance**. Refresh rate and fuel use are under **Advanced**.
+  - **Battery** folds away once Android allows the app to run in the background.
+- **Filling the tank also sets the heater's own fuel level**, on heaters that keep one.
+- **Automatic update check** moved to the **Info** tab, and **Keep a log** to the **Log** tab.
+- **FDIK's fuel pump button** moved from Settings to the main screen.
+
+### Removed
+- **Reset hints**, and the second box for the burn-off minutes.
+
 ## [3.2.0] - 2026-12-25
 
 ### Changed
