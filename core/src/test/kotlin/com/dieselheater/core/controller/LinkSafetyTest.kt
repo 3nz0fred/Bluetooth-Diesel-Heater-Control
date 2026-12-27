@@ -12,6 +12,80 @@ import org.junit.jupiter.api.Test
 
 /** The link and the owed stop: what must hold when Bluetooth drops at the worst moment. */
 class LinkSafetyTest {
+    @Test
+    fun emergency_during_switch_keeps_original_target() = ctest { r ->
+        val a = r.fake()
+        val b = r.fake()
+        val c = r.controller({ if (it == ADDR) a else b }, cfg, programStore = MemoryProgramStore())
+        c.connect(ADDR, "Heater")
+        assertTrue(waitFor { c.snap().fresh })
+        a.disconnectDelays += 2_000
+        c.connect("B", "Heater")
+        assertTrue(waitFor { a.disconnectsInProgress > 0 })
+        c.emergencyStop()
+        assertTrue(waitFor(12.0) { a.wrote(stop) || b.writes.isNotEmpty() })
+        assertTrue(a.wrote(stop))
+        assertTrue(b.writes.isEmpty())
+        assertEquals(ADDR, c.snap().device?.address)
+        a.sample = AA55_OFF
+    }
+
+    @Test
+    fun pending_stop_blocks_switch_until_original_confirms() {
+        for (kind in listOf("stop", "emergency", "shutdown")) ctest { r ->
+            val a = r.fake()
+            val b = r.fake()
+            val store = MemoryProgramStore()
+            val c = r.controller({ if (it == ADDR) a else b },
+                cfg + ("burn_off_on_stop" to (kind == "shutdown")), programStore = store)
+            c.connect(ADDR, "Heater")
+            assertTrue(waitFor { c.snap().fresh })
+            if (kind != "emergency") assertTrue(c.stopHeater().ok)
+            if (kind != "stop") {
+                if (kind == "shutdown") assertTrue(a.wrote(build(4, 10)))
+                a.failConnect = gone
+                a.onDisconnect!!()
+                assertTrue(waitFor { c.snap().link == "reconnecting" })
+            }
+            if (kind == "emergency") assertTrue(c.emergencyStop().queued)
+            val result = c.connect("B", "Heater")
+            if (result.ok) {
+                waitFor { c.snap().device?.address == "B" && c.snap().fresh }
+                fail<Unit>("$kind switch accepted, device=${c.snap().device}, saved=${store.saved?.address}, other stop=${b.wrote(stop)}")
+            }
+            assertTrue("may still be running" in result.error.orEmpty())
+            assertEquals(ADDR, c.snap().device?.address)
+            assertEquals(ADDR, store.saved?.address)
+            assertTrue(b.writes.isEmpty())
+            a.failConnect = null
+            assertTrue(waitFor(15.0) { c.snap().fresh })
+            if (kind == "shutdown") assertTrue(c.stopHeater(true).ok)
+            assertTrue(waitFor { a.wrote(stop) })
+            a.sample = AA55_OFF
+            delay(12_000)
+            assertTrue(c.connect("B", "Heater").ok)
+            assertTrue(waitFor { c.snap().device?.address == "B" && c.snap().fresh })
+            assertFalse(b.wrote(stop))
+        }
+    }
+
+    @Test
+    fun disconnected_stop_survives_switch_attempt_and_restart() = ctest { r ->
+        val store = MemoryProgramStore()
+        val t = r.fake()
+        val c = linked(r, store, t)
+        assertTrue(c.stopHeater().ok)
+        c.disconnect()
+        assertEquals(ADDR, store.saved?.address)
+        assertFalse(c.connect("B", "Heater").ok)
+        c.shutdown()
+        val mark = t.writes.size
+        val next = r.controller({ t }, cfg, programStore = store)
+        assertTrue(next.resumeSaved())
+        assertTrue(waitFor(12.0) { t.wrote(stop, from = mark) })
+        t.sample = AA55_OFF
+    }
+
     private val cfg = mapOf("poll_interval_s" to 1.0, "reconnect_min_s" to 0.05)
     private val stop = build(3, 0)
     private val gone = TransportException(TransportException.Kind.FAILED, "out of range")

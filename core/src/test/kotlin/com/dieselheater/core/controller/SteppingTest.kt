@@ -1,6 +1,8 @@
 package com.dieselheater.core.controller
 
 import com.dieselheater.core.model.uuid16
+import com.dieselheater.core.model.HeaterState
+import com.dieselheater.core.programs.ProgramEngine
 import com.dieselheater.core.model.unhex
 import com.dieselheater.core.protocols.buildHcalory
 import com.dieselheater.core.protocols.hcaloryStatus
@@ -54,21 +56,37 @@ private class SixLevelTransport(scope: CoroutineScope, val fdik: Boolean) : Fake
     private var shown = 3
     val presses = mutableListOf<Int>()
     var withholdLevel = false
+    var withholdPower = false
+    var dropOnDown = false
+    var dropOnUp = false
+    var off = false
+    var stops = 0
     override fun chars() = mapOf(uuid16(0xFFF1) to setOf("notify"), uuid16(0xFFF2) to setOf("write"))
 
     override suspend fun write(uuid: String, data: ByteArray) {
         writes += data.copyOf()
-        if (data.contentEquals(up) || data.contentEquals(down)) {
+        failConnect?.let { throw it }
+        if (data.contentEquals(if (fdik) "aa5503bb01be".unhex() else buildHcalory(1))) {
+            off = if (fdik) !off else true
+            stops++
+        } else if (data.contentEquals(up) || data.contentEquals(down)) {
             presses += level
             level = (level + if (data.contentEquals(up)) 1 else -1).coerceIn(1, 6)
+            if ((dropOnDown && data.contentEquals(down)) || (dropOnUp && data.contentEquals(up))) {
+                dropOnDown = false
+                dropOnUp = false
+                shown = level
+                failConnect = java.io.IOException("out of range")
+                onDisconnect!!()
+            }
         } else if (data.contentEquals(poll)) {
             if (fdik) {
-                reply("aa55bd01320cfb".unhex())
+                if (!withholdPower) reply((if (off) "aa55bd00320cfa" else "aa55bd01320cfb").unhex())
                 if (!withholdLevel) reply("aa55dd000303e2".unhex().also {
                     it[4] = shown.toByte()
                     it[6] = (0xe2 + shown - 3).toByte()
                 })
-            } else reply(hcaloryStatus(setting = shown))
+            } else reply(hcaloryStatus(state = if (off) 0 else 0x85, setting = shown))
             shown = level
         }
     }
@@ -76,6 +94,31 @@ private class SixLevelTransport(scope: CoroutineScope, val fdik: Boolean) : Fake
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SteppingTest {
+    @Test
+    fun saved_restore_matches_address_not_display_name() {
+        for (sameAddress in listOf(true, false)) ctest { r ->
+            val engine = ProgramEngine { configOf(CFG) }
+            val state = HeaterState(powerOn = true, phase = "running", mode = "level", setLevel = 8)
+            engine.startTurbo(state, r.mono.now(), 5.0)
+            state.setLevel = 10
+            engine.cancel(state, r.mono.now())
+            val store = MemoryProgramStore()
+            store.save(SavedProgramme(SavedProgramme.VERSION, ADDR, "Test heater", r.wall(), r.mono.now(), engine.saveState()))
+            val t = SteppingAbba(backgroundScope, value = 10, top = 10)
+            val c = r.controller({ t }, programStore = store)
+            c.connect(if (sameAddress) ADDR else "AA:BB:CC:DD:EE:01", "Test heater")
+            assertTrue(waitFor(10.0) { c.snapshot.value.fresh })
+            if (sameAddress) {
+                assertTrue(waitFor(12.0) { t.value == 8 && c.snapshot.value.program?.finishing == null })
+                assertEquals(listOf(0xA3, 0xA3), t.steps())
+            } else {
+                assertNull(c.snapshot.value.program?.finishing)
+                assertFalse(waitFor(5.5) { t.steps().isNotEmpty() })
+                assertEquals(10, t.value)
+            }
+        }
+    }
+
     @Test
     fun six_level_programme_round_trip() {
         for (family in listOf("FDIK", "HCALORY")) ctest { r ->
@@ -88,6 +131,76 @@ class SteppingTest {
             assertEquals(3, t.level)
             assertEquals(listOf(3, 4, 5, 6, 5, 4), t.presses)
         }
+    }
+
+    @Test
+    fun restore_reconnect_after_first_decrement() {
+        for (family in listOf("FDIK", "HCALORY")) ctest { r ->
+            val (c, t) = r.make(SixLevelTransport(backgroundScope, family == "FDIK"))
+            c.connect(ADDR)
+            assertTrue(waitFor(12.0) { c.snapshot.value.family == family && c.snapshot.value.state?.setLevel == 3 })
+            assertTrue(c.turbo(5.0).ok)
+            t.dropOnDown = true
+            assertFalse(c.cancelProgram().ok)
+            assertTrue(waitFor { c.snapshot.value.link == "reconnecting" })
+            assertEquals(5, t.level)
+            assertEquals(listOf(3, 4, 5, 6), t.presses)
+            t.failConnect = null
+            assertTrue(waitFor(25.0) {
+                c.snapshot.value.fresh && t.level == 3 && c.snapshot.value.program?.finishing == null
+            }, family)
+            assertEquals(listOf(3, 4, 5, 6, 5, 4), t.presses)
+        }
+    }
+
+    @Test
+    fun shutdown_interrupted_on_first_increase() {
+        for (family in listOf("FDIK", "HCALORY")) ctest { r ->
+            val (c, t) = r.make(SixLevelTransport(backgroundScope, family == "FDIK"), mapOf("burn_off_on_stop" to true))
+            c.connect(ADDR)
+            assertTrue(waitFor(12.0) { c.snapshot.value.family == family && c.snapshot.value.state?.setLevel == 3 })
+            t.dropOnUp = true
+            c.stopHeater()
+            assertTrue(waitFor { c.snapshot.value.link == "reconnecting" })
+            assertEquals(listOf(3), t.presses)
+            assertEquals(0, t.stops)
+            t.failConnect = null
+            assertTrue(waitFor(16.0) { t.off && c.snapshot.value.program?.finishing == null }) {
+                "$family stops=${t.stops} link=${c.snapshot.value.link} state=${c.snapshot.value.program} " +
+                    c.log.value.filter { it.dir == "error" || it.dir == "info" }.takeLast(8).map { it.note }
+            }
+            assertEquals(1, t.stops)
+            assertEquals(listOf(3), t.presses)
+        }
+    }
+
+    @Test
+    fun fdik_reconnect_after_panel_stop() = checkPowerReport(true)
+
+    @Test
+    fun fdik_reconnect_still_running() = checkPowerReport(false)
+
+    private fun checkPowerReport(panelOff: Boolean) = ctest { r ->
+        val (c, t) = r.make(SixLevelTransport(backgroundScope, true))
+        c.connect(ADDR)
+        assertTrue(waitFor(12.0) { c.snapshot.value.family == "FDIK" && c.snapshot.value.state?.setLevel == 3 })
+        val oldFrame = t.onFrame!!
+        t.failConnect = java.io.IOException("gone")
+        t.onDisconnect!!()
+        assertTrue(waitFor { c.snapshot.value.link == "reconnecting" })
+        assertTrue(c.emergencyStop().queued)
+        t.off = panelOff
+        t.withholdPower = true
+        t.failConnect = null
+        assertTrue(waitFor { c.snapshot.value.link == "connected" })
+        oldFrame("aa55bd01320cfb".unhex())
+        kotlinx.coroutines.delay(1_600)
+        assertEquals(0, t.stops)
+        assertEquals("sending", c.snapshot.value.program?.emergency)
+        t.withholdPower = false
+        assertTrue(waitFor(10.0) { c.snapshot.value.program?.emergency == "confirmed" })
+        assertEquals(if (panelOff) 0 else 1, t.stops)
+        assertTrue(t.off)
     }
 
     @Test

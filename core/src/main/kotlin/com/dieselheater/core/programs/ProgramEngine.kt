@@ -105,6 +105,9 @@ data class EngineState(
     @SerialName("cool_from") val coolFrom: Double?,
     @SerialName("start_at") val startAt: Double? = null,     // a start was sent and not seen to take effect
 ) {
+    fun stopOwed(): Boolean = emergency?.state == "sending" || active?.then == "stop" ||
+        (finishing?.kind == "stop" && finishing.state == "running")
+
     /**
      * The same state with every monotonic time moved by [by] seconds: a resumed programme in a new
      * process, whose monotonic clock has another origin. ([coolFrom] is a temperature, not a time.)

@@ -166,17 +166,18 @@ object Detect {
     fun make(
         family: String, pin: Int, neoPassword: Long, fanOnlyOptIn: Boolean, mac: String?,
         uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch, advert: String = "",
+        mono: Mono = SystemMono,
     ): Protocol {
         val p: Protocol = when (family) {
             "AA" -> AaProtocol(pin = pin, allowVentilation = fanOnlyOptIn)
             "DEMO" -> DemoProtocol(pin = pin)      // never detected: the controller picks it for the simulated heater
             "CBFF" -> CbffProtocol(pin = pin, mac = mac, allowVentilation = fanOnlyOptIn)
             "NEO" -> NeoProtocol(password = neoPassword, now = now)
-            "ABBA" -> AbbaProtocol()
+            "ABBA" -> AbbaProtocol(mono)
             "HCALORY" -> HcaloryProtocol()
             "HCALORY2" -> Hcalory2Protocol(pin = pin)
             "HCALORY12" -> Hcalory12Protocol(pin = pin)
-            "FDIK" -> FdikProtocol()
+            "FDIK" -> FdikProtocol(mono)
             "CRONUS" -> CronusProtocol()
             "HEATGENIE" -> HeatGenieProtocol()
             else -> throw IllegalArgumentException("Unknown heater family $family")
@@ -193,8 +194,9 @@ object Detect {
     fun make(
         family: String, cfg: AppConfig, mac: String?,
         uuids: Pair<String, String>? = null, now: () -> Long = ::localEpoch, advert: String = "",
+        mono: Mono = SystemMono,
     ): Protocol = make(
-        family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, uuids, now, advert,
+        family, cfg.pin, cfg.neoPassword, cfg.fanOnlyOptIn, mac, uuids, now, advert, mono,
     )
 
     fun probeFrames(family: String, cfg: AppConfig, mac: String?, now: () -> Long = ::localEpoch, advert: String = ""): List<ByteArray> =

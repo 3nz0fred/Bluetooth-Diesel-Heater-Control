@@ -323,12 +323,31 @@ class HeaterController(
         CmdResult(true)
     }
 
+    // A different address must not replace the single saved programme while a stop is owed.
+    private fun switchWarning(address: String): String? {
+        val current = device
+        val name = if (current != null) {
+            if (demo || current.address == address || !programs.saveState().stopOwed()) return null
+            current.name
+        } else {
+            val saved = try { programStore?.load() } catch (e: Exception) {
+                return "Could not check the previous heater's saved programme. Check the heater before switching."
+            } ?: return null
+            if (saved.address == address || saved.version != SavedProgramme.VERSION ||
+                wall() - saved.savedAtWall > RESUME_MAX_AGE_S || !saved.engine.stopOwed()) return null
+            saved.name
+        }
+        return "Cannot switch heaters. $name may still be running. Check it at the controller and reconnect to it to confirm the stop."
+    }
+
     suspend fun connect(address: String, name: String? = null): CmdResult = onLoop {
+        switchWarning(address)?.let { setError(it); return@onLoop CmdResult(false, it) }
         requestConnect(Target(address, name ?: address, demo = false))
         CmdResult(true)
     }
 
     suspend fun startDemo(): CmdResult = onLoop {
+        switchWarning(DEMO_ADDRESS)?.let { setError(it); return@onLoop CmdResult(false, it) }
         requestConnect(Target(DEMO_ADDRESS, DEMO_NAME, demo = true))
         CmdResult(true)
     }
@@ -337,7 +356,17 @@ class HeaterController(
         requests += 1                               // connects queued before this are void
         wanted = null
         val job = scope.async {
-            if (hasTimedProgramme() && !demo) {
+            if (device == null && keptSaved && programs.saveState().stopOwed()) return@async
+            if (device != null && !demo && programs.saveState().stopOwed()) {
+                finishPrograms()
+                awaitConfirmation()
+                if (programs.saveState().stopOwed() || endingFailed()) {
+                    val name = device?.name
+                    persist()
+                    leaveKeepingSaved()
+                    setError("The stop for $name was not confirmed. It may still be running. Check the heater and reconnect to it.")
+                } else doDisconnect()
+            } else if (hasTimedProgramme() && !demo) {
                 persistTimedProgramme()
                 usage?.save()
                 doDisconnectWithoutEnding()
@@ -578,7 +607,8 @@ class HeaterController(
     suspend fun emergencyStop(): CmdResult = onLoop {
         val p = proto
         p?.controlsLocked?.let { return@onLoop CmdResult(false, it) }   // read-only: no frame could be built, so none is claimed
-        if (device != null && link in setOf("connecting", "detecting", "reconnecting")) {
+        if (device != null && (link in setOf("connecting", "detecting", "reconnecting") ||
+                (link == "connected" && userDisconnect))) {
             // can't send now: arm it so the stop goes out with the first reading once connected (the
             // protocol may not be known yet: a resumed programme's heater that hasn't answered so far)
             programs.emergencyStop(mono.now())
@@ -1146,6 +1176,11 @@ class HeaterController(
     private suspend fun beginConnect(req: Int) = connectGate.withLock {
         if (req != requests) return@withLock       // a later request came in while this one queued
         val target = wanted ?: return@withLock      // e.g. reconnect() after a disconnect was asked for
+        switchWarning(target.address)?.let {
+            wanted = device?.let { d -> Target(d.address, d.name, demo) }
+            setError(it)
+            return@withLock
+        }
         cancelConnect()
         gen += 1
         val g = gen
@@ -1233,9 +1268,24 @@ class HeaterController(
         val same = device?.address == address
         if (!same) finishPrograms()                 // leaving a heater: don't park it at full power
         else usage?.save()
+        switchWarning(address)?.let {
+            wanted = device?.let { d -> Target(d.address, d.name, this.demo) }
+            setError(it)
+            return
+        }
         teardown()
         currentCoroutineContext().ensureActive()   // superseded while the teardown waited (it can't be cancelled)
         if (g != gen) return
+        // A stop can arrive during close(). Reattach to the original device before any more writes.
+        val original = device
+        if (!same && original != null && !this.demo && programs.saveState().stopOwed()) {
+            wanted = Target(original.address, original.name, false)
+            fresh = false
+            proto = null
+            keepWaitingForOwedEnding(original.address, original.name)
+            setError("Switch cancelled. Reconnecting to the original heater to confirm Stop.")
+            return
+        }
         link = "connecting"
         error = null
         device = DeviceRef(address, name)
@@ -1494,7 +1544,7 @@ class HeaterController(
                     if (match != null) break
                 }
                 if (match == null) continue
-                val p = Detect.make(if (demo && found.family == "AA") "DEMO" else found.family, config, mac, found.writeUuid to found.notifyUuid, advert = advert)
+                val p = Detect.make(if (demo && found.family == "AA") "DEMO" else found.family, config, mac, found.writeUuid to found.notifyUuid, advert = advert, mono = mono)
                 p.clockSet = usage?.clockSet
                 p.restoreTimers(usage?.timers)
                 // Hand the match and everything queued behind it to the codec (e.g. Neo's settings
@@ -1536,7 +1586,8 @@ class HeaterController(
         var note = ""
         val p = proto
         if (p != null) {
-            val ok = p.parse(data)
+            // FDIK can report a setting before power. Unknown power confirms neither on nor off.
+            val ok = p.parse(data) && (!p.togglePower || p.state.powerOn != null)
             // Progress for the watchdog: a status, or a protocol that says what is wrong (a heater refusing the PIN
             // beacons forever: that is a wrong PIN, not a dead link). Junk and echoes earn nothing.
             if (ok || !p.problem.isNullOrEmpty()) lastProgress = mono.now()
@@ -1779,6 +1830,7 @@ class HeaterController(
                 if (lostToken == token) throw IOException("Connection lost while connecting")
                 linkUp = true
                 if (p != null) {
+                    if (p.togglePower) p.state.powerOn = null
                     guarded(WRITE_TIMEOUT_S, "Start notify") { t.startNotify(p.notifyUuid) }
                     for (f in p.handshake()) {
                         write(p.writeUuid, f, "handshake")
