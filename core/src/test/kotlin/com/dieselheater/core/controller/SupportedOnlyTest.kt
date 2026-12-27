@@ -84,6 +84,23 @@ class SupportedOnlyTest {
     }
 
     @Test
+    fun late_v21_details_enable_only_a_new_request() = ctest { r ->
+        val t = PinTransport(backgroundScope, true)
+        val c = r.controller({ t })
+        c.connect(ADDR)
+        assertTrue(waitFor { c.snap().fresh })
+        val before = t.writes.size
+        fun runs() = t.writes.drop(before).filter { it.size > 9 && it[0] == 0xfe.toByte() && it[6] == 1.toByte() }
+        assertFalse(c.snap().programmesSupported)
+        assertFalse(c.turbo(5.0).ok)
+        t.deliver(buildFeaa(0x80, 3, ByteArray(21).also { it[18] = 0x81.toByte(); it[19] = 1 }))
+        assertTrue(waitFor { c.snap().programmesSupported })
+        assertTrue(runs().isEmpty())
+        assertTrue(c.turbo(5.0).ok)
+        assertEquals(listOf(0 to 4, 1 to 4), runs().map { it[7].toInt() to it[9].toInt() })
+    }
+
+    @Test
     fun programme_rechecks_support_before_power_on() = ctest { r ->
         val t = PinTransport(backgroundScope, true).apply { modeMask = 1 }
         val c = r.controller({ t })

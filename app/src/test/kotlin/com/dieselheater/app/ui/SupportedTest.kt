@@ -158,6 +158,8 @@ class SupportedTest {
         val u = UsageSnapshot(0.0, 0.0, 20.0, 10.0, 50.0, null, null, 0.2, 0.5, 1.0, false)
         assertEquals(6, hoursAtLevels(u, 1.0, 6).size)          // fewer levels: the highest is still full power
         assertEquals(hoursAtLevels(u, 1.0).last(), hoursAtLevels(u, 1.0, 6).last(), 1e-9)
+        val sparse = hoursAtLevels(u, 1.0, listOf(3, 5, 7, 9))
+        assertEquals(listOf(50L, 33L, 25L, 20L), sparse.map { Math.round(it) })
         val h = hoursAtLevels(u, 1.0)
         assertEquals(10, h.size); assertEquals(50.0, h[0], 1e-9); assertEquals(20.0, h[9], 1e-9)
         assertEquals("Not set", settingText(SettingSpec("timer_duration", "x", "int"), 0))

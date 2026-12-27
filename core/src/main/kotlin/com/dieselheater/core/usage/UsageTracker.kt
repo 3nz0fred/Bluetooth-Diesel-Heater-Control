@@ -176,7 +176,7 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
      * [now] is a monotonic or wall clock reading in seconds (only differences matter). [top]: the heater's highest level;
      * some have fewer than ten, and theirs is full power too.
      */
-    fun update(s: HeaterState, now: Double, burnOffActive: Boolean = false, top: Int = 10) {
+    fun update(s: HeaterState, now: Double, burnOffActive: Boolean = false, top: Int = 10, low: Int = 1) {
         var dt = lastNow?.let { now - it } ?: 0.0
         if (dt < 0 || dt > MAX_GAP_S) dt = 0.0
         lastNow = now
@@ -187,7 +187,7 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
             fuelLeftL = t
         }
 
-        val level = levelOf(s, top)
+        val level = levelOf(s, top, low)
         val rate = rateFor(level)
         rateLph = rate
 
@@ -276,15 +276,15 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         save()
     }
 
-    fun refreshRate(s: HeaterState, top: Int = 10) {
-        rateLph = rateFor(levelOf(s, top))
+    fun refreshRate(s: HeaterState, top: Int = 10, low: Int = 1) {
+        rateLph = rateFor(levelOf(s, top, low))
     }
 
     /** The level on a scale of 1 to 10. */
-    private fun levelOf(s: HeaterState, top: Int): Double {
-        val most = maxOf(2, top)
+    private fun levelOf(s: HeaterState, top: Int, low: Int): Double {
+        val most = maxOf(low, top)
         val raw = s.gear?.takeIf { it != 0 } ?: s.setLevel?.takeIf { it != 0 } ?: 5
-        return 1 + (raw.coerceIn(1, most) - 1) * 9.0 / (most - 1)
+        return 1 + (raw.coerceIn(low, most) - low) * 9.0 / maxOf(1, most - low)
     }
 
     fun resetTotal() {

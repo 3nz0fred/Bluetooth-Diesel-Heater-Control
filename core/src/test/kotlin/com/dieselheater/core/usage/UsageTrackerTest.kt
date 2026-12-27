@@ -306,13 +306,13 @@ class UsageTrackerTest {
     }
 
     /** Change in soot in points, and litres burned, both per hour. The same cases as tests/test_usage.py. */
-    private fun anHour(level: Int, top: Int = 10, burn: Boolean = false): Pair<Double, Double> {
+    private fun anHour(level: Int, top: Int = 10, burn: Boolean = false, low: Int = 1): Pair<Double, Double> {
         val t = UsageTracker(null, "s")
         t.setTank(50.0); t.refill()
         for (sec in 0..3600 step 10) t.update(run(2), sec.toDouble())                    // some soot to clear
         t.refill()
         val before = t.snapshot()
-        for (sec in 3610..3670 step 10) t.update(run(level), sec.toDouble(), burnOffActive = burn, top = top)
+        for (sec in 3610..3670 step 10) t.update(run(level), sec.toDouble(), burnOffActive = burn, top = top, low = low)
         val after = t.snapshot()
         return (after.sootPct - before.sootPct) * 3600 / 70 to (before.fuelLeftL - after.fuelLeftL) * 3600 / 70
     }
@@ -323,6 +323,8 @@ class UsageTrackerTest {
         assertEquals(0.52, full.second, 1e-6)
         assertTrue(full.first < -170, "${full.first}")
         assertEquals(full, anHour(10, burn = true))
+        assertEquals(anHour(1), anHour(3, low = 3, top = 9))
+        assertEquals(full, anHour(9, low = 3, top = 9))
         assertEquals(full, anHour(6, top = 6))
         assertEquals(anHour(1), anHour(1, top = 6))
         assertTrue(anHour(8).first in -10.0..0.0)

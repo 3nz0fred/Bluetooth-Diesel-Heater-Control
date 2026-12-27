@@ -517,7 +517,7 @@ internal fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
                     if (LocalScene.current != null && snap.programmesSupported) {
                         snap.caps?.let { caps ->
                             val levels = heatingLevels(caps, s?.phase)
-                            if (levels.isNotEmpty()) HourBars(u, fp.rateFactor, lvl, levels, caps.levelRange.second)
+                            if (levels.isNotEmpty()) HourBars(u, fp.rateFactor, lvl, levels)
                         }
                     }
                     if (u.low) Text("Fuel is low: refill soon.", style = TextStyle(color = t.dangerText, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp))
@@ -550,13 +550,18 @@ internal fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
 
 /** Hours the fuel would last at each level; the highest is full power, also on heaters with fewer than ten (app.js `hourBars`). */
 internal fun hoursAtLevels(u: UsageSnapshot, rateFactor: Double, top: Int = 10): List<Double> =
-    (0 until maxOf(2, top)).map { u.fuelLeftL / ((u.lphMin + (u.lphMax - u.lphMin) * it / (maxOf(2, top) - 1)) * u.factor * rateFactor) }
+    hoursAtLevels(u, rateFactor, (1..top).toList())
+
+internal fun hoursAtLevels(u: UsageSnapshot, rateFactor: Double, levels: List<Int>): List<Double> =
+    levels.map {
+        val fraction = (it - levels.first()).toDouble() / maxOf(1, levels.last() - levels.first())
+        u.fuelLeftL / ((u.lphMin + (u.lphMax - u.lphMin) * fraction) * u.factor * rateFactor)
+    }
 
 @Composable
-private fun HourBars(u: UsageSnapshot, rateFactor: Double, level: Int, levels: List<Int>, most: Int) {
+private fun HourBars(u: UsageSnapshot, rateFactor: Double, level: Int, levels: List<Int>) {
     val t = LocalHeaterTokens.current
-    val allHours = hoursAtLevels(u, rateFactor, most)
-    val hours = levels.map { allHours[it - 1] }
+    val hours = hoursAtLevels(u, rateFactor, levels)
     val top = hours.max().coerceAtLeast(0.1)
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp).testTag("hour_bars").clearAndSetSemantics {

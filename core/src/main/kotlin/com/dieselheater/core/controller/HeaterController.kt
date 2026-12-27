@@ -665,7 +665,10 @@ class HeaterController(
     suspend fun setRates(lphMin: Double, lphMax: Double): CmdResult = onLoop {
         usageCall { u ->
             u.setRates(lphMin, lphMax)
-            proto?.let { u.refreshRate(it.state, it.capabilities().levelRange.second) }
+            proto?.let {
+                val (low, top) = it.capabilities().levelRange
+                u.refreshRate(it.state, top, low)
+            }
         }
     }
 
@@ -679,7 +682,10 @@ class HeaterController(
         try { saveConfig?.invoke(config) } catch (_: Exception) {}
         usage?.let { u ->
             u.setFuelType(type)
-            proto?.let { u.refreshRate(it.state, it.capabilities().levelRange.second) }
+            proto?.let {
+                val (low, top) = it.capabilities().levelRange
+                u.refreshRate(it.state, top, low)
+            }
         }
         publish()
         CmdResult(true)
@@ -1036,7 +1042,10 @@ class HeaterController(
             u.lowPct = config.lowFuelPct.toDouble()
             u.setFuelType(config.fuelType)
             u.tracking = config.trackFuelSoot
-            proto?.let { u.refreshRate(it.state, it.capabilities().levelRange.second) }
+            proto?.let {
+                val (low, top) = it.capabilities().levelRange
+                u.refreshRate(it.state, top, low)
+            }
         }
         publish()
     }
@@ -1545,7 +1554,8 @@ class HeaterController(
                 usage?.let { u ->
                     val act = programs.saveState().active
                     val burnOffActive = act != null && act.kind in setOf("burn_off", "shutdown")
-                    u.update(p.state, m, burnOffActive = burnOffActive, top = p.capabilities().levelRange.second)
+                    val (low, top) = p.capabilities().levelRange
+                    u.update(p.state, m, burnOffActive = burnOffActive, top = top, low = low)
                     u.setClock(p.clockSet)
                     u.setTimers(p.savedTimers)
                     heaterTank(p.state.settings)?.let { (_, litres) ->
@@ -2083,10 +2093,15 @@ class HeaterController(
             val confirmed = waitStatus(p, seq, pollActive = true, timeoutMs = ms(STEP_CONFIRM_S)) {
                 it.stepValue(kind) != now || it.state.powerOn != initialPower
             }
+            // The first change may only acknowledge the original press. Observe the retry too.
+            if (retried && confirmed) {
+                check(waitStatus(p, statusSeqFlow.value + 2L, pollActive = true, timeoutMs = ms(STEP_CONFIRM_S)) { true }) {
+                    "Could not verify the level after retrying. Check the heater."
+                }
+            }
             val valueNow = p.stepValue(kind)
-            // After a second press the first may show up too: carry on from wherever it is.
             if (confirmed && p.state.powerOn == initialPower &&
-                (valueNow == now + delta || (retried && valueNow != null))) {
+                (valueNow == now + delta || (retried && valueNow == now + 2 * delta))) {
                 stepUnsettled = false
                 programmePending = null
                 moved = true

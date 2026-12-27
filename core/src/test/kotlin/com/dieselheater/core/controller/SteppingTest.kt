@@ -13,6 +13,7 @@ private class SteppingAbba(
     scope: CoroutineScope, var mode: Int = 0, var value: Int = 4, val top: Int = 6, val on: Int = 1,
     var holdStatus: Boolean = false,
 ) : FakeTransport(scope) {
+    var revealOnRetry = false
     private var shown = mode to value
     var lose = 0                                 // how many presses never reach the heater
 
@@ -20,6 +21,10 @@ private class SteppingAbba(
         mapOf(uuid16(0xFFF1) to setOf("notify"), uuid16(0xFFF2) to setOf("write"))
 
     override suspend fun write(uuid: String, data: ByteArray) {
+        if (revealOnRetry && data.contentEquals(buildAbba(0xBB, 0xA3)) && steps().count { it == 0xA3 } == 1) {
+            shown = mode to value
+            holdStatus = false
+        }
         writes += data.copyOf()
         when {
             lose > 0 && (data.contentEquals(buildAbba(0xBB, 0xA2)) || data.contentEquals(buildAbba(0xBB, 0xA3))) -> lose--
@@ -43,6 +48,28 @@ class SteppingTest {
     private suspend fun kotlinx.coroutines.test.TestScope.ready(c: HeaterController) {
         c.connect(ADDR)
         assertTrue(waitFor(10.0) { c.snapshot.value.family == "ABBA" && c.snapshot.value.fresh })
+    }
+
+    @Test
+    fun `delayed restore reports first step only at retry`() = ctest { r ->
+        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 9, top = 10))
+        ready(c)
+        assertTrue(c.turbo(5.0).ok)
+        t.holdStatus = true
+        t.revealOnRetry = true
+        assertTrue(c.cancelProgram().ok)
+        assertEquals(9, t.value, t.steps().toString())
+    }
+
+    @Test
+    fun `two lost presses can recover after higher reading`() = ctest { r ->
+        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 5, top = 10))
+        ready(c)
+        t.lose = 2
+        assertFalse(c.turbo(5.0).ok)
+        assertEquals(1 to 5, c.snapshot.value.caps!!.levelRange)
+        t.value = 6
+        assertTrue(waitFor(5.0) { c.snapshot.value.caps!!.levelRange == 1 to 10 })
     }
 
     @Test
