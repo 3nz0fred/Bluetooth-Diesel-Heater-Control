@@ -12,6 +12,17 @@ import org.junit.jupiter.api.Test
 
 class UpdateLogicTest {
     @Test
+    fun betaChannelOrdersNumericBuildsAndRespectsStable() {
+        fun row(v: String) = """{"tag_name":"v$v","prerelease":true,"assets":[{"name":"BluetoothDieselHeaterControl-$v.apk","browser_download_url":"https://github.com/test/a.apk"}]}"""
+        val newer = row("3.4.0-beta.10")
+        val older = row("3.4.0-beta.2")
+        assertEquals(ReleaseParse.Invalid, channelRelease(newer, false))
+        assertEquals("3.4.0-beta.10", (channelRelease("[$newer,$older]", true) as ReleaseParse.Found).info.version)
+        assertTrue(isNewerVersion("3.4.0", "3.4.0-beta.10"))
+        assertFalse(isNewerVersion("3.4.0-beta.10", "3.4.0"))
+    }
+
+    @Test
     fun versions_compare_numerically_not_as_text() {
         assertTrue(isNewerVersion("1.0.10", "1.0.9"))
         assertTrue(isNewerVersion("2.0.0", "1.0.3"))

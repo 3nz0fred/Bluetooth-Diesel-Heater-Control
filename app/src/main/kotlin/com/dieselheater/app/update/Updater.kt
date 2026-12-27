@@ -43,18 +43,19 @@ interface ReleaseSource {
     suspend fun latest(): ReleaseResult
 }
 
-class GitHubReleaseSource(private val url: String = LATEST_URL) : ReleaseSource {
+class GitHubReleaseSource(private val url: String = LATEST_URL, private val beta: Boolean = false) : ReleaseSource {
     override suspend fun latest(): ReleaseResult = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            val endpoint = if (beta) url.removeSuffix("/latest") + "?per_page=30" else url
+            conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 20_000
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "BluetoothDieselHeaterControl-Android")
             }
             when (val code = conn.responseCode) {
-                200 -> ReleaseResult.Ok(parseRelease(conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }))
+                200 -> ReleaseResult.Ok(channelRelease(conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }, beta))
                 403, 429 -> ReleaseResult.RateLimited
                 404 -> ReleaseResult.NoReleases
                 else -> ReleaseResult.Failed("GitHub answered $code")
@@ -115,6 +116,12 @@ class Updater(
     val busy: Boolean get() = _state.value.let { it is UpdateState.Checking || it is UpdateState.Downloading }
 
     /** Ask for the newest release. [silent]: a failure or "up to date" leaves no trace (the automatic check). */
+    fun resetChannel() {
+        if (busy) return
+        installWhenReady = false
+        _state.value = UpdateState.Idle
+    }
+
     suspend fun check(silent: Boolean = false) {
         if (busy) return
         val before = _state.value

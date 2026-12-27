@@ -171,6 +171,24 @@ private fun UpdatePanel(vm: HeaterViewModel, snap: Snapshot) {
             "Check for updates", Modifier.fillMaxWidth().padding(top = 8.dp).testTag("info_check"), kind = ActionKind.Turbo,
             enabled = state !is UpdateState.Checking && state !is UpdateState.Downloading,
         ) { vm.checkForUpdates() }
+        if ("-beta." in BuildConfig.VERSION_NAME) {
+            Text("Beta installed. Verify heater operation at its physical controller.", color = t.dangerText)
+        }
+        var confirmBeta by rememberSaveable { mutableStateOf(false) }
+        SettingRow("Include beta updates", help = "Off selects Stable. Beta builds may have Bluetooth or control bugs. Switching back waits for a newer stable release.") {
+            SettingSwitch(vm.betaUpdates, { enable ->
+                if (!vm.updater.busy) {
+                    if (enable) confirmBeta = true else vm.changeBetaUpdates(false)
+                }
+            }, "beta_updates", "Include beta updates")
+        }
+        if (confirmBeta) AlertDialog(
+            onDismissRequest = { confirmBeta = false },
+            title = { Text("Include beta updates?") },
+            text = { Text("Preview builds may have Bluetooth or control bugs. Verify operation at the heater. Turning this off does not downgrade the app.") },
+            confirmButton = { TextButton(onClick = { confirmBeta = false; vm.changeBetaUpdates(true) }) { Text("Enable beta") } },
+            dismissButton = { TextButton(onClick = { confirmBeta = false }) { Text("Cancel") } },
+        )
         val auto = vm.config.collectAsState().value.bool("update_check")
         SettingRow("Check automatically", help = "Looks on GitHub at most once a day, when the app opens. It never installs by itself.") {
             SettingSwitch(auto, { vm.saveConfig(mapOf("update_check" to kotlinx.serialization.json.JsonPrimitive(it))) }, "app_update_check", "Check for updates automatically")

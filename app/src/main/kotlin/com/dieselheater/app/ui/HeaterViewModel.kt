@@ -342,7 +342,18 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
      */
     // ---------------------------------------------------------------- updates
     /** Where the newest release comes from (GitHub); a test swaps in a fake. */
-    @Volatile var releaseSource: ReleaseSource = GitHubReleaseSource()
+    private val updatePrefs = app.getSharedPreferences("updates", android.content.Context.MODE_PRIVATE)
+    var betaUpdates by mutableStateOf(updatePrefs.getBoolean("beta", false))
+        private set
+    @Volatile var releaseSource: ReleaseSource = GitHubReleaseSource(beta = betaUpdates)
+
+    fun changeBetaUpdates(enabled: Boolean) {
+        if (updater.busy) return
+        betaUpdates = enabled
+        updatePrefs.edit().putBoolean("beta", enabled).apply()
+        releaseSource = GitHubReleaseSource(beta = enabled)
+        updater.resetChannel()
+    }
 
     val updater = Updater(app, viewModelScope, { releaseSource }, BuildConfig.VERSION_NAME)
 
