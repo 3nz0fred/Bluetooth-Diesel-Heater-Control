@@ -64,7 +64,7 @@ class AlertRulesTest {
         val turbo = snap(program = prog("turbo", "restore", remaining = 600.0))
         val lost = snap(link = "reconnecting", fresh = false, program = prog("turbo", "restore", remaining = 599.0))
         val a = once(AlertKind.LINK_LOST_DURING_PROGRAMME, turbo, lost)
-        assertEquals("Lost the heater during turbo — it stays at level 10 until you're back in range.", a.text)
+        assertEquals("Lost the heater during turbo — it may still be at full power. Current level unknown.", a.text)
         val rules = AlertRules()
         rules.feed(turbo, lost)
         assertTrue(rules.next(lost, lost.copy(program = prog("turbo", "restore", remaining = 590.0))).isEmpty())

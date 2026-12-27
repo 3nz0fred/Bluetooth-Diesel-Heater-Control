@@ -164,6 +164,7 @@ private fun desc(e: Throwable): String = e.message?.takeIf { it.isNotEmpty() } ?
 
 private fun ms(seconds: Double): Long = (seconds * 1000.0).roundToLong()
 
+
 /** Python `f"{x:.0f}"` (round half to even on the exact value). */
 private fun fmt0(x: Double): String = BigDecimal(x).setScale(0, RoundingMode.HALF_EVEN).toPlainString()
 
@@ -229,6 +230,7 @@ class HeaterController(
     var usage: UsageTracker? = null                 // null until a heater is chosen
         private set
     private val stepJobs = mutableSetOf<Job>()      // level/target changes being made step by step
+    private var programmePending: Triple<Protocol, String, Int>? = null
     private var stepUnsettled = false               // a step was sent whose effect hasn't been seen
     private var emergencyEpoch = 0                  // bumped by every emergency stop
     private var awake = false
@@ -550,23 +552,23 @@ class HeaterController(
             return@onLoop CmdResult(false, "Invalid turbo duration.")
         }
         val m = (minutes ?: config.turboMinutes.toDouble()).takeIf { it != 0.0 }   // 0 = until changed
-        programCall({ s, now -> programs.startTurbo(s, now, m) }, "turbo")
+        programCall({ p, now -> programs.startTurbo(p.state, now, m) }, "turbo", requiresLevel = true)
     }
 
     suspend fun burnOffNow(minutes: Double? = null): CmdResult = onLoop {
         if (minutes != null && (!minutes.isFinite() || minutes < 1.0 || minutes > 60.0)) {
             return@onLoop CmdResult(false, "Invalid burn-off duration.")
         }
-        programCall({ s, now -> programs.startBurnOff(s, now, minutes) }, "burn-off")
+        programCall({ p, now -> programs.startBurnOff(p.state, now, minutes) }, "burn-off", requiresLevel = true)
     }
 
     /** The Stop button: the shutdown sequence (burn-off first if enabled). */
     suspend fun stopHeater(skipBurnOff: Boolean = false): CmdResult = onLoop {
-        programCall({ s, now -> programs.requestStop(s, now, skipBurnOff) }, "stop")
+        programCall({ p, now -> programs.requestStop(p.state, now, skipBurnOff || !p.canAutoBurn()) }, "stop")
     }
 
     suspend fun cancelProgram(): CmdResult = onLoop {
-        programCall({ s, now -> programs.cancel(s, now) }, "cancel programme")
+        programCall({ p, now -> programs.cancel(p.state, now) }, "cancel programme")
     }
 
     /**
@@ -1002,6 +1004,7 @@ class HeaterController(
             usage = usage?.snapshot(),
             devices = devices, scanning = scanning, error = error, notice = notice, exitPending = exitPending,
             controlsLocked = p?.controlsLocked, stopOnly = p?.stopOnly, openModes = p?.openModes().orEmpty(),
+            programmeEligibility = p?.supportsProgrammes(),
             shown = shown(p, config.units).copy(clock12h = config.clock12h, labelFuel = config.labelFuel, labelSoot = config.labelSoot),
         )
     }
@@ -1551,7 +1554,7 @@ class HeaterController(
                         if (before != null && before != litres) syncTank(u, litres)     // changed at the heater
                     }
                 }
-                actions = programs.tick(p.state, m)
+                actions = programs.tick(p.state, m, allowBurn = p.canAutoBurn())
                 epoch = emergencyEpoch
                 busy = programs.busy()
                 if (now - lastHist >= 0.9) {
@@ -1848,6 +1851,7 @@ class HeaterController(
     private suspend fun command(
         builder: (Protocol) -> List<ByteArray>, label: String, epoch0: Int? = null,
         detached: Boolean = false, startLatch: Boolean = false, onSent: (() -> Unit)? = null,
+        programmeRange: Pair<Int, Int>? = null, programmeActions: List<Action> = emptyList(),
         timeoutS0: Double = 0.0, keepSteps: Boolean = false, run: (suspend (Int) -> Unit)? = null,
     ): CmdResult {
         val p = proto
@@ -1856,7 +1860,7 @@ class HeaterController(
         if (p == null) return CmdResult(false, NO_PROTOCOL_DETECTED)
         if (!keepSteps) stepJobs.toList().forEach { it.cancel(StepsReplaced()) }
         val job = scope.async {
-            if (run != null) run(epoch) else runCommand(p, builder, label, epoch, startLatch, onSent)
+            if (run != null) run(epoch) else runCommand(p, builder, label, epoch, startLatch, onSent, programmeRange, programmeActions)
         }
         val timeoutS = maxOf(timeoutS0, config.double("command_timeout_s") ?: COMMAND_TIMEOUT_S)
         val started = mono.now()
@@ -1895,7 +1899,7 @@ class HeaterController(
                 }
                 throw e
             }
-            if (run != null && epoch == emergencyEpoch) return CmdResult(true)    // a newer change took over
+            if ((run != null || e is StepsReplaced) && epoch == emergencyEpoch) return CmdResult(true)    // a newer change took over
             IllegalStateException(CANCELLED_BY_EMERGENCY)   // the command itself was cancelled
         } catch (e: Exception) {
             e
@@ -1911,6 +1915,7 @@ class HeaterController(
     private suspend fun runCommand(
         p: Protocol, builder: (Protocol) -> List<ByteArray>, label: String, epoch: Int?,
         startLatch: Boolean = false, onSent: (() -> Unit)? = null,
+        programmeRange: Pair<Int, Int>? = null, programmeActions: List<Action> = emptyList(),
     ) {
         val job = currentCoroutineContext()[Job]!!
         cmdJobs += job                              // so an emergency stop can cancel it
@@ -1919,10 +1924,20 @@ class HeaterController(
                 if (epoch != null && epoch != emergencyEpoch) throw IllegalStateException(CANCELLED_BY_EMERGENCY)
                 // a stop that was still queued when this start was tapped may have gone out since
                 if (startLatch && stopLatched()) throw IllegalStateException(STILL_RESPONDING)
-                val frames = builder(p)
+                check(proto === p) { "The heater connection changed." }
+                val relative = relativeAction(p, programmeActions)
+                val frames = if (relative == null) builder(p)
+                    else relativeProgramme(p, programmeActions, relative, label, epoch)
                 try {
                     for ((i, frame) in frames.withIndex()) {
                         if (i > 0) delay(250)
+                        check(proto === p) { "The heater connection changed." }
+                        if (programmeRange != null) {
+                            check(fresh && p.controlsLocked == null && p.stopOnly == null &&
+                                p.supportsProgrammes() && p.capabilities().levelRange == programmeRange) {
+                                "Heating controls changed during the programme request."
+                            }
+                        }
                         p.noteSending(frame)
                         write(p.writeUuid, frame, label)
                     }
@@ -1933,6 +1948,7 @@ class HeaterController(
                 onSent?.invoke()
             }
             delay(300)
+            if (proto !== p) return
             try {                                   // just to refresh the readings sooner: never makes the command 'fail'
                 write(p.writeUuid, p.statusRequest(), "status request")
             } catch (e: CancellationException) {
@@ -1971,6 +1987,96 @@ class HeaterController(
         } finally {
             poller?.cancel()
         }
+    }
+
+    private fun relativeAction(p: Protocol, actions: List<Action>): Pair<String, Double>? {
+        val step = when (val first = actions.firstOrNull()) {
+            is Action.Level -> "level" to first.n.toDouble()
+            is Action.Temp -> "temperature" to first.c
+            else -> return null
+        }
+        return step.takeIf { it.first in p.stepped }
+    }
+
+    /** Called under cmdLock. Never let a missing restore confirmation prevent the final Stop. */
+    private suspend fun relativeProgramme(
+        p: Protocol, actions: List<Action>, step: Pair<String, Double>, label: String, epoch: Int?,
+    ): List<ByteArray> {
+        val stopping = Action.Power(false) in actions
+        val job = currentCoroutineContext()[Job]!!
+        if (!stopping) stepJobs += job
+        try {
+            if (stopping) {
+                try {
+                    if (!stepUnsettled && withTimeoutOrNull(1000L) {
+                            programmeSteps(p, step, label, epoch)
+                            true
+                        } == null) info("Restore unconfirmed before Stop.")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    info("Restore unconfirmed before Stop: ${desc(e)}")
+                }
+            } else {
+                val owner = programs.active
+                try {
+                    programmeSteps(p, step, label, epoch)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Tick copies the programme when it sees a heating status.
+                    val current = programs.active
+                    if (owner == null || current?.startedAt != owner.startedAt || current.kind != owner.kind ||
+                        proto !== p || epoch != emergencyEpoch) throw e
+                    // Preserve the owed ending after a possible partial change.
+                    programs.cancel(p.state, mono.now())
+                    if (owner.kind != "shutdown") throw e
+                    info("Skipping shutdown burn and sending Stop: ${desc(e)}")
+                    lastPower = false to mono.now()
+                    return framesFor(p, listOf(Action.Power(false)))
+                }
+            }
+            check(proto === p && epoch == emergencyEpoch) { "The heater connection or command changed." }
+            return framesFor(p, actions.drop(1))
+        } finally {
+            stepJobs -= job
+        }
+    }
+
+    private suspend fun programmeSteps(p: Protocol, step: Pair<String, Double>, label: String, epoch: Int?) {
+        val (kind, value) = step
+        val target = p.stepTarget(kind, value)
+        val initialPower = p.state.powerOn
+        repeat(200) {
+            val now = p.stepValue(kind)
+            check(proto === p && epoch == emergencyEpoch && fresh && link == "connected" &&
+                p.controlsLocked == null && p.stopOnly == null && p.state.powerOn == initialPower && now != null &&
+                p.state.phase !in setOf("cooldown", "shutting_down", "fault", "ventilation", "priming", "cleaning") &&
+                (kind != "level" || p.supportsProgrammes()) && target == p.stepTarget(kind, value)) {
+                "Heating controls changed during the programme request."
+            }
+            // A finishing retry can run seconds later on the same stale reading.
+            val before = Triple(p, kind, now)
+            check(!stepUnsettled || programmePending != before) {
+                "Waiting for the previous programme step to be confirmed."
+            }
+            if (now == target) return
+            val seq = statusSeqFlow.value
+            programmePending = before
+            val delta = if (target > now) 1 else -1
+            stepUnsettled = true
+            write(p.writeUuid, p.cmdStep(kind, delta > 0), label)
+            write(p.writeUuid, p.statusRequest(), "status request")
+            val confirmed = waitStatus(p, seq, pollActive = true, timeoutMs = ms(STEP_CONFIRM_S)) {
+                it.stepValue(kind) != now || it.state.powerOn != initialPower
+            }
+            check(confirmed && p.stepValue(kind) == now + delta && p.state.powerOn == initialPower) {
+                "The heater did not confirm the expected $kind step. Check its current setting."
+            }
+            stepUnsettled = false
+            programmePending = null
+        }
+        error("Too many programme steps.")
     }
 
     /**
@@ -2113,15 +2219,21 @@ class HeaterController(
     }
 
     // programmes -----------------------------------------------------------------
-    private suspend fun programCall(fn: (HeaterState, Double) -> List<Action>, label: String): CmdResult {
+    private suspend fun programCall(
+        fn: (Protocol, Double) -> List<Action>, label: String, requiresLevel: Boolean = false,
+    ): CmdResult {
         val p = proto
         if (link != "connected" || p == null) return CmdResult(false, NOT_CONNECTED)
         p.controlsLocked?.let { return CmdResult(false, it) }
         if (!fresh) return CmdResult(false, NOT_FRESH)
         if (programs.emergencyActive()) return CmdResult(false, EMERGENCY_BUSY)
+        // Stop and cancellation remain available for heaters that do not offer manual levels.
+        if (requiresLevel && (p.stopOnly != null || !p.supportsProgrammes())) {
+            return CmdResult(false, "This programme requires manual heating levels.")
+        }
         val saved = programs.saveState()
         val actions = try {
-            fn(p.state, mono.now())
+            fn(p, mono.now())
         } catch (e: IllegalArgumentException) {      // e.g. not during fan-only / cool-down / shutdown
             programs.loadState(saved)
             return CmdResult(false, e.message)
@@ -2137,10 +2249,10 @@ class HeaterController(
             publish()
             return CmdResult(true)
         }
-        if (!p.capabilities().absoluteLevel) {
+        if (!p.capabilities().absoluteLevel && false !in powers) {
             val needMode = actions.firstNotNullOfOrNull { a ->
                 when {
-                    a is Action.Level && p.state.mode != "level" ->
+                    a is Action.Level && (p.state.mode != "level" || p.stepValue("level") == null) ->
                         "Switch to level mode and wait for the heater to report its level first."
                     a is Action.Temp && p.state.mode != "temperature" ->
                         "Switch to temperature mode and wait for the heater to report its target first."
@@ -2159,6 +2271,9 @@ class HeaterController(
         // A batch that stops the heater still goes out if its caller leaves (the engine retries the
         // stop too); the latch is set when the frames have gone out.
         val res = command({ framesFor(it, actions) }, label, epoch, detached = false in powers,
+            programmeRange = if (requiresLevel) p.capabilities().levelRange else null,
+            programmeActions = actions,
+            timeoutS0 = if (relativeAction(p, actions) != null) STEP_TIMEOUT_S else 0.0,
             startLatch = true in powers,
             onSent = if (powers.isEmpty()) null else ({ lastPower = powers.last() to mono.now() }))
         publish()
@@ -2173,6 +2288,7 @@ class HeaterController(
                 { framesFor(it, actions) },
                 label,
                 epoch,
+                programmeActions = actions,
                 onSent = if (powers.isEmpty()) null else ({ lastPower = powers.last() to mono.now() }),
             )
         } catch (e: CancellationException) {
@@ -2471,9 +2587,12 @@ class HeaterController(
                             s.phase = if (a.on) "self_test" else "cooldown"
                         }
                         is Action.Level -> {
-                            frames += p.cmdLevel(a.n)
+                            // A subsequent power frame may repeat the projected level.
+                            val (low, high) = p.capabilities().levelRange
+                            val level = a.n.coerceIn(low, high)
+                            frames += p.cmdLevel(level)
                             s.mode = "level"
-                            s.setLevel = a.n
+                            s.setLevel = level
                         }
                         is Action.Temp -> {
                             frames += p.cmdTemp(a.c)

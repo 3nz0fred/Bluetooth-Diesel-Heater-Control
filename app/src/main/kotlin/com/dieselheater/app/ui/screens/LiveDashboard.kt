@@ -1,5 +1,6 @@
 package com.dieselheater.app.ui.screens
 
+import com.dieselheater.app.ui.hasExchanger
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -292,16 +293,16 @@ private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
     val stale = snap.stale || snap.link == "reconnecting"
     val room = s.cabinTemp?.let { DialMath.formatTemp(it, unit) }
     val roomTile: @Composable (Modifier) -> Unit = { m ->
-        Column(m.semantics(mergeDescendants = true) { contentDescription = "Room temperature ${room ?: "unknown"}°${if (stale) ", stale reading" else ""}" }) {
+        Column(m.semantics(mergeDescendants = true) { contentDescription = "Room temperature ${room ?: "unknown"}Â°${if (stale) ", stale reading" else ""}" }) {
             Text("Room", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 11.sp))
             Text(
-                (room ?: "--") + "°", maxLines = 1, softWrap = false,
+                (room ?: "--") + "Â°", maxLines = 1, softWrap = false,
                 style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp, fontFeatureSettings = "tnum", letterSpacing = (-1).sp),
             )
         }
     }
     val tiles: @Composable RowScope.() -> Unit = {
-        ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f), plain = true)
+        if (snap.hasExchanger) ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "Â°" } ?: "--", stale, Modifier.weight(1f), plain = true)
         ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = lowSupply(snap), plain = true)
         snap.usage?.takeIf { it.tracking }?.let { u ->
             ReadingTile("Fuel est.", snap.shown.volume(u.fuelLeftL), stale, Modifier.weight(1f), warn = u.low, plain = true)
@@ -348,7 +349,7 @@ internal fun Modifier.turns(host: SceneHost, density: Float): Modifier = pointer
 
 /** The picture in words, on its own patch of the screen: over the whole page it would hide the controls from a screen reader. */
 private fun Modifier.describesPicture(snap: Snapshot): Modifier = semantics {
-    contentDescription = "Live picture of the heater. " + partWords(snap.state, heaterParts(snap.state), snap.shown.tempUnit).entries.joinToString { "${it.key} ${it.value.lowercase()}" } +
+    contentDescription = "Live picture of the heater. " + partWords(snap.state, heaterParts(snap.state), snap.shown.tempUnit).filterKeys { it != "Exchanger" || snap.hasExchanger }.entries.joinToString { "${it.key} ${it.value.lowercase()}" } +
         snap.shown.fuelTag(snap.usage)?.let { ", fuel $it" }.orEmpty() + snap.shown.sootTag(snap.usage)?.let { ", soot $it" }.orEmpty()
 }
 
@@ -361,7 +362,8 @@ private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) {
     val measurer = rememberTextMeasurer()
     val name = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp)
     val value = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-    val texts = remember(words, t) { PARTS.keys.map { measurer.measure(it, name) to measurer.measure(words.getValue(it), value) } }
+    val anchors = remember(snap.hasExchanger) { PARTS.filterKeys { it != "Exchanger" || snap.hasExchanger } }
+    val texts = remember(words, t, anchors) { anchors.keys.map { measurer.measure(it, name) to measurer.measure(words.getValue(it), value) } }
     val fuel = snap.shown.fuelTag(snap.usage)
     val soot = snap.shown.sootTag(snap.usage)
     val marks = remember(fuel, soot, t) {
@@ -374,7 +376,7 @@ private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) {
         val a = max(0f, 1 - lay.at * 3)
         val cam = lay.camera(host) ?: return@Canvas
         if (a == 0f || !lay.labelled(LABEL_ROOM.toPx())) return@Canvas
-        val pts = PARTS.values.map { p -> cam.project(p).let { Offset(it[0] - lay.stage.left, it[1] - lay.stage.top) } }
+        val pts = anchors.values.map { p -> cam.project(p).let { Offset(it[0] - lay.stage.left, it[1] - lay.stage.top) } }
         val end = if (lay.twoPane) size.height else lay.marks[0] - lay.lift
         var taken = 0f                                // right edge of the label before
         val row = max(pts.dropLast(1).minOf { it.y } - 14.dp.toPx(), (if (lay.twoPane) 0f else lay.clear - lay.lift) + 34.dp.toPx())

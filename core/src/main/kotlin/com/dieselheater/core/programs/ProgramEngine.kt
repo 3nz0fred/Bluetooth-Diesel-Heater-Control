@@ -303,7 +303,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         return started
     }
 
-    fun tick(s: HeaterState, now: Double): List<Action> {
+    fun tick(s: HeaterState, now: Double, allowBurn: Boolean = true): List<Action> {
         val e = emergency
         if (e != null && e.state == "sending") {
             seen = true
@@ -348,7 +348,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         }
 
         val started = noteRunning(s)
-        if (started && !burnedThisCycle && settings().bool("burn_off_on_start") && s.mode != "start_stop" &&
+        if (started && allowBurn && !burnedThisCycle && settings().bool("burn_off_on_start") && s.mode != "start_stop" &&
             active == null && actions.isEmpty() && finishing == null) {
             burnedThisCycle = true
             actions += startBurnOff(s, now, reason = "start")

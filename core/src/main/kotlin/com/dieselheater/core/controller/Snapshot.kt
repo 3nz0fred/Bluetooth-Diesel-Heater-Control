@@ -45,7 +45,11 @@ data class Snapshot(
     @SerialName("open_modes") val openModes: List<String> = emptyList(),
     /** Units to show the readings in. */
     val shown: Shown = Shown(),
-)
+    @SerialName("programmes_supported") val programmeEligibility: Boolean? = null,
+) {
+    val programmesSupported: Boolean get() = stopOnly == null && controlsLocked == null &&
+        (programmeEligibility ?: (caps?.modes?.contains("level") == true))
+}
 
 /** One point of the History chart (one per ~second of status). */
 @Serializable

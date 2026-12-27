@@ -272,6 +272,9 @@ class CbffProtocol(
         return p
     }
 
+    // A previously observed mode may still be displayed after it has been excluded.
+    override fun supportsProgrammes(): Boolean = metadata && (modes?.and(1) ?: 1) != 0
+
     override fun capabilities(): Capabilities {
         val st = state.settings
         val inF = state.tempUnit == "F"            // offsets and differences are in the heater's own unit

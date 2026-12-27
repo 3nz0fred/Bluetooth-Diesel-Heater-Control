@@ -44,6 +44,12 @@ abstract class Protocol {
     /** Why nothing but Stop can be used: a fault to clear first, a password to enter. */
     open val stopOnly: String? get() = null
 
+    open fun supportsProgrammes(): Boolean = "level" in capabilities().modes
+
+    // Do not delay Stop while trying to discover a relative controller's starting step.
+    fun canAutoBurn(): Boolean = stopOnly == null && controlsLocked == null && supportsProgrammes() &&
+        (capabilities().absoluteLevel || stepValue("level") != null)
+
     /** The modes that can be chosen right now: the rest are shown, but can't be pressed. */
     fun openModes(): List<String> = if (stopOnly != null) emptyList() else capabilities().modes.filter {
         try { cmdMode(it); true } catch (e: IllegalArgumentException) { false }

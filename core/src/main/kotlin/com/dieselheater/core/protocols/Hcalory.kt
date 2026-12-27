@@ -116,6 +116,9 @@ open class HcaloryProtocol(protected val clock: WallClock = SystemWallClock) : P
 
     override fun cmdTimers(items: List<Timer>): List<ByteArray> {
         val body = checkTimers(items).flatMap { t ->
+            require(family != "HCALORY2" || !t.enabled || t.on <= t.off) {
+                "The stop time must be later on the same day."
+            }
             val mask = dayMask(t)
             val mark = if (Triple(t.on, t.off, mask) in panelTimers) 1 else 0
             listOf(t.on / 60, t.on % 60, t.off / 60, t.off % 60, if (t.enabled) 1 else 0, mask or mark)

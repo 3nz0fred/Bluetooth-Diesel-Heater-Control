@@ -22,7 +22,7 @@ same dead link. A log from a real phone on 2.6.5 will show whether drops remain.
 From the check on 2026-12-24 (`docs/2026-12-24-public-data-check.md` in the Windows repository):
 - Webasto Cronus and Belief/JP: no message from a real heater is public. MaXpeedingRods: needs keys from the owner's cloud account.
 - Hcalory models numbered after MVP2 that use service FFF0.
-- Turbo and burn-off still send HeaterCC, Hcalory (MVP1) and FDIK level steps in one go, without waiting for each.
+- Verify Turbo and burn-off step confirmations on physical HeaterCC, Hcalory MVP1 and FDIK devices, including delayed status updates and interrupted restores.
 
 ### Needs a capture from a real heater
 Found while reading the protocol code, but not changed because a wrong guess could be worse:

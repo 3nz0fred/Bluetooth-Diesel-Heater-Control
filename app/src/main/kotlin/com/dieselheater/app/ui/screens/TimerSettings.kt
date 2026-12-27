@@ -67,7 +67,7 @@ internal fun HeaterTimersCard(vm: HeaterViewModel, snap: Snapshot) {
         if (!spec.perDay && !spec.fixed && items.size < spec.count) {
             TapButton("Add a timer", Modifier.fillMaxWidth().testTag("timer_add"), kind = ActionKind.Burn) { edit(items + blankTimer(spec)) }
         }
-        val why = timerProblem(spec, items)
+        val why = timerProblem(spec, items, snap.family)
         (why ?: if (dirty) "Not saved to the heater yet." else null)?.let { Note(it) }
         if (dirty) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

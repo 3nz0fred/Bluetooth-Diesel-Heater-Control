@@ -884,7 +884,7 @@ private fun AdvancedSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>,
                         else vm.run("set the fuel use") { it.setRates(lo, hi) }
                     }
                     CommitField(units.rateNumber(u.lphMin), "Level 1", "lph_min_field", Modifier.weight(1f)) { save(parseNumber(it)?.let(units::fromVolume), u.lphMax) }
-                    CommitField(units.rateNumber(u.lphMax), "Level 10", "lph_max_field", Modifier.weight(1f)) { save(u.lphMin, parseNumber(it)?.let(units::fromVolume)) }
+                    CommitField(units.rateNumber(u.lphMax), "Maximum", "lph_max_field", Modifier.weight(1f)) { save(u.lphMin, parseNumber(it)?.let(units::fromVolume)) }
                 }
             }
         }

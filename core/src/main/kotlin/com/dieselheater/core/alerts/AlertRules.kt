@@ -2,7 +2,6 @@ package com.dieselheater.core.alerts
 
 import com.dieselheater.core.controller.RESUMED_NOTICE_PREFIX
 import com.dieselheater.core.controller.Snapshot
-import com.dieselheater.core.programs.MAX_LEVEL
 import com.dieselheater.core.programs.ProgramStatus
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -152,11 +151,11 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
             p.emergency == "sending" ->
                 "Lost the heater during the emergency stop — it is sent again as soon as you're back in range."
             kind == "shutdown" ->
-                "Lost the heater during the shutdown burn-off — it stays at level $MAX_LEVEL until you're back in range, then it is stopped."
-            kind != null -> "Lost the heater during ${label(kind)} — it stays at level $MAX_LEVEL until you're back in range."
+                "Lost the heater during the shutdown burn-off — it may still be at full power. The app will retry the stop on reconnection."
+            kind != null -> "Lost the heater during ${label(kind)} — it may still be at full power. Current level unknown."
             p.finishing == "stop" ->
                 "Lost the heater before it confirmed the stop — the stop is sent again when you're back in range."
-            else -> "Lost the heater while setting it back after ${label(lastKind)} — it may stay at level $MAX_LEVEL " +
+            else -> "Lost the heater while setting it back after ${label(lastKind)} — it may stay at full power " +
                 "until you're back in range."
         }
     }
@@ -205,9 +204,10 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
                         "Couldn't stop the heater — it still reports running. Press Stop or Emergency stop.")
                 } else {
                     val s = now.state
-                    val level = s?.setLevel?.takeIf { s.mode == "level" } ?: MAX_LEVEL
+                    val level = s?.setLevel?.takeIf { now.fresh && s.mode == "level" }
                     Alert(AlertKind.PROGRAMME_FAILED, "Programme ending failed",
-                        "Couldn't set ${label(lastKind)} back — heater still at level $level.")
+                        if (level != null) "Couldn't set ${label(lastKind)} back — heater still at level $level."
+                        else "Couldn't set ${label(lastKind)} back — current level unknown.")
                 }
             }
         } else {

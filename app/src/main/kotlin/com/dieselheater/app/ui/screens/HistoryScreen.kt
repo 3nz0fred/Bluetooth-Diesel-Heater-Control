@@ -1,5 +1,6 @@
 package com.dieselheater.app.ui.screens
 
+import com.dieselheater.app.ui.hasExchanger
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -203,7 +204,7 @@ fun HistoryScreen(vm: HeaterViewModel, wide: Boolean) {
     var selT by remember { mutableStateOf<Double?>(null) }
     val unit = snap.shown.tempUnit
     val nowT = points.lastOrNull()?.t ?: (System.currentTimeMillis() / 1000.0)
-    val deg = if (DialMath.isF(unit)) "°F" else "°C"
+    val deg = if (DialMath.isF(unit)) "Â°F" else "Â°C"
     fun disp(c: Double?): Double? = c?.let { DialMath.toDisplay(it, unit) }
 
     val room = Series("Room", t.accent, { disp(it.cabin) }, deg, 1, width = 2.5f, fill = true, heat = true)
@@ -221,14 +222,14 @@ fun HistoryScreen(vm: HeaterViewModel, wide: Boolean) {
             )
             RangePicker(range) { range = it; selT = null }
         }
-        val readout = selT?.let { st -> readoutText(snap.shown, points, range, nowT, st, listOf(room, target, exch, volt)) }
+        val readout = selT?.let { st -> readoutText(snap.shown, points, range, nowT, st, listOfNotNull(room, target, exch.takeIf { snap.hasExchanger }, volt)) }
         Text(
             readout ?: if (hasData) "Touch a chart to read a value." else "Readings will appear here once the heater reports in.",
             Modifier.heightIn(min = 34.dp),
             style = TextStyle(color = if (readout != null) t.text else t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
         )
         ChartPane("Room and target", listOf(room, target), snap.shown, points, range, nowT, 200.dp * h, minSpan = 4.0, selT = selT, onSelect = { selT = it }, tag = "chart_room")
-        ChartPane("Heat exchanger", listOf(exch), snap.shown, points, range, nowT, 130.dp * h, minSpan = 20.0, selT = selT, onSelect = { selT = it }, tag = "chart_exchanger")
+        if (snap.hasExchanger) ChartPane("Heat exchanger", listOf(exch), snap.shown, points, range, nowT, 130.dp * h, minSpan = 20.0, selT = selT, onSelect = { selT = it }, tag = "chart_exchanger")
         ChartPane("Supply voltage", listOf(volt), snap.shown, points, range, nowT, 110.dp * h, minSpan = 1.0, selT = selT, onSelect = { selT = it }, tag = "chart_voltage")
         Text(
             "History is kept while the app is open, up to one hour.",
@@ -243,7 +244,7 @@ private fun readoutText(shown: Shown, points: List<HistoryPoint>, minutes: Int, 
     val best = inWin.minByOrNull { abs(it.t - selT) } ?: return null
     val time = shown.stamp(Instant.ofEpochMilli((best.t * 1000).toLong()).atZone(ZoneId.systemDefault()).toLocalTime(), 's')
     val parts = series.mapNotNull { s -> s.pick(best)?.let { "${s.name} ${"%.${s.digits}f".format(Locale.ROOT, it)}${if (s.unit == "V") " V" else s.unit}" } }
-    return (listOf(time) + parts).joinToString("  ·  ")
+    return (listOf(time) + parts).joinToString("  Â·  ")
 }
 
 
@@ -303,7 +304,7 @@ internal fun RoomTrend(vm: HeaterViewModel, snap: Snapshot) {
     val unit = snap.shown.tempUnit
     val points by vm.history.collectAsState()
     var selT by remember { mutableStateOf<Double?>(null) }
-    val deg = if (DialMath.isF(unit)) "°F" else "°C"
+    val deg = if (DialMath.isF(unit)) "Â°F" else "Â°C"
     fun disp(c: Double?): Double? = c?.let { DialMath.toDisplay(it, unit) }
     val nowT = points.lastOrNull()?.t ?: return
     ChartPane(

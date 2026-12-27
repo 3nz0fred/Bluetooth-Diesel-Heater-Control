@@ -1,5 +1,6 @@
 package com.dieselheater.app.ui.components
 
+import com.dieselheater.app.ui.hasExchanger
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,7 +53,7 @@ fun HeaterStill(snap: Snapshot, modifier: Modifier = Modifier) {
     val above = listOf(Triple(212f, "Glow plug", w.getValue("Glow plug"))) + listOfNotNull(
         snap.shown.sootTag(u)?.let { Triple(366f, "Soot", it) }, snap.shown.fuelTag(u)?.let { Triple(783f, "Fuel", it) },
     )
-    val below = listOf("Fan" to 104f, "Burner" to 280f, "Fuel pump" to 440f, "Exchanger" to 600f).map { (n, x) -> Triple(x, n, w.getValue(n)) }
+    val below = listOf("Fan" to 104f, "Burner" to 280f, "Fuel pump" to 440f, "Exchanger" to 600f).filter { it.first != "Exchanger" || snap.hasExchanger }.map { (n, x) -> Triple(x, n, w.getValue(n)) }
     Spacer(
         modifier.fillMaxWidth().aspectRatio(900f / 316f)
             .semantics { contentDescription = "Drawing of the heater. " + (below + above).joinToString { "${it.second} ${it.third.lowercase()}" } }

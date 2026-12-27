@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 /** A HeaterCC heater that takes one step at a time, shows it one reading late and stops at level [top]. */
 private class SteppingAbba(
     scope: CoroutineScope, var mode: Int = 0, var value: Int = 4, val top: Int = 6, val on: Int = 1,
+    var holdStatus: Boolean = false,
 ) : FakeTransport(scope) {
     private var shown = mode to value
 
@@ -23,10 +24,10 @@ private class SteppingAbba(
             data.contentEquals(buildAbba(0xBB, 0xA2)) -> value = minOf(top, value + 1)
             data.contentEquals(buildAbba(0xBB, 0xA3)) -> value = maxOf(1, value - 1)
             data.contentEquals(buildAbba(0xBB, 0xAC)) -> { mode = 0; value = 3 }   // the heater picks its own level
-            data.contentEquals(buildAbba(0xCC, 0)) -> {
+            data.contentEquals(buildAbba(0xCC, 0)) && !silent -> {
                 val f = ABBA_RUNNING_L7.copyOf()
                 f[4] = on.toByte(); f[5] = shown.first.toByte(); f[6] = shown.second.toByte()
-                shown = mode to value
+                if (!holdStatus) shown = mode to value
                 reply(f)
             }
         }
@@ -101,5 +102,71 @@ class SteppingTest {
         waitFor(3.0) { false }
         assertEquals(at, t.value)
         assertEquals(1, t.steps().count { it == 0xA1 })          // one toggle, never repeated blindly
+    }
+
+    @Test
+    fun `burn off aborts after an unchanged delayed status`() = ctest { r ->
+        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 4, top = 10, holdStatus = true))
+        ready(c)
+        val result = c.burnOffNow(1.0)
+        assertFalse(result.ok)
+        assertEquals(listOf(0xA2), t.steps())
+    }
+
+    @Test
+    fun `no reply does not cause another press`() = ctest { r ->
+        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 4, top = 10))
+        ready(c)
+        t.silent = true
+        assertFalse(c.turbo(5.0).ok)
+        assertEquals(listOf(0xA2), t.steps())
+        assertNull(c.snapshot.value.program?.program)
+    }
+
+    @Test
+    fun `stop still goes out if the shutdown burn stalls`() = ctest { r ->
+        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 4, top = 10, holdStatus = true),
+            mapOf("burn_off_on_stop" to true))
+        ready(c)
+        assertTrue(c.stopHeater().ok)
+        assertEquals(listOf(0xA2, 0xA1), t.steps())
+    }
+
+    @Test
+    fun `automatic restore retry does not repeat an unconfirmed press`() = ctest { r ->
+        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 9, top = 10))
+        ready(c)
+        assertTrue(c.turbo(5.0).ok)
+        t.holdStatus = true
+        assertFalse(c.cancelProgram().ok)
+        waitFor(12.0) { false }
+        assertEquals(listOf(0xA2, 0xA3), t.steps())
+    }
+
+    @Test
+    fun `turbo reaches level ten and confirms restore`() = ctest { r ->
+        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 4, top = 10))
+        ready(c)
+        assertTrue(c.turbo(0.0).ok)
+        assertEquals(10, t.value)
+        assertEquals(10, c.snapshot.value.state?.setLevel)
+        assertTrue(c.cancelProgram().ok)
+        assertEquals(4, t.value)
+        assertEquals(4, c.snapshot.value.state?.setLevel)
+    }
+
+    @Test
+    fun `emergency cancels burn off during its ramp`() = ctest { r ->
+        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 1, top = 10))
+        ready(c)
+        val ramp = r.ts.backgroundScope.async { c.burnOffNow(1.0) }
+        assertTrue(waitFor(10.0) { t.value >= 3 })
+        c.emergencyStop()
+        assertEquals(CANCELLED_BY_EMERGENCY, ramp.await().error)
+        val at = t.value
+        assertTrue(at < 10)
+        waitFor(3.0) { false }
+        assertEquals(at, t.value)
+        assertEquals(1, t.steps().count { it == 0xA1 })
     }
 }

@@ -17,6 +17,27 @@ import org.junit.jupiter.api.Test
 
 /** Only what the connected heater can do is offered. */
 class SupportedTest {
+    @Test
+    fun heating_levels_exclude_fan_and_unsupported_power_steps() {
+        val c = Capabilities(listOf("level"), levelRange = 3 to 9, levelStep = 2)
+        assertEquals(listOf(3, 5, 7, 9), heatingLevels(c, "running"))
+        assertTrue(heatingLevels(c, "ventilation").isEmpty())
+        assertTrue(heatingLevels(Capabilities(listOf("temperature")), "running").isEmpty())
+        assertTrue(heatingLevels(null, "unknown").isEmpty())
+    }
+
+    @Test
+    fun exchanger_availability_depends_on_decoder_not_current_value() {
+        val caps = Capabilities(emptyList())
+        val rows = checkNotNull(javaClass.getResourceAsStream("/reading-support.csv"))
+            .bufferedReader().use { it.readLines().drop(1) }
+        assertTrue(rows.isNotEmpty())
+        for (row in rows) {
+            val (family, supported) = row.split(',')
+            assertEquals(supported.toBooleanStrict(), with(family, caps).hasExchanger, family)
+        }
+    }
+
     private val sync = SettingSpec("sync_clock", "Heater clock", "action")
     private fun with(family: String, caps: Capabilities) = snap(link = "connected", phase = "running").copy(family = family, caps = caps)
 
@@ -28,6 +49,9 @@ class SupportedTest {
     @Test
     fun `a connected heater shows only its own`() {
         val level = listOf("level")
+        assertFalse(appRows(with("CBFF", Capabilities(listOf("temperature", "ventilation")))).programmes)
+        assertFalse(appRows(with("CBFF", Capabilities(level)).copy(programmeEligibility = false)).programmes)
+        assertFalse(appRows(with("NEO", Capabilities(level)).copy(stopOnly = "restricted")).programmes)
         assertEquals(AppRows(fanOnly = true, pin = true, neoPassword = false, address = false, clockSync = false, programmes = true),
             appRows(with("AA66", Capabilities(level, credential = "pin", fanOptIn = true))))
         assertEquals(AppRows(fanOnly = false, pin = true, neoPassword = false, address = true, clockSync = true, programmes = true),

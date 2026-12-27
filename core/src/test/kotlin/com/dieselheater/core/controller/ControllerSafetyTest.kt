@@ -15,6 +15,14 @@ class ControllerSafetyTest {
     private fun HeaterController.snap() = snapshot.value
 
     @Test
+    fun `turbo_and_manual_burn_off_still_start_with_manual_levels`() = ctest { r ->
+        val (c, _) = connected(r)
+        assertTrue(c.turbo(0.0).ok)
+        assertTrue(c.cancelProgram().ok)
+        assertTrue(c.burnOffNow(1.0).ok)
+    }
+
+    @Test
     fun `programme_actions_queued_before_an_emergency_are_void`() = ctest { r ->
         // The turbo's end is decided on a status, and its restore batch is scheduled but not yet started
         // when the emergency stop runs: the epoch must void it (cancelling running commands can't reach it).

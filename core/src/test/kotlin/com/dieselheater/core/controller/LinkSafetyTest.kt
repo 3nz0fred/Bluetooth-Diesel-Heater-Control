@@ -129,6 +129,8 @@ class LinkSafetyTest {
         override fun chars() = mapOf(uuid16(0xFFF1) to setOf("notify"), uuid16(0xFFF2) to setOf("write"))
         override suspend fun write(uuid: String, data: ByteArray) {
             writes += data.copyOf()
+            // Confirm each Turbo increment. Leave the restore pending for the emergency race.
+            if (data.contentEquals(buildAbba(0xBB, 0xA2))) sample = sample.copyOf().also { it[6]++ }
             if (data.contentEquals(buildAbba(0xCC, 0))) reply(sample)
         }
     }
