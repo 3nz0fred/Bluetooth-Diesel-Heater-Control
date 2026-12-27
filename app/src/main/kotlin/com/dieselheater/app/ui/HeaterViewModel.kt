@@ -17,6 +17,7 @@ import com.dieselheater.app.HeaterApp
 import com.dieselheater.app.update.GitHubReleaseSource
 import com.dieselheater.app.update.ReleaseInfo
 import com.dieselheater.app.update.ReleaseSource
+import com.dieselheater.app.update.BetaPreferences
 import com.dieselheater.app.update.UpdateState
 import com.dieselheater.app.update.Updater
 import com.dieselheater.app.update.autoCheckDue
@@ -341,17 +342,20 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
      * replaceable for tests.
      */
     // ---------------------------------------------------------------- updates
-    /** Where the newest release comes from (GitHub); a test swaps in a fake. */
     private val updatePrefs = app.getSharedPreferences("updates", android.content.Context.MODE_PRIVATE)
-    var betaUpdates by mutableStateOf(updatePrefs.getBoolean("beta", false))
+    var betaPreferences by mutableStateOf(BetaPreferences(
+        requested = updatePrefs.getBoolean("beta", false),
+        acknowledged = updatePrefs.getBoolean("betaAcknowledged", false),
+    ))
         private set
-    @Volatile var releaseSource: ReleaseSource = GitHubReleaseSource(beta = betaUpdates)
+    @Volatile var releaseSource: ReleaseSource = GitHubReleaseSource(beta = betaPreferences.enabled)
 
-    fun changeBetaUpdates(enabled: Boolean) {
+    fun changeBetaUpdates(preferences: BetaPreferences) {
         if (updater.busy) return
-        betaUpdates = enabled
-        updatePrefs.edit().putBoolean("beta", enabled).apply()
-        releaseSource = GitHubReleaseSource(beta = enabled)
+        betaPreferences = preferences
+        updatePrefs.edit().putBoolean("beta", preferences.requested)
+            .putBoolean("betaAcknowledged", preferences.acknowledged).apply()
+        releaseSource = GitHubReleaseSource(beta = preferences.enabled)
         updater.resetChannel()
     }
 

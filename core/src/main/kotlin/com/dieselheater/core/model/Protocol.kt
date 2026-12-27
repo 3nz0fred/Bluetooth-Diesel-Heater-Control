@@ -174,6 +174,9 @@ abstract class Protocol {
     /** The reported value in the heater's own unit; null while it isn't in that mode. */
     open fun stepValue(kind: String): Int? = null
 
+    /** Controllers with separate setting reports count only those replies. */
+    open fun stepSequence(statusSeq: Long): Long = statusSeq
+
     fun stepTarget(kind: String, value: Double): Int {
         val (lo, hi) = if (kind == "level") levelRange() else tempRange()
         val v = clamp(value, lo, hi)

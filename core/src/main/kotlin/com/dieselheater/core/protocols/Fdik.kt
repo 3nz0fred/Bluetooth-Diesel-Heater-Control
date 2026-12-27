@@ -37,6 +37,8 @@ private val PUMP_BUTTON = SettingSpec("fuel_pump", "Fuel pump", "action", button
     confirm = "The app can't see or stop the pump once it runs. Are you beside the heater, able to switch it off?")
 
 class FdikProtocol(mono: Mono = SystemMono) : ToggleProtocol(mono) {
+    private var settingSeq = 0L
+    override fun stepSequence(statusSeq: Long) = settingSeq
     override val serviceUuid: String = uuid16(0xFFF0)
     override val stepped: Set<String> = setOf("level", "temperature")
     override val powerFrame: ByteArray = buildFdik(0xBB, KEY_POWER)
@@ -122,6 +124,7 @@ class FdikProtocol(mono: Mono = SystemMono) : ToggleProtocol(mono) {
             }
             FDIK_SETTING -> {
                 if (a !in 0..1 || (a == 0 && b !in 1..6)) return false
+                settingSeq++
                 if (a == 1) {
                     s.mode = "temperature"
                     s.setTemp = b.toDouble()

@@ -67,6 +67,7 @@ fun heaterInfoLines(s: Snapshot): List<Pair<String, String>> {
  */
 @Composable
 fun InfoScreen(vm: HeaterViewModel, wide: Boolean) {
+    val remark = rememberSaveable { betaRemarks.random() }
     val t = LocalHeaterTokens.current
     val snap by vm.snapshot.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -82,7 +83,7 @@ fun InfoScreen(vm: HeaterViewModel, wide: Boolean) {
                     HeaterPanel(snap)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    UpdatePanel(vm, snap)
+                    UpdatePanel(vm, snap, remark)
                     AboutPanel(vm)
                 }
             }
@@ -90,7 +91,7 @@ fun InfoScreen(vm: HeaterViewModel, wide: Boolean) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AppPanel()
                 HeaterPanel(snap)
-                UpdatePanel(vm, snap)
+                UpdatePanel(vm, snap, remark)
                 AboutPanel(vm)
             }
         }
@@ -124,8 +125,21 @@ private fun HeaterPanel(snap: Snapshot) {
     }
 }
 
+internal val betaRemarks = listOf(
+    "I know I should’ve stayed on stable. When this annoys me, please remind me I ticked this twice.",
+    "I’ve read the warning. I’ve ignored the warning. I look forward to asking why nobody warned me.",
+    "I could’ve stayed on stable. Instead, I’ve chosen to find out what the next changelog is about.",
+    "I understand that ‘Why did I do this?’ is a perfectly normal part of the beta experience.",
+    "Yes, I’m sure. Please save this answer for when I inevitably claim I wasn’t asked.",
+    "I understand that stable was right there, completely free, and I deliberately chose this instead.",
+    "I have considered the consequences and decided they are a problem for future me.",
+    "I accept that the developer may respond to my bug report with a screenshot of this setting.",
+    "I would like to participate in the exciting process of discovering why this hasn't been released yet.",
+    "I know I shouldn’t. This will annoy me. I’ll wish I’d stayed on stable. Anyway, where’s the download button?",
+)
+
 @Composable
-private fun UpdatePanel(vm: HeaterViewModel, snap: Snapshot) {
+private fun UpdatePanel(vm: HeaterViewModel, snap: Snapshot, remark: String) {
     val t = LocalHeaterTokens.current
     val ctx = LocalContext.current
     val state by vm.updater.state.collectAsState()
@@ -175,18 +189,28 @@ private fun UpdatePanel(vm: HeaterViewModel, snap: Snapshot) {
             Text("Beta installed. Verify heater operation at its physical controller.", color = t.dangerText)
         }
         var confirmBeta by rememberSaveable { mutableStateOf(false) }
-        SettingRow("Include beta updates", help = "Off selects Stable. Beta builds may have Bluetooth or control bugs. Switching back waits for a newer stable release.") {
-            SettingSwitch(vm.betaUpdates, { enable ->
-                if (!vm.updater.busy) {
-                    if (enable) confirmBeta = true else vm.changeBetaUpdates(false)
-                }
+        val beta = vm.betaPreferences
+        SettingRow("Include beta updates", help = "Both switches must be on for beta updates. Turning either off waits for a newer stable release.") {
+            SettingSwitch(beta.requested, { enable ->
+                if (enable && beta.acknowledged && !vm.updater.busy) confirmBeta = true
+                else vm.changeBetaUpdates(beta.copy(requested = enable))
             }, "beta_updates", "Include beta updates")
         }
+        SettingRow("I accept the beta risks", help = remark) {
+            SettingSwitch(beta.acknowledged, { enable ->
+                if (enable && beta.requested && !vm.updater.busy) confirmBeta = true
+                else vm.changeBetaUpdates(beta.copy(acknowledged = enable))
+            }, "beta_acknowledged", "I accept the beta risks")
+        }
+        Text(if (beta.enabled) "Beta updates on" else "Stable updates only")
         if (confirmBeta) AlertDialog(
             onDismissRequest = { confirmBeta = false },
             title = { Text("Include beta updates?") },
             text = { Text("Preview builds may have Bluetooth or control bugs. Verify operation at the heater. Turning this off does not downgrade the app.") },
-            confirmButton = { TextButton(onClick = { confirmBeta = false; vm.changeBetaUpdates(true) }) { Text("Enable beta") } },
+            confirmButton = { TextButton(onClick = {
+                confirmBeta = false
+                vm.changeBetaUpdates(beta.copy(requested = true, acknowledged = true))
+            }) { Text("Enable beta") } },
             dismissButton = { TextButton(onClick = { confirmBeta = false }) { Text("Cancel") } },
         )
         val auto = vm.config.collectAsState().value.bool("update_check")

@@ -9,6 +9,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 
+data class BetaPreferences(val requested: Boolean = false, val acknowledged: Boolean = false) {
+    val enabled: Boolean get() = requested && acknowledged
+}
+
 /** A version as numbers (`v2.0.0-beta1` is [2, 0, 0] and a prerelease), or null when it is not one. */
 data class Version(val parts: List<Int>, val prerelease: Boolean)
 

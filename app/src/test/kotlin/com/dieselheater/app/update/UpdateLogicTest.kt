@@ -12,6 +12,21 @@ import org.junit.jupiter.api.Test
 
 class UpdateLogicTest {
     @Test
+    fun betaRemarksAreDistinct() {
+        val remarks = com.dieselheater.app.ui.screens.betaRemarks
+        assertEquals(10, remarks.size)
+        assertEquals(10, remarks.filter { it.isNotBlank() }.distinct().size)
+    }
+
+    @Test
+    fun bothBetaPreferencesAreRequired() {
+        assertFalse(BetaPreferences().enabled)
+        assertFalse(BetaPreferences(requested = true).enabled)
+        assertFalse(BetaPreferences(acknowledged = true).enabled)
+        assertTrue(BetaPreferences(requested = true, acknowledged = true).enabled)
+    }
+
+    @Test
     fun betaChannelOrdersNumericBuildsAndRespectsStable() {
         fun row(v: String) = """{"tag_name":"v$v","prerelease":true,"assets":[{"name":"BluetoothDieselHeaterControl-$v.apk","browser_download_url":"https://github.com/test/a.apk"}]}"""
         val newer = row("3.4.0-beta.10")

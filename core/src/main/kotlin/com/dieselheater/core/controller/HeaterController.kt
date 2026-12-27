@@ -2018,7 +2018,7 @@ class HeaterController(
         try {
             if (stopping) {
                 try {
-                    if (!pressOpen() && withTimeoutOrNull(1000L) {
+                    if (!pressOpen(p) && withTimeoutOrNull(1000L) {
                             programmeSteps(p, step, label, epoch)
                             true
                         } == null) info("Restore unconfirmed before Stop.")
@@ -2057,9 +2057,10 @@ class HeaterController(
      * Whether the last press may still be on its way into the readings. Several readings after the
      * time a step may take settle it: it was lost, or had no effect.
      */
-    private fun pressOpen(): Boolean {
+    private fun pressOpen(p: Protocol): Boolean {
         val (seq, at) = pressed
-        if (stepUnsettled && statusSeqFlow.value - seq >= 3 && mono.now() - at >= STEP_CONFIRM_S - 0.05) stepUnsettled = false
+        if (stepUnsettled && p.stepSequence(statusSeqFlow.value) - seq >= 3 &&
+            mono.now() - at >= STEP_CONFIRM_S - 0.05) stepUnsettled = false
         return stepUnsettled
     }
 
@@ -2079,13 +2080,13 @@ class HeaterController(
             }
             // A finishing retry can run seconds later on the same stale reading.
             val before = Triple(p, kind, now)
-            check(programmePending != before || !pressOpen()) {
+            check(programmePending != before || !pressOpen(p)) {
                 "Waiting for the previous programme step to be confirmed."
             }
             if (now == target) return
             val seq = statusSeqFlow.value
             programmePending = before
-            pressed = seq to mono.now()
+            pressed = p.stepSequence(seq) to mono.now()
             val delta = if (target > now) 1 else -1
             stepUnsettled = true
             write(p.writeUuid, p.cmdStep(kind, delta > 0), label)
@@ -2095,7 +2096,12 @@ class HeaterController(
             }
             // The first change may only acknowledge the original press. Observe the retry too.
             if (retried && confirmed) {
-                check(waitStatus(p, statusSeqFlow.value + 2L, pollActive = true, timeoutMs = ms(STEP_CONFIRM_S)) { true }) {
+                val after = statusSeqFlow.value
+                val observed = p.stepSequence(after)
+                val settled = waitStatus(p, after, pollActive = true, timeoutMs = ms(STEP_CONFIRM_S)) {
+                    it.stepSequence(statusSeqFlow.value) - observed >= 3
+                }
+                check(settled) {
                     "Could not verify the level after retrying. Check the heater."
                 }
             }
@@ -2108,8 +2114,8 @@ class HeaterController(
                 retried = false
                 return@repeat
             }
-            if (confirmed || pressOpen()) {
-                pressed = statusSeqFlow.value to pressed.second     // readings from before the silence prove nothing
+            if (confirmed || pressOpen(p)) {
+                pressed = p.stepSequence(statusSeqFlow.value) to pressed.second
                 error("The heater did not confirm the expected $kind step. Check its current setting.")
             }
             if (!retried) {                         // it answers, but didn't move: the press may have been lost

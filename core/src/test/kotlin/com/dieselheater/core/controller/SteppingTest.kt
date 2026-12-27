@@ -1,6 +1,9 @@
 package com.dieselheater.core.controller
 
 import com.dieselheater.core.model.uuid16
+import com.dieselheater.core.model.unhex
+import com.dieselheater.core.protocols.buildHcalory
+import com.dieselheater.core.protocols.hcaloryStatus
 import com.dieselheater.core.protocols.buildAbba
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,8 +46,60 @@ private class SteppingAbba(
     fun steps(): List<Int> = writes.filter { it[3] == 0xBB.toByte() }.map { it[4].toInt() and 0xFF }
 }
 
+private class SixLevelTransport(scope: CoroutineScope, val fdik: Boolean) : FakeTransport(scope) {
+    private val poll = if (fdik) "aa5502cc00cd".unhex() else buildHcalory(0)
+    private val up = if (fdik) "aa5503bb02bf".unhex() else buildHcalory(3)
+    private val down = if (fdik) "aa5503bb03c0".unhex() else buildHcalory(4)
+    var level = 3
+    private var shown = 3
+    val presses = mutableListOf<Int>()
+    var withholdLevel = false
+    override fun chars() = mapOf(uuid16(0xFFF1) to setOf("notify"), uuid16(0xFFF2) to setOf("write"))
+
+    override suspend fun write(uuid: String, data: ByteArray) {
+        writes += data.copyOf()
+        if (data.contentEquals(up) || data.contentEquals(down)) {
+            presses += level
+            level = (level + if (data.contentEquals(up)) 1 else -1).coerceIn(1, 6)
+        } else if (data.contentEquals(poll)) {
+            if (fdik) {
+                reply("aa55bd01320cfb".unhex())
+                if (!withholdLevel) reply("aa55dd000303e2".unhex().also {
+                    it[4] = shown.toByte()
+                    it[6] = (0xe2 + shown - 3).toByte()
+                })
+            } else reply(hcaloryStatus(setting = shown))
+            shown = level
+        }
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class SteppingTest {
+    @Test
+    fun six_level_programme_round_trip() {
+        for (family in listOf("FDIK", "HCALORY")) ctest { r ->
+            val (c, t) = r.make(SixLevelTransport(backgroundScope, family == "FDIK"))
+            c.connect(ADDR)
+            assertTrue(waitFor(12.0) { c.snapshot.value.family == family && c.snapshot.value.state?.setLevel == 3 })
+            assertTrue(c.turbo(5.0).ok)
+            assertEquals(6, t.level)
+            assertTrue(c.cancelProgram().ok)
+            assertEquals(3, t.level)
+            assertEquals(listOf(3, 4, 5, 6, 5, 4), t.presses)
+        }
+    }
+
+    @Test
+    fun fdik_phase_alone_cannot_confirm_a_press() = ctest { r ->
+        val (c, t) = r.make(SixLevelTransport(backgroundScope, true))
+        c.connect(ADDR)
+        assertTrue(waitFor(12.0) { c.snapshot.value.family == "FDIK" && c.snapshot.value.state?.setLevel == 3 })
+        t.withholdLevel = true
+        assertFalse(c.turbo(5.0).ok)
+        assertEquals(listOf(3), t.presses)
+    }
+
     private suspend fun kotlinx.coroutines.test.TestScope.ready(c: HeaterController) {
         c.connect(ADDR)
         assertTrue(waitFor(10.0) { c.snapshot.value.family == "ABBA" && c.snapshot.value.fresh })
