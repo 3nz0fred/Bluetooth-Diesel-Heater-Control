@@ -204,7 +204,7 @@ fun HistoryScreen(vm: HeaterViewModel, wide: Boolean) {
     var selT by remember { mutableStateOf<Double?>(null) }
     val unit = snap.shown.tempUnit
     val nowT = points.lastOrNull()?.t ?: (System.currentTimeMillis() / 1000.0)
-    val deg = if (DialMath.isF(unit)) "Â°F" else "Â°C"
+    val deg = if (DialMath.isF(unit)) "°F" else "°C"
     fun disp(c: Double?): Double? = c?.let { DialMath.toDisplay(it, unit) }
 
     val room = Series("Room", t.accent, { disp(it.cabin) }, deg, 1, width = 2.5f, fill = true, heat = true)
@@ -244,7 +244,7 @@ private fun readoutText(shown: Shown, points: List<HistoryPoint>, minutes: Int, 
     val best = inWin.minByOrNull { abs(it.t - selT) } ?: return null
     val time = shown.stamp(Instant.ofEpochMilli((best.t * 1000).toLong()).atZone(ZoneId.systemDefault()).toLocalTime(), 's')
     val parts = series.mapNotNull { s -> s.pick(best)?.let { "${s.name} ${"%.${s.digits}f".format(Locale.ROOT, it)}${if (s.unit == "V") " V" else s.unit}" } }
-    return (listOf(time) + parts).joinToString("  Â·  ")
+    return (listOf(time) + parts).joinToString("  ·  ")
 }
 
 
@@ -304,7 +304,7 @@ internal fun RoomTrend(vm: HeaterViewModel, snap: Snapshot) {
     val unit = snap.shown.tempUnit
     val points by vm.history.collectAsState()
     var selT by remember { mutableStateOf<Double?>(null) }
-    val deg = if (DialMath.isF(unit)) "Â°F" else "Â°C"
+    val deg = if (DialMath.isF(unit)) "°F" else "°C"
     fun disp(c: Double?): Double? = c?.let { DialMath.toDisplay(it, unit) }
     val nowT = points.lastOrNull()?.t ?: return
     ChartPane(

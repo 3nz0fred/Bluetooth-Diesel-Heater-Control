@@ -14,6 +14,7 @@ private class SteppingAbba(
     var holdStatus: Boolean = false,
 ) : FakeTransport(scope) {
     private var shown = mode to value
+    var lose = 0                                 // how many presses never reach the heater
 
     override fun chars(): Map<String, Set<String>> =
         mapOf(uuid16(0xFFF1) to setOf("notify"), uuid16(0xFFF2) to setOf("write"))
@@ -21,6 +22,7 @@ private class SteppingAbba(
     override suspend fun write(uuid: String, data: ByteArray) {
         writes += data.copyOf()
         when {
+            lose > 0 && (data.contentEquals(buildAbba(0xBB, 0xA2)) || data.contentEquals(buildAbba(0xBB, 0xA3))) -> lose--
             data.contentEquals(buildAbba(0xBB, 0xA2)) -> value = minOf(top, value + 1)
             data.contentEquals(buildAbba(0xBB, 0xA3)) -> value = maxOf(1, value - 1)
             data.contentEquals(buildAbba(0xBB, 0xAC)) -> { mode = 0; value = 3 }   // the heater picks its own level
@@ -105,12 +107,12 @@ class SteppingTest {
     }
 
     @Test
-    fun `burn off aborts after an unchanged delayed status`() = ctest { r ->
+    fun `burn off gives up when the reading never moves`() = ctest { r ->
         val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 4, top = 10, holdStatus = true))
         ready(c)
         val result = c.burnOffNow(1.0)
         assertFalse(result.ok)
-        assertEquals(listOf(0xA2), t.steps())
+        assertEquals(listOf(0xA2, 0xA2), t.steps())       // one more try, in case the first was lost
     }
 
     @Test
@@ -129,18 +131,58 @@ class SteppingTest {
             mapOf("burn_off_on_stop" to true))
         ready(c)
         assertTrue(c.stopHeater().ok)
-        assertEquals(listOf(0xA2, 0xA1), t.steps())
+        assertEquals(listOf(0xA2, 0xA2, 0xA1), t.steps())
     }
 
     @Test
-    fun `automatic restore retry does not repeat an unconfirmed press`() = ctest { r ->
-        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 9, top = 10))
+    fun `a restore waits for readings and then finishes`() = ctest { r ->
+        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 8, top = 10))
         ready(c)
         assertTrue(c.turbo(5.0).ok)
-        t.holdStatus = true
+        t.silent = true
         assertFalse(c.cancelProgram().ok)
-        waitFor(12.0) { false }
-        assertEquals(listOf(0xA2, 0xA3), t.steps())
+        waitFor(8.0) { false }
+        assertEquals(listOf(0xA2, 0xA2, 0xA3), t.steps())         // no reading, no second press
+        t.silent = false
+        assertTrue(waitFor(20.0) { c.snapshot.value.program?.finishing == null })
+        assertEquals(8, t.value)
+    }
+
+    @Test
+    fun `turbo on a heater with fewer levels runs and restores`() = ctest { r ->
+        val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 5, top = 8))
+        ready(c)
+        assertTrue(c.turbo(5.0).ok)
+        assertEquals(8, t.value)
+        assertEquals("turbo", c.snapshot.value.program?.program)
+        assertEquals(1 to 8, c.snapshot.value.caps!!.levelRange)
+        assertTrue(c.cancelProgram().ok)
+        assertEquals(5, t.value)
+        val before = t.steps().size
+        assertTrue(c.turbo(5.0).ok)                               // the limit is known now
+        assertEquals(listOf(0xA2, 0xA2, 0xA2), t.steps().drop(before))
+    }
+
+    @Test
+    fun `turbo from the highest level works once the limit is known`() = ctest { r ->
+        val (c, _) = r.make(SteppingAbba(r.ts.backgroundScope, value = 8, top = 8))
+        ready(c)
+        assertTrue("may be its highest" in c.turbo(5.0).error.orEmpty())
+        assertTrue(c.turbo(5.0).ok)
+    }
+
+    @Test
+    fun `a lost press on the way up or back is sent again`() {
+        for (up in listOf(true, false)) ctest { r ->
+            val (c, t) = r.make(SteppingAbba(r.ts.backgroundScope, value = 8, top = 10))
+            ready(c)
+            if (up) t.lose = 1
+            assertTrue(c.turbo(5.0).ok)
+            assertEquals(10, t.value)
+            if (!up) t.lose = 1
+            assertTrue(c.cancelProgram().ok)
+            assertEquals(8, t.value)
+        }
     }
 
     @Test

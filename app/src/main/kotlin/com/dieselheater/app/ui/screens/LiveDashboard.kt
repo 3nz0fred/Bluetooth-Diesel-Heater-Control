@@ -293,16 +293,16 @@ private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
     val stale = snap.stale || snap.link == "reconnecting"
     val room = s.cabinTemp?.let { DialMath.formatTemp(it, unit) }
     val roomTile: @Composable (Modifier) -> Unit = { m ->
-        Column(m.semantics(mergeDescendants = true) { contentDescription = "Room temperature ${room ?: "unknown"}Â°${if (stale) ", stale reading" else ""}" }) {
+        Column(m.semantics(mergeDescendants = true) { contentDescription = "Room temperature ${room ?: "unknown"}°${if (stale) ", stale reading" else ""}" }) {
             Text("Room", style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 11.sp))
             Text(
-                (room ?: "--") + "Â°", maxLines = 1, softWrap = false,
+                (room ?: "--") + "°", maxLines = 1, softWrap = false,
                 style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp, fontFeatureSettings = "tnum", letterSpacing = (-1).sp),
             )
         }
     }
     val tiles: @Composable RowScope.() -> Unit = {
-        if (snap.hasExchanger) ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "Â°" } ?: "--", stale, Modifier.weight(1f), plain = true)
+        if (snap.hasExchanger) ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f), plain = true)
         ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = lowSupply(snap), plain = true)
         snap.usage?.takeIf { it.tracking }?.let { u ->
             ReadingTile("Fuel est.", snap.shown.volume(u.fuelLeftL), stale, Modifier.weight(1f), warn = u.low, plain = true)

@@ -164,7 +164,6 @@ private fun desc(e: Throwable): String = e.message?.takeIf { it.isNotEmpty() } ?
 
 private fun ms(seconds: Double): Long = (seconds * 1000.0).roundToLong()
 
-
 /** Python `f"{x:.0f}"` (round half to even on the exact value). */
 private fun fmt0(x: Double): String = BigDecimal(x).setScale(0, RoundingMode.HALF_EVEN).toPlainString()
 
@@ -232,6 +231,7 @@ class HeaterController(
     private val stepJobs = mutableSetOf<Job>()      // level/target changes being made step by step
     private var programmePending: Triple<Protocol, String, Int>? = null
     private var stepUnsettled = false               // a step was sent whose effect hasn't been seen
+    private var pressed = 0L to 0.0                 // reading number and time of the last programme press
     private var emergencyEpoch = 0                  // bumped by every emergency stop
     private var awake = false
     private var seq = 0
@@ -2008,7 +2008,7 @@ class HeaterController(
         try {
             if (stopping) {
                 try {
-                    if (!stepUnsettled && withTimeoutOrNull(1000L) {
+                    if (!pressOpen() && withTimeoutOrNull(1000L) {
                             programmeSteps(p, step, label, epoch)
                             true
                         } == null) info("Restore unconfirmed before Stop.")
@@ -2043,10 +2043,22 @@ class HeaterController(
         }
     }
 
+    /**
+     * Whether the last press may still be on its way into the readings. Several readings after the
+     * time a step may take settle it: it was lost, or had no effect.
+     */
+    private fun pressOpen(): Boolean {
+        val (seq, at) = pressed
+        if (stepUnsettled && statusSeqFlow.value - seq >= 3 && mono.now() - at >= STEP_CONFIRM_S - 0.05) stepUnsettled = false
+        return stepUnsettled
+    }
+
     private suspend fun programmeSteps(p: Protocol, step: Pair<String, Double>, label: String, epoch: Int?) {
         val (kind, value) = step
         val target = p.stepTarget(kind, value)
         val initialPower = p.state.powerOn
+        var moved = false
+        var retried = false
         repeat(200) {
             val now = p.stepValue(kind)
             check(proto === p && epoch == emergencyEpoch && fresh && link == "connected" &&
@@ -2057,12 +2069,13 @@ class HeaterController(
             }
             // A finishing retry can run seconds later on the same stale reading.
             val before = Triple(p, kind, now)
-            check(!stepUnsettled || programmePending != before) {
+            check(programmePending != before || !pressOpen()) {
                 "Waiting for the previous programme step to be confirmed."
             }
             if (now == target) return
             val seq = statusSeqFlow.value
             programmePending = before
+            pressed = seq to mono.now()
             val delta = if (target > now) 1 else -1
             stepUnsettled = true
             write(p.writeUuid, p.cmdStep(kind, delta > 0), label)
@@ -2070,11 +2083,30 @@ class HeaterController(
             val confirmed = waitStatus(p, seq, pollActive = true, timeoutMs = ms(STEP_CONFIRM_S)) {
                 it.stepValue(kind) != now || it.state.powerOn != initialPower
             }
-            check(confirmed && p.stepValue(kind) == now + delta && p.state.powerOn == initialPower) {
-                "The heater did not confirm the expected $kind step. Check its current setting."
+            val valueNow = p.stepValue(kind)
+            // After a second press the first may show up too: carry on from wherever it is.
+            if (confirmed && p.state.powerOn == initialPower &&
+                (valueNow == now + delta || (retried && valueNow != null))) {
+                stepUnsettled = false
+                programmePending = null
+                moved = true
+                retried = false
+                return@repeat
             }
-            stepUnsettled = false
-            programmePending = null
+            if (confirmed || pressOpen()) {
+                pressed = statusSeqFlow.value to pressed.second     // readings from before the silence prove nothing
+                error("The heater did not confirm the expected $kind step. Check its current setting.")
+            }
+            if (!retried) {                         // it answers, but didn't move: the press may have been lost
+                retried = true
+                return@repeat
+            }
+            if (delta > 0) {
+                p.noteStepLimit(kind, now)
+                if (moved) return                   // as high as this heater goes
+                error("The heater stayed at $kind $now, which may be its highest.")
+            }
+            error("The heater stayed at $kind $now.")
         }
         error("Too many programme steps.")
     }
