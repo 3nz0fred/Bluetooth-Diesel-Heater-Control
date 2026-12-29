@@ -69,3 +69,9 @@ is in [docs/plans/ledger.md](docs/plans/ledger.md); the design and plan are in [
 - Opus review of the controller changes: the Hcalory opt-in could lock controls while a programme still owed its ending; it now waits until nothing is in progress (test added).
 - Research: home automation (Google Home, Tapo Matter plug) and more heater protocols, in `docs/research/`. Roadmap gained a smart-home plan and future ideas.
 - Clean-up: outdated screenshots and stray files removed; old-name design documents renamed in the Windows repository. Neither repository had GitHub Actions.
+
+## 2026-12-29 | 3.4.0-beta.8
+
+Published the [signed APK](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.8) from e31dbba (build 34). All 9,362 unit tests passed. Earlier emulator tests covered stale Stop, Emergency Stop and Disconnect buttons in demo sessions. Physical verification remains open.
+
+GitHub and local APK SHA-256 matched `14aa05b4a98d8220a2f05a9b70726f08e4e19380f740e57f7d4dd1967311f493`. Stable remains 3.3.0. See the [shared handover](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/blob/feature/beta/docs/compatibility-handoff.md).
