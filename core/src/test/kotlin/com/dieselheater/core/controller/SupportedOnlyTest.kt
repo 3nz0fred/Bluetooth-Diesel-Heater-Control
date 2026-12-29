@@ -10,6 +10,7 @@ import com.dieselheater.core.protocols.Detect
 import com.dieselheater.core.protocols.FdikProtocol
 import com.dieselheater.core.model.uuid16
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -111,6 +112,57 @@ class SupportedOnlyTest {
         assertFalse(c.turbo(5.0).ok)
         val runs = t.writes.drop(before).filter { it.size > 7 && it[0] == 0xfe.toByte() && it[6] == 1.toByte() }
         assertEquals(listOf(0), runs.map { it[7].toInt() })
+    }
+
+    @Test
+    fun emergency_after_level_cancels_pending_power_on() = ctest { r ->
+        val t = PinTransport(backgroundScope, true).apply { modeMask = 1 }
+        val c = r.controller({ t })
+        c.connect(ADDR)
+        assertTrue(waitFor { c.snap().fresh && c.snap().caps?.modes == listOf("level") })
+        val before = t.writes.size
+        fun powers() = t.writes.drop(before).filter {
+            it.size > 7 && it[0] == 0xfe.toByte() && it[6] == 1.toByte()
+        }.map { it[7].toInt() }
+        val start = async { c.turbo(5.0) }
+        assertTrue(waitFor { powers().isNotEmpty() })
+        assertEquals(listOf(0), powers())
+        assertTrue(c.emergencyStop().ok)
+        assertFalse(start.await().ok)
+        delay(600)
+        assertTrue(powers().size >= 2 && powers().all { it == 0 })
+    }
+
+    @Test
+    fun auto_burn_rechecks_mask_before_dispatch() = checkAutoBurnMask(false)
+
+    @Test
+    fun auto_burn_rechecks_mask_after_dispatch() = checkAutoBurnMask(true)
+
+    private fun checkAutoBurnMask(afterSend: Boolean) = ctest { r ->
+        val t = PinTransport(backgroundScope, true).apply { modeMask = 1 }
+        val c = r.controller({ t }, cfg = mapOf("burn_off_on_start" to true))
+        c.connect(ADDR)
+        assertTrue(waitFor { c.snap().fresh && c.snap().programmesSupported })
+        val before = t.writes.size
+        t.idle = t.idle.copyOf().also {
+            it[10] = 2
+            it[11] = 1
+            it[12] = 3
+            it[it.lastIndex] = it.dropLast(1).sumOf { b -> b.toInt() }.toByte()
+        }
+        fun powers() = t.writes.drop(before).filter {
+            it.size > 7 && it[0] == 0xfe.toByte() && it[6] == 1.toByte()
+        }.map { it[7].toInt() }
+        t.deliver(t.idle)
+        if (afterSend) assertTrue(waitFor { powers() == listOf(1) })
+        t.deliver(buildFeaa(0x80, 3, ByteArray(21).also { it[18] = 0x82.toByte() }))
+        assertTrue(waitFor { c.snap().state?.phase == "running" && !c.snap().programmesSupported })
+        delay(600)
+        assertEquals(if (afterSend) listOf(1) else emptyList(), powers())
+        assertEquals(afterSend, c.snap().program?.program != null)
+        assertTrue(c.stopHeater(true).ok)
+        assertEquals(if (afterSend) listOf(1, 0) else listOf(0), powers())
     }
 
     @Test

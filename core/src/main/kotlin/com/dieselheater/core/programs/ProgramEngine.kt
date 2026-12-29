@@ -108,6 +108,10 @@ data class EngineState(
     fun stopOwed(): Boolean = emergency?.state == "sending" || active?.then == "stop" ||
         (finishing?.kind == "stop" && finishing.state == "running")
 
+    fun restoreOwed(): Boolean = finishing?.kind == "restore" && finishing.state == "running"
+
+    fun needsRestore(): Boolean = restoreOwed() || (active?.then == "restore" && active.restore != null)
+
     /**
      * The same state with every monotonic time moved by [by] seconds: a resumed programme in a new
      * process, whose monotonic clock has another origin. ([coolFrom] is a temperature, not a time.)
@@ -274,13 +278,13 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         return restore
     }
 
-    private fun finishTick(s: HeaterState, now: Double): List<Action> {
+    private fun finishTick(s: HeaterState, now: Double, confirmRestore: Boolean): List<Action> {
         val f = finishing ?: return emptyList()
         if (f.state == "failed") return emptyList()
         val done = when {
             f.kind == "stop" -> !isHeating(s) && !startPending(s, now)
             !isHeating(s) -> true   // stopped elsewhere: a restore now could restart some heaters
-            else -> f.action?.let { matches(s, it) } ?: true   // a restore ending always carries its action
+            else -> confirmRestore && (f.action?.let { matches(s, it) } ?: true)
         }
         if (done) {
             finishing = null
@@ -306,7 +310,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         return started
     }
 
-    fun tick(s: HeaterState, now: Double, allowBurn: Boolean = true): List<Action> {
+    fun tick(s: HeaterState, now: Double, allowBurn: Boolean = true, confirmRestore: Boolean = true): List<Action> {
         val e = emergency
         if (e != null && e.state == "sending") {
             seen = true
@@ -327,7 +331,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         }
 
         startPending(s, now)
-        val actions = finishTick(s, now).toMutableList()
+        val actions = finishTick(s, now, confirmRestore).toMutableList()
         coolFrom = if (s.phase == "cooldown") (coolFrom ?: s.caseTemp) else null
 
         val current = active

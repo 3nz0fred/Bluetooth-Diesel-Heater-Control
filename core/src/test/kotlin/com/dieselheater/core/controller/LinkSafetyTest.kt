@@ -13,6 +13,41 @@ import org.junit.jupiter.api.Test
 /** The link and the owed stop: what must hold when Bluetooth drops at the worst moment. */
 class LinkSafetyTest {
     @Test
+    fun pending_restore_survives_disconnect_until_original_confirms() = ctest { r ->
+        val a = r.fake()
+        val b = r.fake()
+        val store = MemoryProgramStore()
+        val c = r.controller({ if (it == ADDR) a else b }, cfg, programStore = store)
+        c.connect(ADDR, "Heater")
+        assertTrue(waitFor { c.snap().fresh })
+        assertTrue(c.turbo(5.0).ok)
+        a.sample = AA55_L10
+        assertTrue(waitFor { c.snap().state?.setLevel == 10 })
+        a.failConnect = gone
+        a.onDisconnect!!()
+        assertTrue(waitFor { c.snap().link == "reconnecting" })
+        assertFalse(c.connect("B", "Heater").ok)
+        assertTrue(b.writes.isEmpty())
+        a.failConnect = null
+        assertTrue(waitFor(15.0) { c.snap().fresh })
+        assertTrue(c.cancelProgram().ok)
+        assertTrue(a.wrote(build(4, 8)))
+        assertFalse(c.connect("B", "Heater").ok)
+        assertTrue(c.disconnect().ok)
+        assertFalse(c.connect("B", "Heater").ok)
+        assertEquals(ADDR, store.saved?.address)
+        assertTrue(b.writes.isEmpty())
+        val mark = a.writes.size
+        assertTrue(c.connect(ADDR, "Heater").ok)
+        assertTrue(waitFor(12.0) { a.count(build(4, 8), from = mark) > 0 })
+        a.sample = AA55_SAMPLE
+        assertTrue(waitFor { c.snap().fresh && c.snap().program?.finishing == null })
+        assertTrue(c.connect("B", "Heater").ok)
+        assertTrue(waitFor { c.snap().device?.address == "B" && c.snap().fresh })
+        assertFalse(b.wrote(build(4, 8)))
+    }
+
+    @Test
     fun emergency_during_switch_keeps_original_target() = ctest { r ->
         val a = r.fake()
         val b = r.fake()

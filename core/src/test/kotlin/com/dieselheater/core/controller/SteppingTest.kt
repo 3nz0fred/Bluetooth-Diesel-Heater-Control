@@ -59,6 +59,7 @@ private class SixLevelTransport(scope: CoroutineScope, val fdik: Boolean) : Fake
     var withholdPower = false
     var dropOnDown = false
     var dropOnUp = false
+    var changeMode = false
     var off = false
     var stops = 0
     override fun chars() = mapOf(uuid16(0xFFF1) to setOf("notify"), uuid16(0xFFF2) to setOf("write"))
@@ -82,7 +83,8 @@ private class SixLevelTransport(scope: CoroutineScope, val fdik: Boolean) : Fake
         } else if (data.contentEquals(poll)) {
             if (fdik) {
                 if (!withholdPower) reply((if (off) "aa55bd00320cfa" else "aa55bd01320cfb").unhex())
-                if (!withholdLevel) reply("aa55dd000303e2".unhex().also {
+                if (changeMode && presses.isNotEmpty()) reply("aa55dd011503f5".unhex())
+                else if (!withholdLevel) reply("aa55dd000303e2".unhex().also {
                     it[4] = shown.toByte()
                     it[6] = (0xe2 + shown - 3).toByte()
                 })
@@ -106,16 +108,45 @@ class SteppingTest {
             store.save(SavedProgramme(SavedProgramme.VERSION, ADDR, "Test heater", r.wall(), r.mono.now(), engine.saveState()))
             val t = SteppingAbba(backgroundScope, value = 10, top = 10)
             val c = r.controller({ t }, programStore = store)
-            c.connect(if (sameAddress) ADDR else "AA:BB:CC:DD:EE:01", "Test heater")
-            assertTrue(waitFor(10.0) { c.snapshot.value.fresh })
-            if (sameAddress) {
-                assertTrue(waitFor(12.0) { t.value == 8 && c.snapshot.value.program?.finishing == null })
-                assertEquals(listOf(0xA3, 0xA3), t.steps())
-            } else {
-                assertNull(c.snapshot.value.program?.finishing)
-                assertFalse(waitFor(5.5) { t.steps().isNotEmpty() })
-                assertEquals(10, t.value)
+            if (!sameAddress) {
+                assertFalse(c.connect("AA:BB:CC:DD:EE:01", "Test heater").ok)
+                assertEquals(ADDR, store.saved?.address)
+                assertTrue(t.writes.isEmpty())
             }
+            assertTrue(c.connect(ADDR, "Test heater").ok)
+            assertTrue(waitFor(10.0) { c.snapshot.value.fresh })
+            assertTrue(waitFor(12.0) { t.value == 8 && c.snapshot.value.program?.finishing == null })
+            assertEquals(listOf(0xA3, 0xA3), t.steps())
+        }
+    }
+
+    @Test
+    fun automatic_ramp_interruption() {
+        for (interrupt in listOf("mode", "emergency", "cancel")) ctest { r ->
+            val (c, t) = r.make(SixLevelTransport(backgroundScope, true), mapOf("burn_off_on_start" to true))
+            t.off = true
+            c.connect(ADDR)
+            assertTrue(waitFor(12.0) { c.snapshot.value.state?.setLevel == 3 })
+            t.changeMode = interrupt == "mode"
+            kotlinx.coroutines.delay(2000)
+            t.off = false
+            assertTrue(waitFor(10.0) { t.presses == listOf(3) }) {
+                "$interrupt presses=${t.presses} program=${c.snapshot.value.program} state=${c.snapshot.value.state}"
+            }
+            when (interrupt) {
+                "emergency" -> {
+                    assertTrue(c.emergencyStop().ok)
+                    assertTrue(waitFor { t.off })
+                }
+                "cancel" -> {
+                    assertTrue(c.cancelProgram().ok)
+                    assertTrue(waitFor(18.0) { t.level == 3 && c.snapshot.value.program?.finishing == null })
+                }
+                else -> assertTrue(waitFor { c.snapshot.value.state?.mode == "temperature" })
+            }
+            kotlinx.coroutines.delay(1500)
+            assertEquals(if (interrupt == "cancel") listOf(3, 4) else listOf(3), t.presses)
+            assertEquals(if (interrupt == "emergency") 1 else 0, t.stops)
         }
     }
 
@@ -145,6 +176,7 @@ class SteppingTest {
             assertTrue(waitFor { c.snapshot.value.link == "reconnecting" })
             assertEquals(5, t.level)
             assertEquals(listOf(3, 4, 5, 6), t.presses)
+            assertFalse(c.connect("AA:BB:CC:DD:EE:01", "Other heater").ok)
             t.failConnect = null
             assertTrue(waitFor(25.0) {
                 c.snapshot.value.fresh && t.level == 3 && c.snapshot.value.program?.finishing == null
