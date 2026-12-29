@@ -4,6 +4,12 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 
 ## [Unreleased]
 
+## [3.4.0-beta.7] - 2026-12-29
+
+### Fixed
+- Identifying a different heater turns off automatic burn-off at startup and shutdown. Reconnecting to the same heater keeps both settings. Switching back requires enabling them again.
+- Turbo duration choices are tied to the current heater and expire when control becomes unavailable. Programme settings stay hidden during reconnection.
+
 ## [3.4.0-beta.6] - 2026-12-29
 
 ### Fixed

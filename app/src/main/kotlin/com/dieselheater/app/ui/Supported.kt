@@ -11,6 +11,9 @@ import com.dieselheater.core.model.Shown
 /** Everything may be commanded, not just Stop (a fault to clear or a password to enter leaves only that). */
 val Snapshot.free: Boolean get() = controllable && stopOnly == null
 
+internal fun Snapshot.canPickTurbo(owner: String?): Boolean =
+    owner != null && owner == device?.address && free && programmesSupported
+
 /** A heater this app can read but not control. */
 val Snapshot.readingsOnly: Boolean get() = caps?.modes?.isEmpty() == true
 
@@ -32,7 +35,7 @@ data class AppRows(
 
 /** With no heater connected they can all be prepared; once one is, only its own are shown. */
 fun appRows(snap: Snapshot): AppRows {
-    val c = snap.caps.takeIf { snap.live } ?: return AppRows(true, true, true, true, true, true)
+    val c = snap.caps.takeIf { snap.live } ?: return AppRows(true, true, true, true, true, snap.link == "idle")
     return AppRows(
         fanOnly = c.fanOptIn, pin = c.credential == "pin", neoPassword = c.credential == "password", address = snap.family == "CBFF",
         clockSync = c.settings.any { it.key == "sync_clock" }, programmes = snap.programmesSupported,

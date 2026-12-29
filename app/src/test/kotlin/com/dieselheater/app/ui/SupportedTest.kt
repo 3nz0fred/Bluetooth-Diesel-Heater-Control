@@ -39,6 +39,18 @@ class SupportedTest {
     }
 
     private val sync = SettingSpec("sync_clock", "Heater clock", "action")
+    @Test
+    fun turbo_choice_belongs_to_one_live_heater() {
+        val s = with("AA55", Capabilities(listOf("level"))).copy(
+            device = com.dieselheater.core.controller.DeviceRef("A", "Heater"))
+        assertTrue(s.canPickTurbo("A"))
+        assertFalse(s.canPickTurbo("B"))
+        for (unavailable in listOf(s.copy(link = "reconnecting"), s.copy(fresh = false),
+            s.copy(stopOnly = "restricted"), s.copy(controlsLocked = "locked"), s.copy(programmeEligibility = false))) {
+            assertFalse(unavailable.canPickTurbo("A"))
+            assertFalse(appRows(unavailable).programmes)
+        }
+    }
     private fun with(family: String, caps: Capabilities) = snap(link = "connected", phase = "running").copy(family = family, caps = caps)
 
     @Test

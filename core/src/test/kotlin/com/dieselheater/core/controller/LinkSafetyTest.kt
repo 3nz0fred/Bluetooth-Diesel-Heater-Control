@@ -13,6 +13,30 @@ import org.junit.jupiter.api.Test
 /** The link and the owed stop: what must hold when Bluetooth drops at the worst moment. */
 class LinkSafetyTest {
     @Test
+    fun automatic_burn_settings_do_not_follow_same_name_heater() = ctest { r ->
+        val a = r.fake()
+        val b = r.fake().apply { sample = AA55_OFF }
+        var saved: Pair<Boolean, Boolean>? = null
+        val c = r.controller({ if (it == ADDR) a else b },
+            cfg + mapOf("last_device" to ADDR, "burn_off_on_start" to true, "burn_off_on_stop" to true),
+            saveConfig = { saved = it.burnOffOnStart to it.burnOffOnStop })
+        c.connect(ADDR, "Heater")
+        assertTrue(waitFor { c.snap().fresh && c.snap().link == "connected" })
+        assertEquals(true to true, saved)
+        assertTrue(c.connect("B", "Heater").ok)
+        assertTrue(waitFor { c.snap().device?.address == "B" && c.snap().state?.phase == "standby" })
+        delay(1500)
+        b.sample = AA55_SAMPLE
+        assertTrue(waitFor { c.snap().state?.phase == "running" })
+        delay(500)
+        assertFalse(b.wrote(build(4, 10)))
+        assertTrue(c.stopHeater().ok)
+        assertTrue(b.wrote(stop))
+        assertFalse(b.wrote(build(4, 10)))
+        assertEquals(false to false, saved)
+    }
+
+    @Test
     fun pending_restore_survives_disconnect_until_original_confirms() = ctest { r ->
         val a = r.fake()
         val b = r.fake()

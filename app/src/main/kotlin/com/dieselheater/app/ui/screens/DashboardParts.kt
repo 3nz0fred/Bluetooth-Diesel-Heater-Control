@@ -67,6 +67,7 @@ import com.dieselheater.core.usage.FUEL_PROFILES
 import com.dieselheater.app.ui.int
 import com.dieselheater.app.ui.isOn
 import com.dieselheater.app.ui.controllable
+import com.dieselheater.app.ui.canPickTurbo
 import com.dieselheater.app.ui.free
 import com.dieselheater.app.ui.hasLevel
 import com.dieselheater.app.ui.readingsOnly
@@ -236,7 +237,7 @@ internal fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: In
     val blocked = emergency || shutdown || pendingPower != null || priming ||
         s.phase in setOf("cooldown", "ventilation", "priming", "shutting_down", "cleaning", "waiting") ||
         s.mode == "start_stop"
-    var turboSheet by rememberSaveable { mutableStateOf(false) }
+    var turboOwner by rememberSaveable { mutableStateOf<String?>(null) }
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val power = Modifier.weight(1.4f).testTag("power_button")
@@ -251,7 +252,7 @@ internal fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: In
             turboOn -> TapButton(
                 "End turbo" + (prog?.remainingS?.let { " " + clock(it) } ?: ""), quick.testTag("turbo_button"), enabled = live, kind = ActionKind.Turbo,
             ) { vm.cancelProgram("end turbo") }
-            on -> TapButton("⚡ Turbo", quick.testTag("turbo_button"), enabled = free && !blocked, kind = ActionKind.Turbo) { turboSheet = true }
+            on -> TapButton("⚡ Turbo", quick.testTag("turbo_button"), enabled = free && !blocked, kind = ActionKind.Turbo) { turboOwner = snap.device?.address }
             else -> HoldButton("⚡ Turbo", quick.testTag("turbo_button"), enabled = free && !blocked, kind = ActionKind.Turbo) { vm.turbo(null) }
         }
         if (snap.programmesSupported || burnOn) when {
@@ -297,10 +298,12 @@ internal fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: In
     )
     // The sheet is only for a running heater. If the heater stopped while it was open (panel, fault, end of the shutdown),
     // close it: a tap on "30 minutes" would otherwise start the heater at full power without the hold.
-    LaunchedEffect(on, snap.programmesSupported) { if (!on || !snap.programmesSupported) turboSheet = false }
-    if (turboSheet && on && snap.programmesSupported) TurboSheet(onDismiss = { turboSheet = false }, onPick = { minutes ->
-        turboSheet = false
-        if (on) vm.turbo(minutes)
+    val canPick = on && !blocked && !turboOn && snap.canPickTurbo(turboOwner)
+    LaunchedEffect(canPick) { if (!canPick) turboOwner = null }
+    if (canPick) TurboSheet(onDismiss = { turboOwner = null }, onPick = { minutes ->
+        val owner = turboOwner
+        turboOwner = null
+        if (vm.snapshot.value.canPickTurbo(owner)) vm.turbo(minutes)
     })
 }
 

@@ -242,6 +242,7 @@ class HeaterController(
     private var devices: List<DeviceInfo> = emptyList()
     private var scanning = false
     private var device: DeviceRef? = null
+    private var burnDevice = config.lastDevice
     private var demo = false
     private var proto: Protocol? = null
     private var transport: Transport? = null
@@ -1576,6 +1577,14 @@ class HeaterController(
                         statusAt = wall()
                         fresh = true
                     }
+                }
+                // Bind automatic burns before the first live status can start a programme.
+                if (!demo) device?.address?.let { address ->
+                    if (burnDevice.isNotEmpty() && burnDevice != address) {
+                        config.set("burn_off_on_start", JsonPrimitive(false))
+                        config.set("burn_off_on_stop", JsonPrimitive(false))
+                    }
+                    burnDevice = address
                 }
                 proto = p
                 publish()

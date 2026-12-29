@@ -601,6 +601,7 @@ private fun ProgrammeSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>
     val minutes = cfg.int("burn_off_minutes", 10)
     val turbo = cfg.int("turbo_minutes", 30)
     SettingsPanel("Programmes") {
+        Note("Connecting to a different heater turns off both automatic burn-off options. Enable them again only if you want them on that heater.")
         Note("Burn-off runs the heater at full power to clear soot. Keep the app open while it runs: if Android stops the app, it puts the heater back to your setting (or stops it, for a shutdown) when it returns.")
         SettingRow("Burn-off length (1–60 min)") {
             Stepper(
