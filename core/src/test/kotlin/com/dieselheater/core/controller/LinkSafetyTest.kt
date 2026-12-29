@@ -13,6 +13,31 @@ import org.junit.jupiter.api.Test
 /** The link and the owed stop: what must hold when Bluetooth drops at the worst moment. */
 class LinkSafetyTest {
     @Test
+    fun stale_actions_cannot_target_another_heater() = ctest { r ->
+        val a = r.fake()
+        val b = r.fake()
+        val c = r.controller({ if (it == ADDR) a else b }, cfg)
+        c.connect(ADDR, "Heater")
+        assertTrue(waitFor { c.snap().fresh })
+        val owner = c.snap().device!!.address
+        c.connect("B", "Heater")
+        assertTrue(waitFor { c.snap().device?.address == "B" && c.snap().link == "connected" && c.snap().fresh })
+        val mark = b.writes.size
+        assertFalse(c.forHeater(owner) { it.turbo(5.0) }.ok)
+        assertFalse(c.forHeater(owner) { it.burnOffNow() }.ok)
+        assertFalse(c.forHeater(owner) { it.stopHeater() }.ok)
+        assertFalse(c.forHeater(owner) { it.emergencyStop() }.ok)
+        assertFalse(c.forHeater(owner) { it.cancelProgram() }.ok)
+        assertFalse(c.forHeater(owner) { it.setTemp(21.0) }.ok)
+        assertFalse(c.forHeater(owner) { it.disconnect() }.ok)
+        assertFalse(c.forHeater(null) { it.stopHeater() }.ok)
+        assertEquals(mark, b.writes.size)
+        assertEquals("B", c.snap().device?.address)
+        assertTrue(c.forHeater("B") { it.stopHeater() }.ok)
+        assertTrue(b.wrote(stop, mark))
+    }
+
+    @Test
     fun automatic_burn_settings_do_not_follow_same_name_heater() = ctest { r ->
         val a = r.fake()
         val b = r.fake().apply { sample = AA55_OFF }

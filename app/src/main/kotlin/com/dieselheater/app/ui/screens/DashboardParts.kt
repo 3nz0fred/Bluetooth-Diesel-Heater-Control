@@ -217,6 +217,14 @@ internal fun ExtraReadings(snap: Snapshot, labelled: Boolean, small: Boolean) {
  */
 @Composable
 internal fun ActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: Int, burnMinutes: Int) {
+    // Dispose pointer holds and accessibility callbacks when the active heater changes.
+    androidx.compose.runtime.key(snap.device?.address, snap.link) {
+        HeaterActionButtons(vm, snap, turboMinutes, burnMinutes)
+    }
+}
+
+@Composable
+private fun HeaterActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinutes: Int, burnMinutes: Int) {
     val t = LocalHeaterTokens.current
     val s = snap.state ?: return
     if (snap.readingsOnly) return

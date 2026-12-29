@@ -20,6 +20,8 @@ data class NotificationModel(
     val progress: Pair<Int, Int>?,
     val actions: List<NotifAction>,
     val endsAtMs: Long? = null,
+    val owner: String? = null,
+    val buttonId: String? = null,
 )
 
 /** A new end time within this of the shown one is the same end (rounding of the snapshot's clocks). */
@@ -138,6 +140,21 @@ private fun stateText(s: Snapshot): String {
 
 /** The ongoing notification for [s] at [nowMs] (the service re-posts it when this changes). */
 fun notificationModel(s: Snapshot, nowMs: Long = System.currentTimeMillis()): NotificationModel {
+    val model = describeNotification(s, nowMs)
+    val actions = if (s.controlsLocked != null) model.actions.filterNot {
+        it == NotifAction.STOP || it == NotifAction.EMERGENCY_STOP
+    } else model.actions
+    return model.copy(owner = s.device?.address, actions = actions)
+}
+
+/** Opaque Intent identity keeps the address out of Android's intent descriptions. */
+internal fun NotificationModel.bindButtons(previous: NotificationModel?): NotificationModel =
+    copy(buttonId = previous?.takeIf { it.owner == owner }?.buttonId ?: java.util.UUID.randomUUID().toString())
+
+internal fun NotificationModel.accepts(id: String?, action: NotifAction): Boolean =
+    id != null && id == buttonId && action in actions
+
+private fun describeNotification(s: Snapshot, nowMs: Long): NotificationModel {
     val title = s.device?.name?.takeIf { it.isNotBlank() } ?: NOTIFICATION_APP_TITLE
     val progress = progressOf(s.program)
     val endsAtMs = endsAt(s.program, nowMs)

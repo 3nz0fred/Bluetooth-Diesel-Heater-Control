@@ -5,6 +5,27 @@ import org.junit.jupiter.api.Test
 
 class NotificationModelTest {
     @Test
+    fun same_name_switch_requires_new_notification_buttons() {
+        val a = snap(device = com.dieselheater.core.controller.DeviceRef("A", "Heater"))
+        val b = snap(device = com.dieselheater.core.controller.DeviceRef("B", "Heater"))
+        assertNotEquals(notificationModel(a), stabilised(notificationModel(b), notificationModel(a)))
+        for (state in listOf(a, a.copy(exitPending = true), snap(phase = "off", device = a.device))) {
+            val first = notificationModel(state).bindButtons(null)
+            val same = notificationModel(state).bindButtons(first)
+            val second = notificationModel(state.copy(device = b.device)).bindButtons(same)
+            for (action in first.actions) {
+                assertTrue(same.accepts(first.buttonId, action))
+                assertFalse(second.accepts(first.buttonId, action))
+                assertFalse(second.accepts(null, action))
+                assertFalse(notificationModel(state).bindButtons(second).accepts(first.buttonId, action))
+            }
+        }
+        assertTrue(notificationModel(a.copy(controlsLocked = "read only")).actions.isEmpty())
+        assertEquals(listOf(NotifAction.STOP, NotifAction.EMERGENCY_STOP),
+            notificationModel(a.copy(stopOnly = "restricted")).actions)
+    }
+
+    @Test
     fun `no_start_action_ever`() {
         assertTrue(NotifAction.entries.none { "START" in it.name })
         val all = listOf(

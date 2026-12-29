@@ -992,6 +992,14 @@ class HeaterController(
     // ------------------------------------------------------------------ internals
     private suspend fun <T> onLoop(block: suspend CoroutineScope.() -> T): T = withContext(dispatcher, block)
 
+    /** Check the originating screen or notification on the same dispatcher that starts the command. */
+    suspend fun forHeater(address: String?, action: suspend (HeaterController) -> CmdResult): CmdResult = onLoop {
+        if (address.isNullOrBlank() || address != device?.address) {
+            return@onLoop CmdResult(false, "The heater changed. Check the current heater and try again.")
+        }
+        action(this@HeaterController)
+    }
+
     /**
      * Waits up to [timeoutS] for a job that must not be abandoned with its caller (Python's
      * `fut.result(timeout)` without a cancel): the job keeps running after a timeout. Returns the

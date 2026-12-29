@@ -219,6 +219,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             snapshot.collect { s ->
                 val key = s.device?.address
+                if (key != lastDevice || !s.free) discardDraft()
                 if (key != null && key != lastDevice) pending.clear()      // a different heater: nothing pending carries over
                 if ((key != null && key != lastDevice) || (s.link == "connected" && lastLink != "connected")) {
                     service.value?.let { svc ->
@@ -294,10 +295,14 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         pendValue: Any? = null,
         pendLabel: String = what,
         onOk: ((CmdResult) -> Unit)? = null,
+        owner: String? = snapshot.value.device?.address,
         block: suspend (HeaterController) -> CmdResult,
     ): Job = viewModelScope.launch {
         if (pendKey != null && pendValue != null) pending[pendKey] = PendingChange(pendValue, now(), pendLabel)
-        val res = call(block)
+        val res = call { controller ->
+            if (owner == null && controller.snapshot.value.device == null) block(controller)
+            else controller.forHeater(owner, block)
+        }
         if (!res.ok) {
             if (pendKey != null) pending.remove(pendKey)
             // the emergency stop's own message says what happened; the command it cancelled must not cover that up
@@ -582,14 +587,17 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** The target's - / + buttons: one display step, sent 600 ms after the last press (app.js `nudgeTarget`). */
     fun nudgeTarget(dir: Int) {
-        val s = snapshot.value.state ?: return
+        val current = snapshot.value
+        val owner = current.device?.address ?: return
+        val s = current.state ?: return
         val base = targetDraft ?: (pending["temp"]?.value as? Double) ?: s.setTemp ?: 20.0
         val next = DialMath.clamp(DialMath.nudge(base, dir, tempUnit()), tempRange())
         targetDraft = next
         draftJob?.cancel()
         draftJob = viewModelScope.launch {
             delay(600)
-            sendTarget(next)
+            val latest = snapshot.value
+            if (owner == latest.device?.address && latest.free) sendTarget(next) else discardDraft()
         }
     }
 

@@ -115,7 +115,7 @@ class HeaterService : Service() {
 
     private fun refreshOngoing() {
         if (destroyed || !foreground) return
-        val model = notificationModel(controller.snapshot.value)
+        val model = notificationModel(controller.snapshot.value).bindButtons(lastModel)
         lastModel = model
         try {
             // a notification keeps the channel it was first posted on: post it again, from scratch
@@ -249,23 +249,32 @@ class HeaterService : Service() {
                     }
                 }
             }
-            ACTION_STOP -> perform("Stop") {
+            ACTION_STOP -> perform(intent.identifier, NotifAction.STOP, "Stop") {
                 // a second tap during the shutdown burn-off means "stop now" (as in the app)
                 controller.stopHeater(skipBurnOff = controller.snapshot.value.program?.program == "shutdown")
             }
-            ACTION_EMERGENCY_STOP -> perform("Emergency stop") { controller.emergencyStop() }
-            ACTION_DISCONNECT -> perform("Disconnect") { controller.disconnect() }
-            ACTION_ABANDON -> perform("Abandon") { _leftInBackground.value = false; controller.abandonExit(); CmdResult(true) }
+            ACTION_EMERGENCY_STOP -> perform(intent.identifier, NotifAction.EMERGENCY_STOP, "Emergency stop") { controller.emergencyStop() }
+            ACTION_DISCONNECT -> perform(intent.identifier, NotifAction.DISCONNECT, "Disconnect") { controller.disconnect() }
+            ACTION_ABANDON -> perform(intent.identifier, NotifAction.ABANDON, "Abandon") {
+                _leftInBackground.value = false
+                controller.abandonExit()
+                CmdResult(true)
+            }
         }
         if (!foreground) stopWhenIdle()                  // a stray button press on a service that isn't running
         return if (foreground) START_STICKY else START_NOT_STICKY
     }
 
     /** A notification button: runs on the controller without blocking the main thread; a refusal is shown. */
-    private fun perform(label: String, block: suspend () -> CmdResult) {
+    private fun perform(id: String?, action: NotifAction, label: String, block: suspend () -> CmdResult) {
+        val shown = lastModel
         work.launch {
             val r = try {
-                block()
+                val stale = CmdResult(false, "This notification is out of date. Check the heater in the app.")
+                if (shown == null || !shown.accepts(id, action)) stale
+                else controller.forHeater(shown.owner) {
+                    if (action in notificationModel(it.snapshot.value).actions) block() else stale
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -373,7 +382,7 @@ class HeaterService : Service() {
             return false
         }
         return try {
-            val model = notificationModel(controller.snapshot.value)
+            val model = notificationModel(controller.snapshot.value).bindButtons(lastModel)
             lastModel = model
             startForeground(Notifications.ONGOING_ID, Notifications.ongoing(this, model, quietStatus), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             foreground = true
@@ -464,7 +473,7 @@ class HeaterService : Service() {
         }
         wake.set(shouldHoldWakeLock(s))
         if (foreground) {
-            val model = stabilised(notificationModel(s), lastModel)
+            val model = stabilised(notificationModel(s).bindButtons(lastModel), lastModel)
             if (model != lastModel) {
                 lastModel = model
                 Notifications.updateOngoing(this, model, quietStatus)

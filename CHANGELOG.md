@@ -4,6 +4,12 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 
 ## [Unreleased]
 
+## [3.4.0-beta.8] - 2026-12-29
+
+### Fixed
+- Ongoing notification buttons now belong to the heater that displayed them. Outdated actions are refused, including when two heaters have the same name.
+- Switching heaters cancels pending temperature edits and button holds. Dashboard commands check the intended heater again when dispatched.
+
 ## [3.4.0-beta.7] - 2026-12-29
 
 ### Fixed
