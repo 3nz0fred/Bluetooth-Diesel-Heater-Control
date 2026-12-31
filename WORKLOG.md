@@ -75,3 +75,9 @@ is in [docs/plans/ledger.md](docs/plans/ledger.md); the design and plan are in [
 Published the [signed APK](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.8) from e31dbba (build 34). All 9,362 unit tests passed. Earlier emulator tests covered stale Stop, Emergency Stop and Disconnect buttons in demo sessions. Physical verification remains open.
 
 GitHub and local APK SHA-256 matched `14aa05b4a98d8220a2f05a9b70726f08e4e19380f740e57f7d4dd1967311f493`. Stable remains 3.3.0. See the [shared handover](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/blob/feature/beta/docs/compatibility-handoff.md).
+
+## 2026-12-31 | 3.4.0-beta.10
+
+Published the [signed APK](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.10) from 391c5d0 (build 35). There was no beta.9. All 9,473 unit tests and 76 emulator tests passed, and it installed over beta.8 on an emulator. Physical verification remains open.
+
+GitHub and local APK SHA-256 matched `c0bb7f6908486216682fcdd2d8e15f3ca85f71fd4e8667f19e077932c7c2c2db`. Stable remains 3.3.0.
