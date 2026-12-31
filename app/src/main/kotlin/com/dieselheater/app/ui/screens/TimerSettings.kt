@@ -109,11 +109,11 @@ private fun TimerRow(spec: TimerSpec, timer: Timer, i: Int, unit: String, snap: 
             }
             if (spec.modes.isNotEmpty()) {
                 Labelled("Mode") {
-                    PickButton("$name mode", spec.modes.mapIndexed { n, m -> n to modeName(m) }, timer.mode?.let { spec.modes.indexOf(it) }, "${tag}_mode") {
+                    PickButton("$name mode", spec.modes.mapIndexed { n, m -> n to modeName(m) }.filter { (n) -> spec.modes[n].let { it !in spec.kept || it == timer.mode } }, timer.mode?.let { spec.modes.indexOf(it) }, "${tag}_mode") {
                         onChange(timer.copy(mode = spec.modes[it], value = if (spec.modes[it] == "boost") 11 else null))
                     }
                 }
-                timer.mode?.takeIf { it != "boost" }?.let { ValueField(it, timer.value, unit, snap, name, tag) { v -> onChange(timer.copy(value = v)) } }
+                timer.mode?.takeIf { it != "boost" && it != "other" }?.let { ValueField(it, timer.value, unit, snap, name, tag) { v -> onChange(timer.copy(value = v)) } }
             }
         }
         if (spec.chooseDays) {
@@ -141,14 +141,14 @@ private fun Labelled(label: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun TimeField(shown: Shown, label: String, title: String, value: Int, step: Int, tag: String, onPick: (Int) -> Unit) {
-    var open by rememberSaveable(tag) { mutableStateOf(false) }
+    var open by rememberSaveable(LocalHeaterAddress.current, tag) { mutableStateOf(false) }
     Labelled(label) { ValueButton(shown.time(value), tag, true) { open = true } }
     if (open) TimeDialog(title, value, shown.clock12h, onPick = { open = false; onPick(toStep(it, step)) }, onDismiss = { open = false })
 }
 
 @Composable
 private fun PickButton(title: String, options: List<Pair<Int, String>>, selected: Int?, tag: String, onPick: (Int) -> Unit) {
-    var open by rememberSaveable(tag) { mutableStateOf(false) }
+    var open by rememberSaveable(LocalHeaterAddress.current, tag) { mutableStateOf(false) }
     ValueButton(options.firstOrNull { it.first == selected }?.second ?: "Choose", tag, true) { open = true }
     if (open) ChoiceSheet(title, options, selected, onPick = { open = false; onPick(it) }, onDismiss = { open = false })
 }

@@ -164,7 +164,7 @@ class UsageTrackerTest {
         val a2 = UsageTracker(store, "A")
         val b2 = UsageTracker(store, "B")
         assertEquals(10.0, a2.snapshot().totalRunS)
-        assertEquals(0.0, a2.snapshot().sessionRunS)
+        assertEquals(10.0, a2.snapshot().sessionRunS)     // the last burn, until the heater lights again
         assertEquals(5.0, a2.snapshot().tankL)
         assertEquals(40.0, b2.snapshot().tankL)
         assertEquals(0.0, b2.snapshot().totalRunS)
@@ -336,5 +336,71 @@ class UsageTrackerTest {
         for (sec in 0..600 step 10) t.update(run(8).also { it.mode = "ventilation" }, sec.toDouble())
         val s = t.snapshot()
         assertEquals(listOf(s.tankL, 0.0, 0.0), listOf(s.fuelLeftL, s.totalRunS, s.sootPct))
+    }
+
+    // Heating time follows the burn, not the connection (tests/test_usage.py).
+    private fun UsageTracker.burn() = snapshot().let { it.sessionRunS to it.sessionEst }
+
+    @Test
+    fun `heating time starts again at the next ignition`() {
+        val t = UsageTracker(null, "a")
+        listOf(idle(), run(), run(), HeaterState(phase = "cooldown"), idle()).forEachIndexed { i, s -> t.update(s, i * 10.0) }
+        assertEquals(20.0 to false, t.burn())
+        t.update(HeaterState(phase = "ignition"), 50.0)
+        t.update(run(), 60.0)
+        assertEquals(10.0 to false, t.burn())
+        assertEquals(30.0, t.snapshot().totalRunS)
+    }
+
+    @Test
+    fun `heating time survives closing and reopening the app`() {
+        val store = MemoryUsageStore()
+        val a = UsageTracker(store, "A")
+        a.update(idle(), 5.0, wall = 1000.0)
+        a.update(run(), 10.0, wall = 1005.0)
+        a.update(run(), 20.0, wall = 1015.0)
+        a.save()
+        val b = UsageTracker(store, "A")
+        b.update(run(), 3.0, wall = 1315.0)
+        assertEquals(315.0 to true, b.burn())
+        b.update(run(), 13.0, wall = 1325.0)
+        assertEquals(325.0 to true, b.burn())
+        assertEquals(25.0, b.snapshot().totalRunS)
+    }
+
+    @Test
+    fun `the end of a burn is saved at once`() {
+        val store = MemoryUsageStore()
+        val a = UsageTracker(store, "A")
+        a.update(idle(), 0.0, wall = 1000.0)
+        a.update(run(), 10.0, wall = 1010.0)
+        a.update(idle(), 12.0, wall = 1012.0)
+        val b = UsageTracker(store, "A")
+        b.update(run(), 0.0, wall = 5000.0)
+        assertEquals(0.0 to true, b.burn())
+    }
+
+    @Test
+    fun `a day old or backwards clock gap is never added`() {
+        val store = MemoryUsageStore()
+        val a = UsageTracker(store, "A")
+        a.update(idle(), 0.0, wall = 100_000.0)
+        a.update(run(), 10.0, wall = 100_010.0)
+        a.save()
+        val text = store.text
+        fun reopened(wall: Double) = UsageTracker(MemoryUsageStore(text), "A").also { it.update(run(), 0.0, wall = wall) }.burn()
+        assertEquals(0.0 to true, reopened(100_010.0 + 25 * 3600))
+        assertEquals(10.0 to true, reopened(50_000.0))
+        assertEquals(18.0 to false, reopened(100_018.0))
+    }
+
+    @Test
+    fun `a damaged burn record is ignored`() {
+        for (bad in listOf("\"x\"", "[]", "{\"run_s\": \"9\"}", "{\"run_s\": -5, \"at\": 1, \"on\": true, \"est\": false}",
+            "{\"run_s\": 5, \"at\": null, \"on\": true, \"est\": false}", "{\"run_s\": 5, \"at\": 1, \"on\": 1, \"est\": false}")) {
+            val t = UsageTracker(MemoryUsageStore("{\"A\": {\"total_run_s\": 50, \"burn\": $bad}}"), "A")
+            assertEquals(0.0 to false, t.burn(), bad)
+            assertEquals(50.0, t.snapshot().totalRunS)
+        }
     }
 }

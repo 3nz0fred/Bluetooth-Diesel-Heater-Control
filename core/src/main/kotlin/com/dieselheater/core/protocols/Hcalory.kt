@@ -250,8 +250,8 @@ open class HcaloryProtocol(protected val clock: WallClock = SystemWallClock) : P
         } else if (type == FUEL_USED && frame.size >= 19) {
             val minutes = (frame.u(12) shl 16) or (frame.u(13) shl 8) or frame.u(14)
             val litres = (frame.u(15) shl 8) or frame.u(16)
-            state.info["Fuel used"] = String.format(java.util.Locale.ROOT, "%.2f L", litres + frame.u(17) / 100.0)
-            state.info["Heating time (heater)"] = "${minutes / 60} h ${minutes % 60} min"
+            state.info["Fuel used this run"] = String.format(java.util.Locale.ROOT, "%.2f L", litres + frame.u(17) / 100.0)
+            state.info["Heating time this run (heater)"] = "${minutes / 60} h ${minutes % 60} min"
         } else if (type == VERSION && frame.size >= 16) {
             state.info["Firmware"] = (12..14).joinToString(".") { frame.u(it).toString() }
         }
@@ -449,8 +449,19 @@ open class Hcalory2Protocol(pin: Int = 1234, clock: WallClock = SystemWallClock)
 
     override fun dayMask(t: Timer): Int = (t.days shr 6 and 1 shl 7) or (0..5).sumOf { d -> t.days shr d and 1 shl (6 - d) }
 
+    private var ran = false                 // heating at the last status: its run figures still change
+
+    override fun ask() {
+        super.ask()
+        val heating = state.phase in HEATING
+        if ("Fuel used this run" in state.info && if (heating) statuses % REFRESH_EVERY == 0 else ran) {
+            pending.add(buildHcaloryFrame(0x0614, ByteArray(1)))
+        }
+        ran = heating
+    }
+
     override fun unanswered(): List<ByteArray> = super.unanswered() +
-        (if (!extras || "Fuel used" in state.info) emptyList() else listOf(buildHcaloryFrame(0x0614, ByteArray(1)))) +
+        (if (!extras || "Fuel used this run" in state.info) emptyList() else listOf(buildHcaloryFrame(0x0614, ByteArray(1)))) +
         (if (!extras || "Firmware" in state.info) emptyList() else listOf(buildHcaloryFrame(0x0639, ByteArray(1)))) +
         (if (hasScenes && state.scenes == null) listOf(sceneQuery()) else emptyList())
 

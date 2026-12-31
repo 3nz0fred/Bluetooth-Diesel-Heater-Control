@@ -319,7 +319,7 @@ class HeaterService : Service() {
                     leaveWaiting = false
                     if (leaveEndsProgramme(stay, mode, s)) _endingHint.value = true
                     markLeft(s)
-                    if (controller.exit() == ExitOutcome.DONE) stopWhenIdle()
+                    if (controller.exit("the app left the screen") == ExitOutcome.DONE) stopWhenIdle()
                 }
                 BackgroundAction.DISCONNECT_NOW -> {
                     leaveWaiting = false

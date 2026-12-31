@@ -702,8 +702,8 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** Give the heater a new PIN: null when it took it, else why not. It is finished even if the screen is left. */
-    suspend fun changePinNow(pin: String): String? = viewModelScope.async {
-        val r = call { it.changePin(pin) }
+    suspend fun changePinNow(pin: String, owner: String?): String? = viewModelScope.async {
+        val r = call { c -> c.forHeater(owner) { it.changePin(pin) } }
         refreshConfig()
         if (r.ok) {
             message("The heater took the new PIN.")
@@ -711,9 +711,9 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         } else r.error ?: "No response."
     }.await()
 
-    fun factoryReset() {
+    fun factoryReset(owner: String?) {
         viewModelScope.launch {
-            val r = call { it.factoryReset() }
+            val r = call { c -> c.forHeater(owner) { it.factoryReset() } }
             refreshConfig()
             if (r.ok) message("The heater has been reset.") else message("Couldn't reset the heater: ${r.error ?: "no response"}", error = true)
         }
@@ -740,7 +740,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         val sent = timerDraft ?: return
         viewModelScope.launch {
             if (snapshot.value.device?.address != sent.address) return@launch
-            val res = call { it.setTimers(sent.items) }
+            val res = call { c -> c.forHeater(sent.address) { it.setTimers(sent.items) } }
             if (!res.ok) return@launch message("Couldn't save the timers: ${res.error ?: "no response"}", error = true)
             message("Timers sent to the heater.")
             if (timerDraft != sent) return@launch
@@ -823,6 +823,7 @@ fun modeName(mode: String): String = when (mode) {
     "start_stop" -> "Auto start/stop"
     "cleaning" -> "Clean-out"
     "smart" -> "Smart"
+    "other" -> "As set on the heater"
     else -> mode
 }
 

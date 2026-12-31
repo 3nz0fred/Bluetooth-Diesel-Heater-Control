@@ -143,6 +143,28 @@ class SupportedScreensTest {
         assertEquals(false, has("setting_sync_clock"))
     }
 
+    /** The same make at another address: what was being asked about the first heater must not be answered for the second. */
+    private fun switchHeater() {
+        shown = shown!!.copy(device = shown!!.device!!.copy(address = "AA:BB:CC:DD:EE:01"))
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun an_open_question_closes_when_the_heater_changes() {
+        fun check(heater: String, page: Boolean, open: String, dialog: String) {
+            show(heater, page)
+            if (open.startsWith("setting_neo")) rule.onNodeWithTag("installer_settings").performScrollTo().performClick()
+            rule.onNodeWithTag(open).performScrollTo().performClick()
+            assertEquals("$open opens", true, has(dialog))
+            switchHeater()
+            assertEquals("$open closes", false, has(dialog))
+        }
+        check("v21", true, "factory_reset", "ask_yes")
+        check("v21", true, "change_pin", "pin_new")
+        check("neo", true, "setting_neo_pump_max_plus", "ask_yes")
+        check("fdik", false, "fuel_pump_button", "ask_yes")
+    }
+
     /** Every setting of every heater is on the page, has its place elsewhere, or waits for its switch. */
     @Test
     fun no_heater_loses_a_setting() {

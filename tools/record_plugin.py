@@ -221,7 +221,7 @@ CODEC_METHODS = ("status_request", "handshake", "take_pending", "parse", "cmd_po
                  "cmd_mode", "cmd_level", "cmd_temp", "cmd_setting", "cmd_timers", "note_step_limit", "capabilities",
                  "try_pin", "cmd_factory_reset", "cmd_scene")
 SHOW = {"units": "us"}
-CTOR_KEYS = {"AA": ("pin", "allow_ventilation"), "CBFF": ("pin", "mac"),
+CTOR_KEYS = {"AA": ("pin", "allow_ventilation"), "CBFF": ("pin", "mac", "allow_ventilation"),
              "NEO": ("password",), "ABBA": (),
              "HCALORY": (), "HCALORY2": ("pin",), "HCALORY12": ("pin",), "FDIK": (), "HEATGENIE": (), "CRONUS": ()}
 _ORIG_CAPS = {}

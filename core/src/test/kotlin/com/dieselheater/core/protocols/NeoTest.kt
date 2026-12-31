@@ -225,4 +225,25 @@ class NeoTest {
         assertNull(p.state.info["Tank"])
         assertEquals(5 to 35, p.capabilities().tempRange)
     }
+
+    private fun NeoProtocol.pump(state: Int, tenths: Int): Pair<String?, Boolean?> {
+        assertTrue(parse(status5a25(state = state).also { it[16] = tenths.toByte() }))
+        return this.state.info["Fuel pump"] to this.state.pumpOn
+    }
+
+    @Test
+    fun `a board that never reports its pump is not called off`() {
+        val p = NeoProtocol()
+        assertEquals("0.0 Hz" to false, p.pump(0, 0))
+        assertEquals("0.0 Hz" to false, p.pump(3, 0))            // ignition: the glow plug goes first
+        assertEquals("Not reported" to null, p.pump(5, 0))       // a Sunster HTB1 sends 0 for the whole burn
+        assertEquals("0.0 Hz" to false, p.pump(6, 0))
+    }
+
+    @Test
+    fun `a board that reports its pump is believed at zero too`() {
+        val p = NeoProtocol()
+        assertEquals("2.3 Hz" to true, p.pump(5, 23))
+        assertEquals("0.0 Hz" to false, p.pump(5, 0))
+    }
 }

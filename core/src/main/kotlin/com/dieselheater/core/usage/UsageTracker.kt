@@ -11,6 +11,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 private const val MAX_GAP_S = 15.0
+private const val MAX_UNSEEN_S = 24 * 3600.0     // a longer unseen stretch is not taken for the same burn
 private const val SAVE_EVERY_S = 30.0
 private const val CLEAR_PCT_H = 180.0     // soot cleared per hour at full power (an assumption, like all soot figures: no heater measures it)
 private const val MIN_CALIBRATION_L = 1.0
@@ -64,6 +65,8 @@ data class UsageSnapshot(
     @SerialName("soot_due") val sootDue: Boolean = false,
     /** False when the user turned the estimates off: the tank shows full and the burner clean. */
     val tracking: Boolean = true,
+    /** Part of the heating time was not seen (app closed, out of range). */
+    @SerialName("session_est") val sessionEst: Boolean = false,
 )
 
 /** Run-time tracking and fuel estimation (the heater has no fuel sensor). Port of `usage.py`. */
@@ -74,7 +77,11 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
     }
 
     var totalRunS = 0.0; private set
+    /** This burn, or the last one while the heater is off. */
     var sessionRunS = 0.0; private set
+    var sessionEst = false; private set
+    private var burnOn = false                 // heating when last seen,
+    private var burnAt: Double? = null         // and when that was (wall clock: it outlives the process)
     var tankL: Double? = null; private set
     var fuelLeftL: Double? = null; private set
     var lphMin = LPH_MIN_DEFAULT; private set
@@ -130,6 +137,20 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         val ft = (rec["fuel_type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         fuelType = if (ft != null && ft in FUEL_PROFILES) ft else "diesel"
         sootPct = clamp(num("soot_pct") ?: 0.0, 0.0, 100.0)
+        (rec["burn"] as? JsonObject)?.let { b ->
+            fun number(key: String) = (b[key] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toDoubleOrNull()?.takeIf { it.isFinite() }
+            fun flag(key: String) = (b[key] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
+            val run = number("run_s")
+            val at = number("at")
+            val on = flag("on")
+            val est = flag("est")
+            if (run != null && run >= 0 && at != null && on != null && est != null) {
+                sessionRunS = run
+                burnAt = at
+                burnOn = on
+                sessionEst = est
+            }
+        }
         val c = (rec["clock_set"] as? JsonArray)?.map { it as? JsonPrimitive }
         if (c != null && c.size == 2 && c.none { it == null || it.isString }) {
             val minutes = c[0]!!.content.toIntOrNull()?.takeIf { it in 0 until 1440 }
@@ -157,6 +178,10 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
                 "fuel_type" to JsonPrimitive(fuelType),
                 "soot_pct" to JsonPrimitive(sootPct),
             )
+            burnAt?.let { at ->
+                rec["burn"] = JsonObject(linkedMapOf("run_s" to JsonPrimitive(sessionRunS), "at" to JsonPrimitive(at),
+                    "on" to JsonPrimitive(burnOn), "est" to JsonPrimitive(sessionEst)))
+            }
             clockSet?.let { (m, at) -> rec["clock_set"] = JsonArray(listOf(JsonPrimitive(m), JsonPrimitive(at))) }
             timers?.let { list -> rec["timers"] = JsonArray(list.map { Json.encodeToJsonElement(TimerRecord.serializer(), TimerRecord(it)) }) }
             data[deviceKey] = JsonObject(rec)
@@ -174,9 +199,10 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
 
     /**
      * [now] is a monotonic or wall clock reading in seconds (only differences matter). [top]: the heater's highest level;
-     * some have fewer than ten, and theirs is full power too.
+     * some have fewer than ten, and theirs is full power too. [wall]: the time of day, when [now] is a monotonic clock
+     * that starts again with the app.
      */
-    fun update(s: HeaterState, now: Double, burnOffActive: Boolean = false, top: Int = 10, low: Int = 1) {
+    fun update(s: HeaterState, now: Double, burnOffActive: Boolean = false, top: Int = 10, low: Int = 1, wall: Double = now) {
         var dt = lastNow?.let { now - it } ?: 0.0
         if (dt < 0 || dt > MAX_GAP_S) dt = 0.0
         lastNow = now
@@ -191,18 +217,35 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
         val rate = rateFor(level)
         rateLph = rate
 
-        if (s.phase == "running" && s.mode != "ventilation" && dt > 0) {
+        val heating = s.phase == "running" && s.mode != "ventilation"
+        val turned = s.phase != "unknown" && followBurn(heating, dt, wall)
+        if (heating && dt > 0) {
             totalRunS += dt
-            sessionRunS += dt
             if (tracking) burn(level, rate, dt, burnOffActive)
         } else if (s.phase == "cleaning" && dt > 0 && tracking) {
             sootPct = clamp(sootPct - CLEAR_PCT_H * dt / 3600.0, 0.0, 100.0)
         }
 
-        if (lastSave == null || now - lastSave!! >= SAVE_EVERY_S) {
+        if (turned || lastSave == null || now - lastSave!! >= SAVE_EVERY_S) {
             lastSave = now
             save()
         }
+    }
+
+    /** Time this burn from ignition to stop, across closed apps and lost links. True when it began or ended. */
+    private fun followBurn(heating: Boolean, dt: Double, at: Double): Boolean {
+        val was = burnOn
+        val away = burnAt?.takeIf { dt == 0.0 }?.let { at - it } ?: 0.0
+        burnOn = heating
+        burnAt = at
+        if (heating && !was) {                 // a new burn; found already lit, its start is not known
+            sessionRunS = dt
+            sessionEst = dt == 0.0
+        } else if (heating) {
+            if (away > MAX_UNSEEN_S) sessionRunS = 0.0 else sessionRunS += dt + maxOf(0.0, away)
+        }
+        if (was && away !in 0.0..MAX_GAP_S) sessionEst = true       // nobody saw whether it burned all that time
+        return heating != was
     }
 
     private fun burn(level: Double, rate: Double, dt: Double, burnOffActive: Boolean) {
@@ -343,6 +386,7 @@ class UsageTracker(private val store: UsageStore?, val deviceKey: String, var lo
             sootPct = soot,
             sootDue = soot >= SOOT_DUE_PCT,
             tracking = tracking,
+            sessionEst = sessionEst,
         )
     }
 }

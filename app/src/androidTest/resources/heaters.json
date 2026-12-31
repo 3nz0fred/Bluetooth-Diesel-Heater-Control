@@ -15,6 +15,7 @@
    "level",
    "temperature"
   ],
+  "programmes_supported": true,
   "state": {
    "power_on": true,
    "phase": "running",
@@ -102,6 +103,7 @@
    "level",
    "temperature"
   ],
+  "programmes_supported": true,
   "state": {
    "power_on": true,
    "phase": "running",
@@ -563,6 +565,7 @@
    "ventilation",
    "boost"
   ],
+  "programmes_supported": false,
   "state": {
    "power_on": true,
    "phase": "running",
@@ -887,6 +890,7 @@
    "ventilation",
    "cleaning"
   ],
+  "programmes_supported": true,
   "state": {
    "power_on": false,
    "phase": "off",
@@ -1222,7 +1226,8 @@
     "run_step": 1,
     "minute_step": 1,
     "modes": [],
-    "reported": false
+    "reported": false,
+    "kept": []
    },
    "prime_faults": [],
    "credential": "password",
@@ -1263,6 +1268,7 @@
   "controls_locked": null,
   "stop_only": "This heater has its own password. Enter it in Settings, then reconnect.",
   "open_modes": [],
+  "programmes_supported": true,
   "state": {
    "power_on": false,
    "phase": "off",
@@ -1598,7 +1604,8 @@
     "run_step": 1,
     "minute_step": 1,
     "modes": [],
-    "reported": false
+    "reported": false,
+    "kept": []
    },
    "prime_faults": [],
    "credential": "password",
@@ -1644,6 +1651,7 @@
    "start_stop",
    "ventilation"
   ],
+  "programmes_supported": true,
   "state": {
    "power_on": false,
    "phase": "standby",
@@ -1799,6 +1807,7 @@
   "controls_locked": null,
   "stop_only": "Clear the heater's fault first.",
   "open_modes": [],
+  "programmes_supported": true,
   "state": {
    "power_on": false,
    "phase": "fault",
@@ -1957,6 +1966,7 @@
    "level",
    "temperature"
   ],
+  "programmes_supported": true,
   "state": {
    "power_on": false,
    "phase": "standby",
@@ -2062,6 +2072,7 @@
    "temperature",
    "ventilation"
   ],
+  "programmes_supported": true,
   "state": {
    "power_on": true,
    "phase": "running",
@@ -2254,6 +2265,7 @@
    "level",
    "temperature"
   ],
+  "programmes_supported": true,
   "state": {
    "power_on": true,
    "phase": "running",
@@ -2469,6 +2481,7 @@
    "level",
    "temperature"
   ],
+  "programmes_supported": true,
   "state": {
    "power_on": true,
    "phase": "running",
@@ -2618,6 +2631,7 @@
   "controls_locked": "Readings only: this app can't control Webasto heaters yet.",
   "stop_only": null,
   "open_modes": [],
+  "programmes_supported": false,
   "state": {
    "power_on": null,
    "phase": "unknown",

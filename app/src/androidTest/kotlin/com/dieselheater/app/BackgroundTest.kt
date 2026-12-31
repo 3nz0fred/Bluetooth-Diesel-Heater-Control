@@ -169,7 +169,9 @@ class BackgroundTest {
         awaitTrue("leaving, waiting for the heater") { vm.snapshot.value.exitPending }
         Thread.sleep(3_000)
         assertTrue("the service and notification stay while the ending is owed", vm.snapshot.value.exitPending && serviceIsForeground() && ongoingPresent())
-        runBlocking { vm.withController { it.abandonExit() } }   // the notification's Abandon
+        val button = app.getSystemService(android.app.NotificationManager::class.java).activeNotifications
+            .firstNotNullOf { shown -> shown.notification.actions?.firstOrNull { it.title.toString().startsWith("Abandon") } }
+        button.actionIntent.send()                            // the notification's own button, as a tap sends it
         awaitTrue("idle") { vm.snapshot.value.link == "idle" }
         awaitTrue("service out of the foreground") { !serviceIsForeground() }
         awaitTrue("notification gone") { !ongoingPresent() }

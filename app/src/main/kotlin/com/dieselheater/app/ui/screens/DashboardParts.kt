@@ -172,8 +172,9 @@ private fun extraItems(snap: Snapshot, live: List<Pair<String, String>>, soot: B
     snap.shown.altitude?.let { add(ReadingItem("Altitude", "$it ${snap.shown.altitudeUnit}")) }
     if (s.remainingMin != null) add(ReadingItem("Run time left", "%d:%02d h".format(s.remainingMin!! / 60, s.remainingMin!! % 60)))
     snap.usage?.let { u ->
-        add(ReadingItem("Heating time", fmtDur(u.sessionRunS)))
-        add(ReadingItem("Total run time", "%.1f h".format(u.totalRunS / 3600)))
+        val untimed = s.phase == "unknown" && u.totalRunS == 0.0       // a heater that never says when it heats can't be timed
+        add(ReadingItem(if (u.sessionEst) "Heating time (est.)" else "Heating time", if (untimed) "--" else fmtDur(u.sessionRunS)))
+        add(ReadingItem("Total run time", if (untimed) "--" else "%.1f h".format(u.totalRunS / 3600)))
         if (u.tracking && soot) add(ReadingItem("Soot est.", "${Math.round(u.sootPct)} %", warn = u.sootDue))
         if (u.tracking) add(ReadingItem("Time left (est.)", if (isOn(s)) fmtHours(u.hoursLeft) else "--"))
     }
@@ -294,7 +295,7 @@ private fun HeaterActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinute
         }
     }
     snap.caps?.settings?.firstOrNull { it.key == "fuel_pump" }?.let { spec ->      // no priming mode: the heater has a button for it
-        var ask by rememberSaveable { mutableStateOf(false) }
+        var ask by rememberSaveable(snap.device?.address) { mutableStateOf(false) }
         TapButton(spec.label, Modifier.fillMaxWidth().testTag("fuel_pump_button"), enabled = free && !emergency, kind = ActionKind.Turbo) { ask = true }
         if (ask) AskFirst(spec.label, spec.confirm, spec.button, onNo = { ask = false }) { ask = false; vm.pressAction(spec) }
     }
@@ -485,7 +486,7 @@ internal fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
     val isTurbo = snap.program?.program == "turbo"
     val lvl = if (!on) 0 else (s?.gear?.takeIf { it != 0 } ?: s?.setLevel?.takeIf { it != 0 } ?: 5)
     val fp = FUEL_PROFILES[u.fuelType] ?: FUEL_PROFILES.getValue("diesel")
-    var sheet by rememberSaveable { mutableStateOf(false) }
+    var sheet by rememberSaveable(snap.device?.address) { mutableStateOf(false) }
     Panel(Modifier.fillMaxWidth(), border = if (u.low) t.dangerText else null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (LocalScene.current == null) AnimatedFuelTank(

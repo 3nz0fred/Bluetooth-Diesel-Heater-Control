@@ -121,6 +121,7 @@ const val DEMO_NAME = "Demo heater 8 kW"
 
 // Task 11: programme persistence and the swipe-away exit
 const val RESUME_MAX_AGE_S = 12 * 3600.0     // an older saved programme is not resumed
+private const val APP_CLOSED = "the app was closed"
 const val EXIT_WAIT_S = 30.0                  // longest exit() waits for the finish-and-disconnect
 const val EXIT_CONFIRM_S = 3.0                // connected: how long leaving waits for the heater to confirm an ending
 const val RESUMED_NOTICE_PREFIX = "The phone stopped the app — resumed "
@@ -273,6 +274,7 @@ class HeaterController(
     private val kickGate = Mutex()                  // kickReconnect is single-flight
     private val cmdJobs = LinkedHashSet<Job>()      // so an emergency stop can cancel them
     private var notice: String? = null              // resume / discard notices
+    private var leaving = APP_CLOSED               // why the link is being closed, for the log
     private var exitPending = false                 // exit() is waiting to send an owed ending before it leaves
     private var exitJob: Job? = null
     private var wanted: Target? = null              // the connection asked for last (null: none, or leaving)
@@ -360,6 +362,7 @@ class HeaterController(
     }
 
     suspend fun disconnect(): CmdResult = onLoop {
+        leaving = "you pressed Disconnect"
         requests += 1                               // connects queued before this are void
         wanted = null
         val job = scope.async {
@@ -380,7 +383,6 @@ class HeaterController(
                 } else doDisconnect()
             } else if (hasTimedProgramme() && !demo) {
                 persistTimedProgramme()
-                usage?.save()
                 doDisconnectWithoutEnding()
             } else {
                 doDisconnect()
@@ -897,7 +899,8 @@ class HeaterController(
      * still leaves, but keeps the saved programme so the next start tries again. `exitPending` clears when
      * it has left. Connects queued before this are void.
      */
-    suspend fun exit(): ExitOutcome = onLoop {
+    suspend fun exit(why: String = APP_CLOSED): ExitOutcome = onLoop {
+        leaving = why
         val job = scope.async { doExit() }
         val failure = awaitDetached(job, EXIT_WAIT_S, "Exiting")
         when {
@@ -916,6 +919,7 @@ class HeaterController(
 
     /** Stop waiting for the heater (the notification's Abandon): disconnect now and forget the programme. */
     suspend fun abandonExit() = onLoop {
+        leaving = "you pressed Abandon"
         requests += 1
         wanted = null
         exitPending = false
@@ -935,12 +939,12 @@ class HeaterController(
      */
     suspend fun disconnectKeepingEnding(): CmdResult = onLoop {
         if (programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)   // an emergency stop in flight is never abandoned
+        leaving = "the app left the screen"
         requests += 1                               // connects queued before this are void
         wanted = null
         val job = scope.async {
             if (hasTimedProgramme() && !demo) {
                 persistTimedProgramme()
-                usage?.save()
                 doDisconnectWithoutEnding()
             } else {
                 if (link == "connected") finishPrograms()
@@ -1642,7 +1646,7 @@ class HeaterController(
                     val act = programs.saveState().active
                     val burnOffActive = act != null && act.kind in setOf("burn_off", "shutdown")
                     val (low, top) = p.capabilities().levelRange
-                    u.update(p.state, m, burnOffActive = burnOffActive, top = top, low = low)
+                    u.update(p.state, m, burnOffActive = burnOffActive, top = top, low = low, wall = now)
                     u.setClock(p.clockSet)
                     u.setTimers(p.savedTimers)
                     heaterTank(p.state.settings)?.let { (_, litres) ->
@@ -2540,6 +2544,7 @@ class HeaterController(
         cancelConnect()
         finishPrograms()
         teardown()
+        usage?.save()
         link = "idle"
         proto = null
         device = null
@@ -2548,7 +2553,7 @@ class HeaterController(
         fresh = false
         lastHeaterTank = null
         exitPending = false                         // gone: nothing left to wait for
-        info("Disconnected")
+        info("Disconnected: $leaving")
     }
 
     // exit and persistence ---------------------------------------------------------
@@ -2599,6 +2604,7 @@ class HeaterController(
             cancelConnect()
             keepAwake(false)
             teardown()
+            usage?.save()
             link = "idle"
             proto = null
             device = null
@@ -2607,7 +2613,7 @@ class HeaterController(
             fresh = false
             lastHeaterTank = null
             exitPending = false
-            info("Disconnected (timed programme kept running on heater)")
+            info("Disconnected: $leaving (timed programme kept running on heater)")
         } finally {
             persistFrozen = false
             persistedKnown = false
@@ -2619,7 +2625,6 @@ class HeaterController(
     private suspend fun doExit(): ExitOutcome {
         if (hasTimedProgramme() && !demo) {
             persistTimedProgramme()
-            usage?.save()
             wanted = null
             doDisconnectWithoutEnding()
             return ExitOutcome.DONE

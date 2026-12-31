@@ -95,7 +95,7 @@ fun DashboardScreen(vm: HeaterViewModel, twoPane: Boolean) {
 @Composable
 internal fun DashboardHeader(vm: HeaterViewModel, snap: Snapshot) {
     val ctx = LocalContext.current
-    var confirmDisconnect by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmDisconnect by rememberSaveable(snap.device?.address) { mutableStateOf<String?>(null) }
     val t = LocalHeaterTokens.current
     val corners = LocalCornerInsets.current
     val name = snap.device?.name ?: "Heater"

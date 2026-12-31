@@ -38,6 +38,33 @@ class SupportedTest {
         }
     }
 
+    /** The samples the on-device tests use, read from the project (both apps hold the same table). */
+    @Test
+    fun each_heater_offers_what_the_shared_table_says() {
+        val heaters = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+            .decodeFromString<Map<String, com.dieselheater.core.controller.Snapshot>>(java.io.File("src/androidTest/resources/heaters.json").readText())
+        val lines = checkNotNull(javaClass.getResourceAsStream("/reading-support.csv")).bufferedReader().use { it.readLines() }
+        val rows = lines.drop(1).map { lines[0].split(',').zip(it.split(',')).toMap() }.filter { it["sample"] != "" }
+        assertEquals(heaters.keys, rows.map { it["sample"] }.toSet())
+        for (row in rows) {
+            val name = row["sample"]
+            val s = heaters.getValue(name!!)
+            val info = s.state!!.info
+            assertEquals(row["family"], s.family, name)
+            assertEquals(row["exchanger"].toBoolean(), s.hasExchanger, name)
+            assertEquals(row["pump_hz"] == "yes", "Fuel pump" in info, name)
+            assertEquals(row["fan_rpm"] == "yes", "Fan speed" in info, name)
+            assertEquals(row["programmes"] == "yes", appRows(s).programmes, name)
+            assertEquals(row["control"] == "read", s.controlsLocked != null, name)
+            assertEquals(row["control"] == "stop", s.stopOnly != null, name)
+            if (row["control"] == "full") {
+                assertEquals(row["modes"]!!.split(' ').toSet(), s.caps!!.modes.toSet(), name)
+                assertEquals(row["levels"], s.caps!!.levelRange.toList().joinToString("-"), name)
+                assertEquals(row["level_by"] == "value", s.caps!!.absoluteLevel, name)
+            }
+        }
+    }
+
     private val sync = SettingSpec("sync_clock", "Heater clock", "action")
     @Test
     fun turbo_choice_belongs_to_one_live_heater() {

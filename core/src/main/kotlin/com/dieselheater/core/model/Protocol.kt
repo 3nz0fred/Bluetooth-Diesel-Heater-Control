@@ -77,7 +77,7 @@ abstract class Protocol {
     open fun cmdScene(action: String, scene: Int, temp: Int? = null, diff: Int? = null): List<ByteArray> =
         throw IllegalArgumentException("Scenes are not supported by $family")
 
-    private var pending: MutableList<ByteArray> = mutableListOf()
+    protected var pending: MutableList<ByteArray> = mutableListOf()
 
     open fun handshake(): List<ByteArray> = emptyList()
 
@@ -100,7 +100,8 @@ abstract class Protocol {
     }
 
     // -- timers and the slower readings ---------------------------------------
-    private var statuses = 0
+    protected var statuses = 0
+        private set
 
     protected open fun readTimers(): ByteArray = throw UnsupportedOperationException()
 
@@ -108,7 +109,7 @@ abstract class Protocol {
     protected open fun unanswered(): List<ByteArray> = if (state.timers != null) emptyList() else listOf(readTimers())
 
     /** Call once per status. */
-    protected fun ask() {
+    protected open fun ask() {
         statuses += 1
         if (statuses in ASK_AT) pending.addAll(unanswered())
         else if (statuses % REFRESH_EVERY == 0 && state.timers != null) pending.add(readTimers())

@@ -145,5 +145,17 @@ class SceneMathTest {
         assertEquals(listOf(true, false, true, "Running", "Off", "Level 5"), case("running"))
         assertEquals(listOf(false, false, true, "Off", "Off", "Level 5"), case("running", false))
         assertEquals(listOf(true, false, false, "Running", "Off", "Off"), case("priming"))
+        assertEquals(listOf(false, false, false, "Not reported", "Not reported", "Not reported"), case("unknown"))      // Webasto Cronus never says
+        assertEquals(listOf(true, false, false, "Running", "Not reported", "Not reported"), case("unknown", true))
+    }
+
+    @Test
+    fun the_air_only_ever_moves_forward() {
+        var at = 0f
+        repeat(40_000) {
+            val next = airMove(at, 1f / 30, 0.5f + 0.5f * kotlin.math.sin(it / 50f))
+            assertTrue((next - at + AIR_ROUND) % AIR_ROUND in 0f..0.107f)
+            at = next
+        }
     }
 }

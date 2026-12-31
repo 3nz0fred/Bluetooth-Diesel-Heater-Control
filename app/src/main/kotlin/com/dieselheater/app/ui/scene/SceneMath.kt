@@ -38,14 +38,14 @@ fun heaterParts(s: HeaterState?): Parts {
 
 /** Where each label points on the heater. */
 internal val PARTS: Map<String, FloatArray> = linkedMapOf(
-    "Fan" to floatArrayOf(-2.04f, 0.68f, 0f), "Glow plug" to floatArrayOf(-0.98f, 1.02f, 0.1f), "Burner" to floatArrayOf(-0.1f, 0.5f, 0f),
+    "Fan" to floatArrayOf(-2.04f, 0.68f, 0f), "Glow plug" to floatArrayOf(-1f, 1.02f, 0.1f), "Burner" to floatArrayOf(-0.35f, 0.4f, 0f),
     "Exchanger" to floatArrayOf(1.7f, 0.76f, 0f), "Fuel pump" to floatArrayOf(0.55f, -1.28f, 0.4f),
 )
 
 /** The estimates, each shown in the first section and in the close-up of its own part. */
 internal val TANK_MARK = floatArrayOf(3.25f, -0.2f, 1.55f)
 internal val TANK_FOOT = floatArrayOf(3.05f, -1.45f, 1.55f)      // the label goes under it where the tank runs off a narrow screen
-internal val SOOT_MARK = floatArrayOf(-0.62f, -0.54f, 0f)
+internal val SOOT_MARK = floatArrayOf(0.1f, -0.4f, 0f)
 
 /** A camera stop: what it looks at, the half-width and half-height it must fit, and its turn and tilt. */
 private class Stop(val x: Float, val y: Float, val z: Float, val halfW: Float, val halfH: Float, val yaw: Float, val pitch: Float)
@@ -152,18 +152,26 @@ fun stageStop(from: Float, now: Float, velocity: Float, tops: FloatArray, extras
 internal const val BLADE_GAP = (Math.PI / 6).toFloat()
 internal fun fanTurn(dt: Float, speed: Float): Float = min(dt * speed * 4.7f, BLADE_GAP * 0.3f)
 
+/** Where the air pattern has got to: added up, never time x speed, which throws it about when the speed changes (scene.js). */
+internal const val AIR_ROUND = 64f
+internal fun airMove(at: Float, dt: Float, speed: Float): Float = (at + dt * speed * 3.2f) % AIR_ROUND
+
 private const val UNSAID = "Not reported"
+
+/** It doesn't say what it is doing, so nothing is "off". */
+private fun mute(s: HeaterState?) = s?.phase == "unknown"
 
 /** What each label says (app.js `partWords`), keyed like [PARTS]. */
 fun partWords(s: HeaterState?, p: Parts, unit: String = "C"): Map<String, String> = mapOf(
-    "Fan" to partWord(s?.info?.get("Fan speed"), if (p.fan > 0) "Running" else "Off"),
-    "Glow plug" to partWord(s?.info?.get("Glow plug"), if (s?.phase == "self_test" && s.glowOn == null) UNSAID else if (p.glow > 0.3f) "On" else "Off"),
+    "Fan" to partWord(s?.info?.get("Fan speed"), if (mute(s)) UNSAID else if (p.fan > 0) "Running" else "Off"),
+    "Glow plug" to partWord(s?.info?.get("Glow plug"), if ((mute(s) || s?.phase == "self_test") && s?.glowOn == null) UNSAID else if (p.glow > 0.3f) "On" else "Off"),
     "Burner" to when {
         p.flame > 0.2f && s?.phase == "cleaning" -> "Cleaning"
         p.flame > 0.2f -> "Level ${s?.gear?.takeIf { it != 0 } ?: s?.setLevel?.takeIf { it != 0 } ?: "--"}"
         s?.phase == "ignition" -> "Lighting"
+        mute(s) -> UNSAID
         else -> "Off"
     },
     "Exchanger" to (s?.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--"),
-    "Fuel pump" to partWord(s?.info?.get("Fuel pump"), if (s?.phase == "ignition" && s.pumpOn == null) UNSAID else if (p.pump > 0) "Running" else "Off"),
+    "Fuel pump" to partWord(s?.info?.get("Fuel pump"), if ((mute(s) || s?.phase == "ignition") && s?.pumpOn == null) UNSAID else if (p.pump > 0) "Running" else "Off"),
 )

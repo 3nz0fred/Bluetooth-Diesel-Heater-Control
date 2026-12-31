@@ -16,7 +16,8 @@ class ReadingsTest {
     @Test
     fun `each reading goes beside its part or in a tile or in the facts`() {
         val r = splitReadings(info, labelled = true)
-        assertEquals(listOf("Outlet temp" to "80 °C"), r.live)
+        // the pump always has a tile: its label is the one below the drawing, and is left out where there is no room for it
+        assertEquals(listOf("Fuel pump" to "2.1 Hz", "Outlet temp" to "80 °C"), r.live)
         // the clock leads, unknown readings are kept, raw codes stay on the Log page
         assertEquals(listOf("Clock last set" to "10:19", "Firmware" to "2.1", "Something new" to "7"), r.facts)
     }

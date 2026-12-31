@@ -71,6 +71,7 @@ data class TimerSpec(
     @SerialName("minute_step") val minuteStep: Int = 1,
     val modes: List<String> = emptyList(),
     val reported: Boolean = true,                                   // false: the heater never says what is set
+    val kept: List<String> = emptyList(),                           // of modes: only for a timer that already has it
 )
 
 /** The saved targets a heater holds, and what each may be. */

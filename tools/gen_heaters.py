@@ -11,7 +11,7 @@ from heater_app.protocols.fdik import FDIKProtocol
 from heater_app.protocols.abba import ABBAProtocol
 from heater_app.protocols.aa import AAProtocol
 def snap(p,label,cfg={}):
-    return dict(seq=1,link='connected',demo=False,device=dict(address='AA:BB:CC:DD:EE:FF',name=label),family=p.family,family_label=label,controls_locked=p.controls_locked,stop_only=p.stop_only,open_modes=p.open_modes(),state=p.state.to_dict(),caps=p.capabilities().to_dict(),shown=shown(p,cfg),status_age=0.2,fresh=True,program=None,usage=None,history=[],log=[],devices=[],scanning=False,error=None,last_device='',last_device_name='')
+    return dict(seq=1,link='connected',demo=False,device=dict(address='AA:BB:CC:DD:EE:FF',name=label),family=p.family,family_label=label,controls_locked=p.controls_locked,stop_only=p.stop_only,open_modes=p.open_modes(),programmes_supported=p.supports_programmes(),state=p.state.to_dict(),caps=p.capabilities().to_dict(),shown=shown(p,cfg),status_age=0.2,fresh=True,program=None,usage=None,history=[],log=[],devices=[],scanning=False,error=None,last_device='',last_device_name='')
 out={}
 p=AAProtocol(); p.parse(t.PLAIN66); out['plain']=snap(p,'Older AA66',{'show_temp_unit':'F','show_altitude_unit':'ft'})
 out['enc']=snap(t.enc(b8=2,b31=1),'AA66 encrypted')
