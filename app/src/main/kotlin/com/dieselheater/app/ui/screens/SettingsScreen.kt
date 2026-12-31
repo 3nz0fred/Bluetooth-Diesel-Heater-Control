@@ -676,7 +676,7 @@ private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, J
                 HeaterSettingRow(vm, units, spec, null, snap.free)      // no estimate, but the heater keeps a gauge of its own
             }
             val (least, most) = units.limits(0.5, 200.0).let { (a, b) -> units.sizeNumber(units.fromVolume(a)) to units.sizeNumber(units.fromVolume(b)) }
-            val own = heaterTankSizes(snap.caps?.settings.orEmpty().takeIf { snap.live }.orEmpty())
+            val own = heaterTankSizes(snap.caps?.settings.orEmpty().takeIf { snap.free }.orEmpty())
             val sizes = own.ifEmpty { listOf(5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 40.0, 50.0) }
             fun same(a: Double) = Math.abs(a - u.tankL) < 0.01
             val inHeater = heaterTank(snap.state?.settings)?.second

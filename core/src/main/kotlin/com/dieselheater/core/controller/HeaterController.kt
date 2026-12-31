@@ -412,7 +412,7 @@ class HeaterController(
             return@onLoop CmdResult(false, STILL_RESPONDING)
         }
         // A refused tap (e.g. out of range) must not cancel a programme's owed restore or stop.
-        refusal()?.let { return@onLoop it }
+        refusal(stop = !on)?.let { return@onLoop it }
         if (on && proto?.state?.phase == "priming") {
             return@onLoop CmdResult(false, "Stop priming the fuel pump first.")
         }
@@ -424,7 +424,7 @@ class HeaterController(
         // when the frames have gone out, even if nobody is waiting any more.
         if (on) programs.noteStart(mono.now())
         val res = command({ it.cmdPower(on) }, if (on) "power on" else "power off",
-            detached = !on, startLatch = on, onSent = { lastPower = on to mono.now() })
+            detached = !on, stop = !on, startLatch = on, onSent = { lastPower = on to mono.now() })
         publish()
         res
     }
@@ -442,7 +442,7 @@ class HeaterController(
 
     suspend fun primePump(start: Boolean): CmdResult = onLoop {
         if (programs.emergencyActive()) return@onLoop CmdResult(false, EMERGENCY_BUSY)
-        refusal()?.let { return@onLoop it }
+        refusal(stop = !start)?.let { return@onLoop it }
         val p = proto!!
         if (!p.capabilities().supportsPriming) {
             return@onLoop CmdResult(false, "Fuel pump priming is not supported by this heater.")
@@ -466,7 +466,7 @@ class HeaterController(
         if (p is HeatGenieProtocol) {
             return@onLoop runHeatGeniePrime(p, start)
         }
-        command({ it.cmdPrime(start) }, if (start) "prime pump" else "stop priming", detached = !start)
+        command({ it.cmdPrime(start) }, if (start) "prime pump" else "stop priming", detached = !start, stop = !start)
     }
 
     suspend fun setSetting(key: String, value: Int): CmdResult = onLoop {
@@ -671,7 +671,7 @@ class HeaterController(
 
     private fun offers(key: String): Boolean {
         val p = proto ?: return false
-        return link == "connected" && fresh && p.controlsLocked == null && p.capabilities().settings.any { it.key == key }
+        return link == "connected" && fresh && p.controlsLocked == null && p.stopOnly == null && p.capabilities().settings.any { it.key == key }
     }
 
     private suspend fun tellHeater(res: CmdResult, key: String, value: Int, what: String): CmdResult {
@@ -1695,7 +1695,7 @@ class HeaterController(
      */
     private fun autoSyncClock(p: Protocol, epoch: Int) {
         if (mono.now() < clockDue || link != "connected" || !config.autoSyncClock || p.controlsLocked != null ||
-            programs.emergencyActive() || p.state.phase == "priming") return
+            p.stopOnly != null || programs.emergencyActive() || p.state.phase == "priming") return
         clockDue = mono.now() + CLOCK_SYNC_EVERY_S
         if (p.capabilities().settings.none { it.key == "sync_clock" }) return
         scope.launch {
@@ -1942,12 +1942,13 @@ class HeaterController(
         res
     }
 
-    /** Why a command can't be sent now (Python `_command`'s refusals), or null. */
-    private fun refusal(): CmdResult? = when {
+    /** Why a command can't be sent now (Python `_command`'s refusals), or null. [stop]: it ends something, so a heater that can only be stopped takes it too. */
+    private fun refusal(stop: Boolean = false): CmdResult? = when {
         link != "connected" -> CmdResult(false, NOT_CONNECTED)
         proto == null -> CmdResult(false, NO_PROTOCOL_DETECTED)
         proto?.controlsLocked != null -> CmdResult(false, proto?.controlsLocked)   // read-only heater: nothing is ever built
         !fresh -> CmdResult(false, NOT_FRESH)       // never build a command from unknown or stale state
+        !stop && proto?.stopOnly != null -> CmdResult(false, proto?.stopOnly)
         else -> null
     }
 
@@ -1962,11 +1963,11 @@ class HeaterController(
         builder: (Protocol) -> List<ByteArray>, label: String, epoch0: Int? = null,
         detached: Boolean = false, startLatch: Boolean = false, onSent: (() -> Unit)? = null,
         programmeRange: Pair<Int, Int>? = null, programmeActions: List<Action> = emptyList(),
-        timeoutS0: Double = 0.0, keepSteps: Boolean = false, run: (suspend (Int) -> Unit)? = null,
+        timeoutS0: Double = 0.0, keepSteps: Boolean = false, stop: Boolean = false, run: (suspend (Int) -> Unit)? = null,
     ): CmdResult {
         val p = proto
         val epoch = epoch0 ?: emergencyEpoch
-        refusal()?.let { return it }
+        refusal(stop)?.let { return it }
         if (p == null) return CmdResult(false, NO_PROTOCOL_DETECTED)
         if (!keepSteps) stepJobs.toList().forEach { it.cancel(StepsReplaced()) }
         val job = scope.async {
@@ -2412,7 +2413,7 @@ class HeaterController(
         if (programs.emergencyActive()) return CmdResult(false, EMERGENCY_BUSY)
         // Stop and cancellation remain available for heaters that do not offer manual levels.
         if (requiresLevel && (p.stopOnly != null || !p.supportsProgrammes())) {
-            return CmdResult(false, "This programme requires manual heating levels.")
+            return CmdResult(false, p.stopOnly ?: "This programme requires manual heating levels.")
         }
         val saved = programs.saveState()
         val actions = try {
@@ -2453,7 +2454,7 @@ class HeaterController(
         publish()
         // A batch that stops the heater still goes out if its caller leaves (the engine retries the
         // stop too); the latch is set when the frames have gone out.
-        val res = command({ framesFor(it, actions) }, label, epoch, detached = false in powers,
+        val res = command({ framesFor(it, actions) }, label, epoch, detached = false in powers, stop = true,   // new programmes were checked above
             programmeRange = if (requiresLevel) p.capabilities().levelRange else null,
             programmeActions = actions,
             timeoutS0 = if (relativeAction(p, actions) != null) STEP_TIMEOUT_S else 0.0,

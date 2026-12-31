@@ -101,6 +101,8 @@ class SettingsTest {
         press("fuel_fill", null)
         rule.waitUntil(10_000) { Math.abs(left() - 20) < 0.05 }
         rule.waitUntil(10_000) { vm.log.value.any { it.dir == "tx" && it.note.contains("reset_fuel") } }      // and the heater's gauge with it
+        // the message comes after the frame: wait for it, then for it to go, or it lies over the button pressed next
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Tank marked full", substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("tab_heater").performClick()
         rule.waitUntil(15_000) { rule.onAllNodesWithText("Tank marked full", substring = true).fetchSemanticsNodes().isEmpty() }
         scrollTo("refilled_button").performClick()
