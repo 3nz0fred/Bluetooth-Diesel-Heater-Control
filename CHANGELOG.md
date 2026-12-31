@@ -4,6 +4,8 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 
 ## [Unreleased]
 
+## [3.4.0-beta.10] - 2026-12-31
+
 ### Changed
 - The heater picture follows a real burner: an air intake and an exhaust port at the bottom, the burner fan in its own glass housing, air winding from the fan into the burner, a slotted flame plate, and a closed end on the exchanger. The still drawing in Calm mode shows the same parts.
 
