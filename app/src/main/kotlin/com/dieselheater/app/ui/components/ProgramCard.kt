@@ -48,11 +48,13 @@ internal fun clock(seconds: Double): String {
 }
 
 /** What is happening and what comes next, in full (app.js `renderProgram`). */
-internal fun programText(p: ProgramStatus, cooling: Boolean, phase: String?, mode: String?): String {
+internal fun programText(p: ProgramStatus, cooling: Boolean, phase: String?, mode: String?, connected: Boolean): String {
     val back = if (mode == "temperature") "your thermostat setting" else "your previous level"
     val left = p.remainingS?.let { clock(it) }
     return when {
-        p.emergency == "sending" -> "Sending stop until the heater confirms. Fuel is cut; the fan keeps cooling it."
+        p.emergency == "sending" && connected -> "Sending stop until the heater confirms. Once it has, the fan keeps running to cool it."
+        p.emergency == "sending" -> "The heater is out of range and hasn't confirmed the stop, so it may still be heating. " +
+            "The stop goes out as soon as it reconnects."
         p.emergency == "confirmed" -> "The heater confirmed: fuel is off and the fan is cooling it down. This is normal."
         p.emergency != null -> "The heater didn't confirm the stop. Switch it off at the heater or its power isolator."
         p.program != null -> {
@@ -87,7 +89,7 @@ internal fun shutdownStepIndex(phase: String?): Int = when (phase) {
  * there is one (failures in the danger colour, with words, not just colour).
  */
 @Composable
-fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, cooling: Boolean = false, phase: String? = null, mode: String? = null) {
+fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, connected: Boolean = true, cooling: Boolean = false, phase: String? = null, mode: String? = null) {
     val t = LocalHeaterTokens.current
     val total = status.totalS
     val left = status.remainingS
@@ -106,7 +108,7 @@ fun ProgramCard(status: ProgramStatus, modifier: Modifier = Modifier, cooling: B
         status.program == null && status.finishing == "failed" -> "The heater didn't confirm the end of the programme"
         else -> programTitle(status.program)
     }
-    val sub = programText(status, cooling, phase, mode)
+    val sub = programText(status, cooling, phase, mode, connected)
     val failed = status.emergency == "failed" || (status.emergency == null && status.program == null && status.finishing == "failed")
     Panel(modifier.fillMaxWidth().semantics(mergeDescendants = true) {
         contentDescription = "$title" + (left?.let { ", ${clock(it)} left" } ?: "") + ". $sub"

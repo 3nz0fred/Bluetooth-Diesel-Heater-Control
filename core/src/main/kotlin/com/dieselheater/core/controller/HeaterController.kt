@@ -645,7 +645,7 @@ class HeaterController(
         }
         for (f in frames) p.noteSending(f)           // now: the cancelled commands' clean-up runs before the write
         lastPower = false to mono.now()
-        info("EMERGENCY STOP: fuel off and every programme cancelled. The fan keeps running to cool the heater.")
+        info("EMERGENCY STOP: sending fuel off, every programme cancelled. The fan keeps running to cool the heater.")
         val job = scope.async { for (f in frames) write(p.writeUuid, f, "EMERGENCY STOP") }
         val failure = awaitDetached(job, 10.0, "Emergency stop")
         if (failure != null) {

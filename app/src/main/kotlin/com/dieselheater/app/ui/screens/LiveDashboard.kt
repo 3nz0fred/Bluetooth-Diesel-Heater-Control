@@ -264,7 +264,7 @@ private fun SectionCards(i: Int, vm: HeaterViewModel, snap: Snapshot, lay: LiveL
             val labelled by remember(lay, room) { derivedStateOf { lay.labelled(room) } }
             CoreReadings(snap, labelled, extras = !short)
             ActionButtons(vm, snap, turboMinutes = cfg.int("turbo_minutes", 30), burnMinutes = cfg.int("burn_off_minutes", 10))
-            programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling, phase = snap.state?.phase, mode = snap.state?.mode) }
+            programCardModel(snap)?.let { ProgramCard(it.status, connected = snap.link == "connected", cooling = it.cooling, phase = snap.state?.phase, mode = snap.state?.mode) }
             ModeSection(vm, snap)
             if (short && hasExtras(snap, labelled)) Panel(Modifier.fillMaxWidth()) { ExtraReadings(snap, labelled, small = true) }
         }

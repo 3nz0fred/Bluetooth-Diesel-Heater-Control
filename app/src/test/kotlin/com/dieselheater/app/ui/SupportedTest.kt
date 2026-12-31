@@ -175,12 +175,18 @@ class SupportedTest {
     fun `the programme card says what happens next`() {
         fun p(program: String? = null, left: Double? = null, total: Double? = null, then: String? = null, emergency: String? = null, finishing: String? = null) =
             ProgramStatus(program = program, reason = null, then = then, remainingS = left, totalS = total, emergency = emergency, finishing = finishing, cooldown = null)
-        fun text(p: ProgramStatus, phase: String = "running", mode: String = "level", cooling: Boolean = false) = programText(p, cooling, phase, mode)
+        fun text(p: ProgramStatus, phase: String = "running", mode: String = "level", cooling: Boolean = false, connected: Boolean = true) =
+            programText(p, cooling, phase, mode, connected)
         assertEquals("Full power, 10:00 left, then back to your previous level.", text(p("turbo", 600.0, 900.0)))
         assertEquals("Full power, 15:00 left, then back to your thermostat setting. The timer starts once the heater is fully lit.",
             text(p("turbo", 900.0, 900.0), phase = "ignition", mode = "temperature"))
         assertEquals("Full power until you change the setting.", text(p("turbo")))
         assertTrue("Switch it off at the heater" in text(p(emergency = "failed")))
+        // a stop the heater hasn't confirmed never claims the fuel is off
+        val near = text(p(emergency = "sending"))
+        val away = text(p(emergency = "sending"), connected = false)
+        assertTrue("until the heater confirms" in near && "uel is" !in near)
+        assertTrue("may still be heating" in away && "as soon as it reconnects" in away && "uel is" !in away)
         assertTrue("may still be at full power" in text(p(finishing = "failed")))
         assertTrue("The fan runs" in text(p(), phase = "cooldown", cooling = true))
         assertEquals(0, phaseStep("off"))

@@ -619,7 +619,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         command("send the emergency stop", onOk = {
             message(
                 if (it.queued) "Emergency stop armed. It will be sent the moment the heater connects."
-                else "Emergency stop sent. Fuel is off; the fan keeps running to cool the heater.",
+                else "Emergency stop sent. Waiting for the heater to confirm.",
                 error = true,
             )
         }) { it.emergencyStop() }

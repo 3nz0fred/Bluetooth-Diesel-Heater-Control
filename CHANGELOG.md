@@ -4,6 +4,9 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 
 ## [Unreleased]
 
+### Fixed
+- The emergency stop no longer says the fuel is off before the heater confirms it. Out of range, it says the heater may still be heating and that the stop goes out as soon as it reconnects.
+
 ## [3.4.0-beta.10] - 2026-12-31
 
 ### Changed

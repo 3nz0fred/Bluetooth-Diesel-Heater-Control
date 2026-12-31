@@ -86,7 +86,7 @@ internal fun ControlsSection(vm: HeaterViewModel, snap: Snapshot, still: Boolean
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // first, so Start and Stop are on screen without scrolling on a small phone
         ActionButtons(vm, snap, turboMinutes = cfg.int("turbo_minutes", 30), burnMinutes = cfg.int("burn_off_minutes", 10))
-        programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling, phase = snap.state?.phase, mode = snap.state?.mode) }
+        programCardModel(snap)?.let { ProgramCard(it.status, connected = snap.link == "connected", cooling = it.cooling, phase = snap.state?.phase, mode = snap.state?.mode) }
         ReadingTiles(snap)
         if (still) Panel(Modifier.fillMaxWidth()) { DashboardStill(snap, Modifier) }
         if (hasExtras(snap)) Panel(Modifier.fillMaxWidth()) { ExtraReadings(snap, labelled = true, small = false) }

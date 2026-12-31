@@ -292,7 +292,7 @@ private fun OwedProgramme(status: ProgramStatus, onEStop: () -> Unit) {
     val t = LocalHeaterTokens.current
     Panel(Modifier.fillMaxWidth().testTag("owed_programme"), border = t.dangerText) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProgramCard(status)
+            ProgramCard(status, connected = false)
             Text(
                 owedWording(status),
                 style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontSize = 13.sp),
