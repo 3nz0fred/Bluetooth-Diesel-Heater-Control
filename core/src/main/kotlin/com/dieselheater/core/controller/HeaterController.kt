@@ -1482,7 +1482,7 @@ class HeaterController(
                     if (match != null) break
                 }
                 if (match == null) continue
-                val p = Detect.make(if (demo && found.family == "AA") "DEMO" else found.family, config, mac, found.writeUuid to found.notifyUuid, advert = advert)
+                val p = Detect.make(if (demo && found.family == "AA") "DEMO" else found.family, config, mac, found.writeUuid to found.notifyUuid, advert = advert, mono = mono)
                 p.clockSet = usage?.clockSet
                 p.restoreTimers(usage?.timers)
                 // Hand the match and everything queued behind it to the codec (e.g. Neo's settings

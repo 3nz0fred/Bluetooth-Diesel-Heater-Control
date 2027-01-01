@@ -2,6 +2,11 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [3.3.1] - 2027-01-01
+
+### Fixed
+- **Pressing Stop twice could start the heater again** on HeaterCC and FDIK heaters, which use one button for both start and stop. If no readings came back after the first Stop, a second Stop or an emergency stop a few seconds later was sent as well. The app now waits for a reading from the heater before it presses that button again.
+
 ## [3.3.0] - 2026-12-26
 
 ### Fixed

@@ -47,6 +47,15 @@ abstract class ToggleProtocol(private val mono: Mono) : Protocol() {
     private var toggleExpect: Boolean? = null
     private var toggleAt = 0.0
     private var toggleSent = false
+    private var toggleRead = 0.0      // when the heater last said it had not changed yet
+
+    /**
+     * The last press is unanswered. That stays so until a reading taken well after it says nothing changed: with no
+     * readings the press may have worked, and another one would undo it.
+     */
+    val toggleWaiting: Boolean
+        get() = toggleExpect != null &&
+            (mono.now() - toggleAt < TOGGLE_CONFIRM_S || toggleRead < toggleAt + TOGGLE_CONFIRM_S / 2)
 
     override fun cmdPower(on: Boolean): List<ByteArray> {
         // Power is a toggle on this protocol: only send it when we know the
@@ -55,7 +64,7 @@ abstract class ToggleProtocol(private val mono: Mono) : Protocol() {
             ?: throw IllegalArgumentException(
                 "The heater's power state is unknown, so a toggle could do the opposite.")
         if (current == on) return emptyList()
-        if (toggleExpect != null && mono.now() - toggleAt < TOGGLE_CONFIRM_S) {
+        if (toggleWaiting) {
             throw IllegalArgumentException("Still waiting for the heater to confirm the last start/stop.")
         }
         toggleExpect = on
@@ -77,7 +86,8 @@ abstract class ToggleProtocol(private val mono: Mono) : Protocol() {
     }
 
     protected fun toggleSeen() {
-        if (toggleExpect != null && state.powerOn == toggleExpect) toggleExpect = null
+        if (toggleExpect == null) return
+        if (state.powerOn == toggleExpect) toggleExpect = null else toggleRead = mono.now()
     }
 
     companion object {
