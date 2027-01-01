@@ -46,6 +46,8 @@ data class Snapshot(
     /** Units to show the readings in. */
     val shown: Shown = Shown(),
     @SerialName("programmes_supported") val programmeEligibility: Boolean? = null,
+    /** The name you gave this heater, for showing only: [device] keeps the one it sends over Bluetooth. */
+    @SerialName("own_name") val ownName: String? = null,
 ) {
     val programmesSupported: Boolean get() = stopOnly == null && controlsLocked == null &&
         (programmeEligibility ?: (caps?.modes?.contains("level") == true))

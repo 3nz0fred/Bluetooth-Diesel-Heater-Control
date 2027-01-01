@@ -59,8 +59,14 @@ private fun num(v: Any?): String = when (v) {
 }
 
 /** A name that only repeats the heater's type says nothing about its owner. */
-internal fun hideName(text: String, name: String?, label: String?): String =
-    if (name.isNullOrEmpty() || name.lowercase(Locale.ROOT) in label.orEmpty().lowercase(Locale.ROOT)) text else text.replace(name, "[heater]")
+internal fun hideName(text: String, name: String?, label: String?): String = hideOwnName(text).let {
+    if (name.isNullOrEmpty() || name.lowercase(Locale.ROOT) in label.orEmpty().lowercase(Locale.ROOT)) it else it.replace(name, "[heater]")
+}
+
+private val OWN_NAME = Regex("“[^”]*”")
+
+/** Messages put the name you gave a heater, and nothing else, between curly quotes. */
+internal fun hideOwnName(text: String): String = OWN_NAME.replace(text, "[heater]")
 
 private fun scrub(text: String): String =
     USER.replace(ID.replace(MAC.replace(text, "[address]"), "[id]")) { it.groupValues[1] + "[user]" }

@@ -87,6 +87,9 @@ val Snapshot.stale: Boolean get() = link == "connected" && statusAge != null && 
 
 const val STALE_AFTER_S = 6.0
 
+fun Map<String, JsonElement>.heaterNames(): Map<String, String> =
+    (this["heater_names"] as? JsonObject).orEmpty().mapValues { (it.value as JsonPrimitive).content }
+
 fun Map<String, JsonElement>.string(key: String, default: String = ""): String =
     (this[key] as? JsonPrimitive)?.contentOrNull ?: default
 
@@ -689,6 +692,12 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     } catch (e: Exception) {
         message("Couldn't save the settings: ${e.message ?: e.javaClass.simpleName}", error = true)
         null
+    }
+
+    /** Your own name for a heater; empty: back to the one it sends over Bluetooth. */
+    suspend fun saveHeaterName(address: String, name: String) {
+        saveConfigNow(mapOf("heater_names" to JsonObject(
+            mapOf(address to JsonPrimitive(name)) + _config.value.heaterNames().filterKeys { it != address }.mapValues { JsonPrimitive(it.value) })))
     }
 
     /** A setting of the heater itself (its own menu): pending until the heater's status carries the value. */

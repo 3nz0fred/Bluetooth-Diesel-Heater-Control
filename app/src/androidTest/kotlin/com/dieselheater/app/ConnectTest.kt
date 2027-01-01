@@ -66,6 +66,18 @@ class ConnectTest {
     }
 
     @Test
+    fun the_last_heater_is_offered_by_your_name_for_it() {
+        runBlocking {
+            vm.saveConfigNow(mapOf("auto_connect" to JsonPrimitive(false), "last_device" to JsonPrimitive(LAST), "last_device_name" to JsonPrimitive("BYD-1")))
+            vm.saveHeaterName(LAST, "Van")
+        }
+        rule.onNodeWithText("Reconnect to Van", ignoreCase = true).performClick()
+        rule.waitUntil(15_000) { connectingLogged() }
+        assertEquals("BYD-1", vm.snapshot.value.device?.name)            // never connects under your name for it
+        runBlocking { vm.saveHeaterName(LAST, "") }
+    }
+
+    @Test
     fun demo_button_connects_and_shows_dashboard() {
         rule.onNodeWithText("Try the demo heater", ignoreCase = true).performClick()
         rule.waitUntil(30_000) { vm.snapshot.value.let { it.link == "connected" && it.state != null } }      // E-STOP is there while connecting too

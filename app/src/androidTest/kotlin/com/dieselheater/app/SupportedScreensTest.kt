@@ -97,6 +97,32 @@ class SupportedScreensTest {
     private fun rows() = listOf("app_fan_only", "pin_field", "neo_field", "mac_field", "app_auto_sync_clock").filter(::has)
 
     @Test
+    fun a_heater_can_be_given_your_own_name() {
+        val a = heaters.getValue("plain").let { it.copy(device = it.device!!.copy(address = "AA:BB:CC:DD:EE:01", name = "BYD-1")) }
+        fun names() = (vm.config.value["heater_names"] as kotlinx.serialization.json.JsonObject).mapValues { (it.value as kotlinx.serialization.json.JsonPrimitive).content }
+        kotlinx.coroutines.runBlocking { vm.saveHeaterName("AA:BB:CC:DD:EE:02", "Workshop") }
+        show("plain", snap = a)
+        rule.onNodeWithTag("name_heater").performClick()
+        assertEquals(true, says("still calls itself BYD-1"))
+        rule.onNodeWithTag("name_field").performTextReplacement("Van")
+        rule.onNodeWithText("Save name").performClick()
+        rule.waitUntil(5_000) { names().size == 2 }
+        assertEquals(mapOf("AA:BB:CC:DD:EE:01" to "Van", "AA:BB:CC:DD:EE:02" to "Workshop"), names())      // the other heater keeps its own
+        show("named", snap = a.copy(ownName = "Van"))
+        assertEquals(true, says("Van"))
+        rule.onNodeWithTag("name_heater").performClick()
+        show("plain", snap = a.copy(device = a.device!!.copy(address = "AA:BB:CC:DD:EE:02"), ownName = "Workshop"))
+        assertEquals(false, has("name_field"))                 // another heater: the question is no longer about it
+        rule.onNodeWithTag("name_heater").performClick()
+        rule.onNodeWithTag("name_field").performTextReplacement("")
+        rule.onNodeWithText("Save name").performClick()
+        rule.waitUntil(5_000) { names().size == 1 }
+        show("plain", snap = a.copy(demo = true))
+        assertEquals(false, has("name_heater"))
+        kotlinx.coroutines.runBlocking { vm.saveHeaterName("AA:BB:CC:DD:EE:01", "") }
+    }
+
+    @Test
     fun settings_are_only_the_heaters_own() {
         val expected = mapOf(
             "plain" to listOf("pin_field"),

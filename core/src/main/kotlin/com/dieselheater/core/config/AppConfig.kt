@@ -41,6 +41,21 @@ private val INT_RANGES = mapOf(
 )
 private val TEXT_KEYS = setOf("mac_override", "last_device", "last_device_name", "last_device_advert", "hints_dismissed")
 
+private const val NAME_LENGTH = 30
+private const val NAMES_KEPT = 50
+
+/** The names worth keeping (config.py). Curly quotes go: messages put them round a name, and the log hides what is between them. */
+private fun cleanNames(value: JsonObject): JsonObject {
+    val out = LinkedHashMap<String, JsonElement>()
+    for ((address, v) in value) {
+        if (out.size >= NAMES_KEPT || address.isEmpty() || v !is JsonPrimitive || !v.isString) continue
+        val name = v.content.filter { it != '“' && it != '”' && it.code >= 32 && it.code != 127 }.pyStrip()
+        val cut = if (name.codePointCount(0, name.length) > NAME_LENGTH) name.substring(0, name.offsetByCodePoints(0, NAME_LENGTH)).pyStrip() else name
+        if (cut.isNotEmpty()) out[address] = JsonPrimitive(cut)
+    }
+    return JsonObject(out)
+}
+
 private fun String.pyStrip(): String = trim { it.isWhitespace() }
 
 private fun JsonElement.isBool(): Boolean =
@@ -96,6 +111,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
             "auto_sync_clock" to JsonPrimitive(true), // set the heater's clock from this phone on each connection
             "last_device" to JsonPrimitive(""),
             "last_device_name" to JsonPrimitive(""),
+            "heater_names" to JsonObject(emptyMap()), // your own names: {Bluetooth address: name}
             "last_device_advert" to JsonPrimitive(""), // its maker data: reconnecting may not see an advertisement
             "poll_interval_s" to JsonPrimitive(1.0),
             "fan_only_opt_in" to JsonPrimitive(false), // experimental fan-only on boards not known to support it
@@ -156,6 +172,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
                     val v = finite(value) ?: return current
                     return JsonPrimitive(minOf(10.0, maxOf(0.25, v)))
                 }
+                key == "heater_names" -> return if (value is JsonObject) cleanNames(value) else current
                 key in TEXT_KEYS ->
                     return if (p != null && p.isString) JsonPrimitive(p.content.pyStrip()) else current
             }
@@ -216,6 +233,7 @@ class AppConfig(private val values: MutableMap<String, JsonElement> = LinkedHash
     val autoSyncClock get() = flag("auto_sync_clock")
     val lastDevice get() = str("last_device")
     val lastDeviceName get() = str("last_device_name")
+    val heaterNames: Map<String, String> get() = (effective("heater_names") as JsonObject).mapValues { (it.value as JsonPrimitive).content }
     val lastDeviceAdvert get() = str("last_device_advert")
     val pollIntervalS get() = num("poll_interval_s")
     val fanOnlyOptIn get() = flag("fan_only_opt_in")

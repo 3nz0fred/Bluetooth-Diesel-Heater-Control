@@ -1,5 +1,13 @@
 package com.dieselheater.app.ui.screens
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -101,7 +109,11 @@ internal fun DashboardHeader(vm: HeaterViewModel, snap: Snapshot) {
     var confirmDisconnect by rememberSaveable(snap.device?.address) { mutableStateOf<String?>(null) }
     val t = LocalHeaterTokens.current
     val corners = LocalCornerInsets.current
-    val name = snap.device?.name ?: "Heater"
+    val name = snap.ownName ?: snap.device?.name ?: "Heater"
+    val address = snap.device?.address.takeIf { !snap.demo }
+    var naming by rememberSaveable(address) { mutableStateOf(false) }
+    if (naming && address != null) NameDialog(vm, snap) { naming = false }
+    val canName = address != null && snap.link == "connected"
     val link = when {
         snap.link == "reconnecting" -> "Out of range · reconnecting"
         snap.stale -> "No reply for ${Math.round(snap.statusAge ?: 0.0)} s"
@@ -121,11 +133,17 @@ internal fun DashboardHeader(vm: HeaterViewModel, snap: Snapshot) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(
-                name,
-                style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp),
-                maxLines = if (tight) 2 else 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                if (!canName) Modifier else Modifier.testTag("name_heater").clickable(onClickLabel = "name this heater") { naming = true },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    name, Modifier.weight(1f, fill = false),
+                    style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp),
+                    maxLines = if (tight) 2 else 1, overflow = TextOverflow.Ellipsis,
+                )
+                if (canName) Pencil(t.muted)
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 val dot = if (snap.live) t.ok else t.dangerText
                 Canvas(Modifier.size(7.dp)) {
@@ -152,6 +170,43 @@ internal fun DashboardHeader(vm: HeaterViewModel, snap: Snapshot) {
             dismissButton = { TextButton(onClick = { confirmDisconnect = null }) { Text("Stay connected") } },
         )
     }
+}
+
+/** Says that the name can be changed. */
+@Composable
+private fun Pencil(colour: androidx.compose.ui.graphics.Color) = Canvas(Modifier.size(12.dp)) {
+    val s = size.minDimension
+    val tip = androidx.compose.ui.graphics.Path().apply {
+        moveTo(0f, s); lineTo(.08f * s, .7f * s); lineTo(.3f * s, .92f * s); close()
+        moveTo(.15f * s, .62f * s); lineTo(.7f * s, .07f * s); lineTo(.93f * s, .3f * s); lineTo(.38f * s, .85f * s); close()
+    }
+    drawPath(tip, colour)
+}
+
+/** Your own name for the connected heater. Only for showing: everything else goes by its address. */
+@Composable
+private fun NameDialog(vm: HeaterViewModel, snap: Snapshot, onClose: () -> Unit) {
+    val device = snap.device ?: return
+    val scope = rememberCoroutineScope()
+    var name by rememberSaveable { mutableStateOf(snap.ownName ?: "") }
+    val save = { scope.launch { vm.saveHeaterName(device.address, name); onClose() }; Unit }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Name this heater") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Only this app uses it. The heater still calls itself ${device.name}; leave this empty to show that again.")
+                OutlinedTextField(
+                    name, { if (it.codePointCount(0, it.length) <= 30) name = it }, Modifier.fillMaxWidth().testTag("name_field"),
+                    label = { Text("Your name for it") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { save() }),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = save) { Text("Save name") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
 }
 
 /** Stale / out-of-range note, the controller's notice, and the heater's fault. */

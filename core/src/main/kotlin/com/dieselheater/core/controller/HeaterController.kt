@@ -329,19 +329,22 @@ class HeaterController(
         CmdResult(true)
     }
 
+    /** What a message calls a heater: the name you gave it, in curly quotes so that the log can leave it out. */
+    private fun called(address: String, name: String): String = config.heaterNames[address]?.let { "“$it”" } ?: name
+
     // A different address must not replace the single saved programme while a stop is owed.
     private fun switchWarning(address: String): String? {
         val current = device
         val (name, pending) = if (current != null) {
             if (demo || current.address == address) return null
-            current.name to programs.saveState()
+            called(current.address, current.name) to programs.saveState()
         } else {
             val saved = try { programStore?.load() } catch (e: Exception) {
                 return "Could not check the previous heater's saved programme. Check the heater before switching."
             } ?: return null
             if (saved.address == address || saved.version != SavedProgramme.VERSION ||
                 wall() - saved.savedAtWall > RESUME_MAX_AGE_S) return null
-            saved.name to saved.engine
+            called(saved.address, saved.name) to saved.engine
         }
         // Only a connected heater can finish its active programme as part of switching.
         if (pending.restoreOwed() || ((current == null || link != "connected" || !fresh) && pending.needsRestore())) {
@@ -377,7 +380,7 @@ class HeaterController(
                 awaitConfirmation()
                 val remaining = programs.saveState()
                 if (remaining.stopOwed() || remaining.needsRestore() || endingFailed()) {
-                    val name = device?.name
+                    val name = device?.let { called(it.address, it.name) }
                     persist()
                     leaveKeepingSaved()
                     setError(if (remaining.needsRestore() || remaining.finishing?.kind == "restore")
@@ -1076,6 +1079,7 @@ class HeaterController(
             devices = devices, scanning = scanning, error = error, notice = notice, exitPending = exitPending,
             controlsLocked = p?.controlsLocked, stopOnly = p?.stopOnly, openModes = p?.openModes().orEmpty(),
             programmeEligibility = p?.supportsProgrammes(),
+            ownName = device?.let { config.heaterNames[it.address] },
             shown = shown(p, config.units).copy(clock12h = config.clock12h, labelFuel = config.labelFuel, labelSoot = config.labelSoot),
         )
     }
@@ -1105,7 +1109,7 @@ class HeaterController(
 
     private fun setError(msg: String) {
         error = msg
-        addLog("error", note = msg)
+        addLog("error", note = hideOwnName(msg))
     }
 
     private fun mac(): String? = config.macOverride.trim().ifEmpty { null } ?: transport?.mac
@@ -1392,7 +1396,7 @@ class HeaterController(
             if (!demo && programs.busy() && (same || programs.emergencyActive())) {
                 // e.g. new credentials while out of reach: an ending is still owed to this heater, so keep
                 // waiting for it in the background (the service must not stop) instead of going idle
-                val msg = Messages.connectErrorText(e, name)
+                val msg = Messages.connectErrorText(e, called(address, name))
                 keepWaitingForOwedEnding(address, name)
                 error = msg
                 publish()
@@ -1407,7 +1411,7 @@ class HeaterController(
             reassembler = null
             userDisconnect = true
             link = "idle"
-            error = Messages.connectErrorText(e, name)
+            error = Messages.connectErrorText(e, called(address, name))
             if (!same) {                            // same heater: keep it (and its programme) for the next connect
                 device = null
                 this.demo = false

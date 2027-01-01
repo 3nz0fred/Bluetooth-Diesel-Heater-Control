@@ -155,7 +155,7 @@ internal fun NotificationModel.accepts(id: String?, action: NotifAction): Boolea
     id != null && id == buttonId && action in actions
 
 private fun describeNotification(s: Snapshot, nowMs: Long): NotificationModel {
-    val title = s.device?.name?.takeIf { it.isNotBlank() } ?: NOTIFICATION_APP_TITLE
+    val title = (s.ownName ?: s.device?.name)?.takeIf { it.isNotBlank() } ?: NOTIFICATION_APP_TITLE
     val progress = progressOf(s.program)
     val endsAtMs = endsAt(s.program, nowMs)
     // A deliberate exit is waiting for the heater. It can be waiting while still connected (for the heater to

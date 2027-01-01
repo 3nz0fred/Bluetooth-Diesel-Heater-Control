@@ -266,7 +266,9 @@ def sweep_config(rp, tmp: Path):
               1e30, -1e30, float("inf"), float("-inf"), float("nan"),
               "0", "1", "1234", " 1234 ", "+5", "-0", "1_000", "12.5", "0x10", "abc", "",
               "٣", "system", "dark", "light", "purple", "simple", "colourful", "neon",
-              " Name ", "x", "Infinity", "NaN", [], [1], {}, {"a": 1}]
+              " Name ", "x", "Infinity", "NaN", [], [1], {}, {"a": 1},
+              {"A": "  Van  ", "B": "", "C": None, "D": "a\n“b”", "": "x"}, {"A": "x" * 29 + " yz", "B": "🔥" * 31},
+              {f"{i:02}": "n" for i in range(60)}]
     with rp.recording("sweep", "sweep:coerce"):
         for key in list(config.DEFAULTS) + ["unknown_key"]:
             default = config.DEFAULTS.get(key, "dflt")

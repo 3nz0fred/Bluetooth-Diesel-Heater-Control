@@ -26,6 +26,13 @@ class NotificationModelTest {
     }
 
     @Test
+    fun `your_name_for_the_heater_is_the_title`() {
+        val a = snap(device = com.dieselheater.core.controller.DeviceRef("A", "BYD-1"))
+        assertEquals("BYD-1", notificationModel(a).title)
+        assertEquals("Van", notificationModel(a.copy(ownName = "Van")).title)
+    }
+
+    @Test
     fun `no_start_action_ever`() {
         assertTrue(NotifAction.entries.none { "START" in it.name })
         val all = listOf(

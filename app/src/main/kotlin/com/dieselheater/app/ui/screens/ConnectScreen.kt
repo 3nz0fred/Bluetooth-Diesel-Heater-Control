@@ -63,6 +63,7 @@ import com.dieselheater.app.ui.components.EStopButton
 import com.dieselheater.app.ui.components.Panel
 import com.dieselheater.app.ui.components.ProgramCard
 import com.dieselheater.app.ui.components.TapButton
+import com.dieselheater.app.ui.heaterNames
 import com.dieselheater.app.ui.string
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
 import com.dieselheater.core.controller.DeviceInfo
@@ -167,6 +168,7 @@ fun ConnectScreen(vm: HeaterViewModel) {
     val busy = snap.link in setOf("connecting", "detecting", "reconnecting")
     val lastAddress = cfg.string("last_device")
     val lastName = cfg.string("last_device_name").ifEmpty { lastAddress }
+    val names = cfg.heaterNames()
     val devices = remember(snap.devices) { sortedDevices(snap.devices) }
 
     Column(
@@ -236,7 +238,7 @@ fun ConnectScreen(vm: HeaterViewModel) {
                 }
             } else {
                 if (lastAddress.isNotEmpty()) {
-                    TapButton("Reconnect to $lastName", Modifier.fillMaxWidth()) { ensure { vm.connect(lastAddress, lastName) } }
+                    TapButton("Reconnect to ${names[lastAddress] ?: lastName}", Modifier.fillMaxWidth()) { ensure { vm.connect(lastAddress, lastName) } }
                 }
                 TapButton(
                     if (snap.scanning) "Searching…" else "Find heaters", Modifier.fillMaxWidth(),
@@ -255,7 +257,7 @@ fun ConnectScreen(vm: HeaterViewModel) {
                             style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 13.sp),
                         )
                     }
-                    devices.forEach { d -> DeviceRow(d) { ensure { vm.connect(d.address, d.name) } } }
+                    devices.forEach { d -> DeviceRow(d, names[d.address]) { ensure { vm.connect(d.address, d.name) } } }
                 }
             }
 
@@ -316,7 +318,7 @@ private fun StopTryingDialog(question: String?, onStay: () -> Unit, onDisconnect
 
 /** Title and explanation for the connect pane (app.js renderConnection). */
 internal fun connectTexts(snap: Snapshot): Pair<String, String> {
-    val name = snap.device?.name ?: ""
+    val name = snap.ownName ?: snap.device?.name ?: ""
     return when {
         snap.link == "connecting" -> "Connecting to $name" to "This can take up to 20 seconds."
         snap.link == "detecting" -> "Identifying the heater" to "Trying each supported protocol to find the one this heater speaks."
@@ -349,18 +351,19 @@ internal fun LinkText(label: String, onClick: () -> Unit, modifier: Modifier = M
 }
 
 @Composable
-private fun DeviceRow(d: DeviceInfo, onClick: () -> Unit) {
+private fun DeviceRow(d: DeviceInfo, ownName: String?, onClick: () -> Unit) {
+    val bluetoothName = d.name.ifEmpty { "Unnamed device" }
     val t = LocalHeaterTokens.current
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp).padding(vertical = 6.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "${d.name}${if (d.heaterHint) ", likely a heater" else ""}, signal ${signalBars(d.rssi)} of 4" },
+            .semantics(mergeDescendants = true) { contentDescription = "${if (ownName != null) "$ownName, " else ""}${d.name}${if (d.heaterHint) ", likely a heater" else ""}, signal ${signalBars(d.rssi)} of 4" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(d.name.ifEmpty { "Unnamed device" }, style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp))
+            Text(ownName ?: bluetoothName, style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(d.address, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 11.sp))
+                Text(if (ownName != null) "$bluetoothName · ${d.address}" else d.address, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 11.sp))
                 if (d.heaterHint) Text("Likely a heater", style = TextStyle(color = t.accentText, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp))
             }
         }

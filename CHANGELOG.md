@@ -4,6 +4,9 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 
 ## [Unreleased]
 
+### Added
+- Give each heater your own name: tap its name at the top. It is used on the dashboard, in the list of heaters, in messages and in the notification, with the Bluetooth name and address still shown in the list, so two heaters with the same Bluetooth name are easy to tell apart. The log and support report leave it out.
+
 ## [3.4.0-beta.13] - 2027-01-01
 
 ### Fixed
