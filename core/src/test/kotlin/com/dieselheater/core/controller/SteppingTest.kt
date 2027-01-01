@@ -439,3 +439,44 @@ class SteppingTest {
         assertEquals(1, t.steps().count { it == 0xA1 })
     }
 }
+
+/** An FDIK heater whose link refuses the first [refuse] presses of its one start/stop button. */
+private class RefusingButton(scope: CoroutineScope, val refuse: Int) : FakeTransport(scope) {
+    var on = true
+    var tried = 0
+    override fun chars() = mapOf(uuid16(0xFFF1) to setOf("notify"), uuid16(0xFFF2) to setOf("write"))
+    override suspend fun write(uuid: String, data: ByteArray) {
+        if (data.contentEquals("aa5503bb01be".unhex())) {
+            if (++tried <= refuse) throw java.io.IOException("Characteristic write could not be started")
+            on = !on
+        } else if (data.contentEquals("aa5502cc00cd".unhex())) {
+            reply((if (on) "aa55bd01320cfb" else "aa55bd00320cfa").unhex())
+            reply("aa55dd000303e2".unhex())
+        }
+    }
+}
+
+/** A press must wait for the last one; that waiting used to use up the tries, and the heater stayed on. */
+class OneButtonStopTest {
+    private fun stop(refuse: Int, after: (String?, RefusingButton) -> Unit) = ctest { r ->
+        val (c, t) = r.make(RefusingButton(backgroundScope, refuse))
+        c.connect(ADDR)
+        assertTrue(waitFor(12.0) { c.snapshot.value.family == "FDIK" && c.snapshot.value.state?.setLevel == 3 })
+        c.emergencyStop()
+        assertTrue(waitFor(60.0) { c.snapshot.value.program?.emergency in setOf("confirmed", "failed") })
+        after(c.snapshot.value.program?.emergency, t)
+    }
+
+    @Test
+    fun `an emergency stop gets through after three refused presses`() = stop(3) { state, t ->
+        assertEquals("confirmed", state)
+        assertFalse(t.on)
+        assertEquals(4, t.tried)
+    }
+
+    @Test
+    fun `it says so after five real presses`() = stop(99) { state, t ->
+        assertEquals("failed", state)
+        assertEquals(5, t.tried)
+    }
+}

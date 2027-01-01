@@ -35,6 +35,9 @@ abstract class Protocol {
     /** Start and stop are the same button: never repeat it blindly. */
     open val togglePower: Boolean get() = false
 
+    /** For such a heater: its last press is still unanswered, so another can't go out yet. Null for the others. */
+    open val toggleWaiting: Boolean? get() = null
+
     /** "level" / "temperature": changed by up/down presses, one step each. */
     open val stepped: Set<String> get() = emptySet()
 

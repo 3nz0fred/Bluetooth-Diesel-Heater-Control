@@ -48,6 +48,8 @@ abstract class ToggleProtocol(private val mono: Mono) : Protocol() {
     private var toggleAt = 0.0
     private var toggleSent = false
 
+    override val toggleWaiting: Boolean get() = toggleExpect != null && mono.now() - toggleAt < TOGGLE_CONFIRM_S
+
     override fun cmdPower(on: Boolean): List<ByteArray> {
         // Power is a toggle on this protocol: only send it when we know the
         // current state, and never stack a second toggle on an unconfirmed one.
@@ -55,7 +57,7 @@ abstract class ToggleProtocol(private val mono: Mono) : Protocol() {
             ?: throw IllegalArgumentException(
                 "The heater's power state is unknown, so a toggle could do the opposite.")
         if (current == on) return emptyList()
-        if (toggleExpect != null && mono.now() - toggleAt < TOGGLE_CONFIRM_S) {
+        if (toggleWaiting) {
             throw IllegalArgumentException("Still waiting for the heater to confirm the last start/stop.")
         }
         toggleExpect = on

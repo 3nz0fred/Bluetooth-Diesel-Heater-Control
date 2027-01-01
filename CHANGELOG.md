@@ -5,6 +5,7 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 ## [Unreleased]
 
 ### Fixed
+- Emergency stop on heaters with one start/stop button (HeaterCC and FDIK): if Bluetooth fails to send the press, the app now makes up to five real attempts, six seconds apart. Before, waiting between presses used up its tries, so it could give up after two and leave the heater on. Ordinary and programme stops that have to be repeated wait the same way.
 - Hold to start, Turbo, Burn off and the fuel pump can be used with a keyboard, remote or D-pad: hold Enter, Space or the centre key as long as you would hold a finger. Before, these buttons could not be reached that way.
 
 ## [3.4.0-beta.11] - 2027-01-01

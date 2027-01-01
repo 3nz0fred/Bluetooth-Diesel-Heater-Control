@@ -1659,7 +1659,7 @@ class HeaterController(
                 val waiting = programmePending?.let { (owner, kind, before) ->
                     owner === p && p.stepValue(kind) == before && pressOpen(p)
                 } == true
-                actions = programs.tick(p.state, m, allowBurn = p.canAutoBurn(), confirmRestore = !waiting)
+                actions = programs.tick(p.state, m, allowBurn = p.canAutoBurn(), confirmRestore = !waiting, toggleWaiting = p.toggleWaiting)
                 epoch = emergencyEpoch
                 busy = programs.busy()
                 if (now - lastHist >= 0.9) {
