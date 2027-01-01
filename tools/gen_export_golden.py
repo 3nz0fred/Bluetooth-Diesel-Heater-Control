@@ -28,6 +28,9 @@ assert p.parse(bytes.fromhex("aa5500010303e8030108007e00c800190000"))
 STATE = p.state.to_dict()
 STATE["settings"] = {"tank_volume": 4, "temp_offset": -2}
 STATE["info"] = {"Board": "it's \"x\""}
+STATE["timers"] = [{"enabled": True, "days": 31, "on": 390, "off": 450, "minutes": None, "repeat": True, "mode": "level", "value": 5}]
+STATE["scenes"] = [{"id": 1, "temp": 20, "diff": 2}]
+STATE.update(scene=1, pump_on=True, glow_on=False)
 
 ENTRIES = [
     {"seq": 1, "t": 1800000000.123, "dir": "info", "hex": "", "note": "Connecting to BYD-1 (AA:BB:CC:DD:EE:FF)…"},

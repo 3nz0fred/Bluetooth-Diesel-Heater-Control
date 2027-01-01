@@ -2,6 +2,11 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- The exported log says whether the heater reports its pump and glow plug as on, and lists its timers and saved targets, as on Windows.
+
 ## [3.3.1] - 2027-01-01
 
 ### Fixed

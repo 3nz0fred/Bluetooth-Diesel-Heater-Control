@@ -6,6 +6,8 @@ import com.dieselheater.core.protocols.build
 import com.dieselheater.core.protocols.xorPassword
 import com.dieselheater.core.sim.SimHeater
 import com.dieselheater.core.sim.SimTransport
+import com.dieselheater.core.model.Scene
+import com.dieselheater.core.model.Timer
 import com.dieselheater.core.model.unhex
 import com.dieselheater.core.usage.MemoryUsageStore
 import kotlinx.coroutines.delay
@@ -86,6 +88,9 @@ class ControllerConfigTest {
         assertTrue(p.parse(AA55_SAMPLE))
         p.state.settings = linkedMapOf("tank_volume" to 4, "temp_offset" to -2)
         p.state.info = linkedMapOf("Board" to "it's \"x\"")
+        p.state.timers = listOf(Timer(enabled = true, days = 31, on = 390, off = 450, mode = "level", value = 5))
+        p.state.scenes = listOf(Scene(1, 20, 2))
+        p.state.scene = 1; p.state.pumpOn = true; p.state.glowOn = false
         val connected = idleSnapshot().copy(
             device = DeviceRef(ADDR, "BYD-1"), familyLabel = "AirHeaterBLE (AA55)", state = p.state)
 

@@ -1,0 +1,2 @@
+# Compared byte for byte by the tests, also where Git turns line endings into Windows ones
+core/src/test/resources/** text eol=lf

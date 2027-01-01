@@ -102,6 +102,10 @@ internal fun stateRepr(s: HeaterState): String = pyDict(listOf(
     "altitude_unit" to s.altitudeUnit, "temp_unit" to s.tempUnit, "error_code" to s.errorCode,
     "error_text" to s.errorText, "co_ppm" to s.coPpm, "remaining_min" to s.remainingMin, "priming_remaining_s" to s.primingRemainingS,
     "settings" to s.settings, "info" to s.info,
+    "timers" to s.timers?.map { mapOf("enabled" to it.enabled, "days" to it.days, "on" to it.on, "off" to it.off, "minutes" to it.minutes,
+        "repeat" to it.repeat, "mode" to it.mode, "value" to it.value) },
+    "scenes" to s.scenes?.map { mapOf("id" to it.id, "temp" to it.temp, "diff" to it.diff) }, "scene" to s.scene,
+    "pump_on" to s.pumpOn, "glow_on" to s.glowOn,
 ))
 
 private fun pyDict(items: List<Pair<String, Any?>>): String =
@@ -113,6 +117,7 @@ private fun pyValue(v: Any?): String = when (v) {
     is Int, is Long -> v.toString()
     is Double -> pyFloat(v)
     is String -> pyStr(v)
+    is List<*> -> v.joinToString(", ", "[", "]") { pyValue(it) }
     is Map<*, *> -> pyDict(v.entries.map { (k, x) -> k.toString() to x })
     else -> pyStr(v.toString())
 }
