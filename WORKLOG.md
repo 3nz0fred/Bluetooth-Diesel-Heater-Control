@@ -81,3 +81,9 @@ GitHub and local APK SHA-256 matched `14aa05b4a98d8220a2f05a9b70726f08e4e19380f7
 Published the [signed APK](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.10) from 391c5d0 (build 35). There was no beta.9. All 9,473 unit tests and 76 emulator tests passed, and it installed over beta.8 on an emulator. Physical verification remains open.
 
 GitHub and local APK SHA-256 matched `c0bb7f6908486216682fcdd2d8e15f3ca85f71fd4e8667f19e077932c7c2c2db`. Stable remains 3.3.0.
+
+## 2027-01-01 | 3.4.0-beta.11
+
+Published the [signed APK](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.11) from 367864e (build 36). All 9,475 unit tests and 80 emulator tests passed. It installed over beta.10 on an emulator with its data kept, and as a fresh install. Physical verification remains open.
+
+GitHub and local APK SHA-256 matched `8063eff464de69352df0fcae38bff3b8aaf501407d395aa8d5a215e9f46b7136`. Stable remains 3.3.0.

@@ -2,7 +2,7 @@
 
 ## 3.4 compatibility
 
-Published [Windows beta.10](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v3.4.0-beta.10) (3be2bff) and [Android beta.10](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.10) (391c5d0, build 35). There was no beta.9. It adds the picture of a real burner, heating time that carries on across reconnects, ownership checks on saved figures, timers, PIN and reset, and one shared table of what each heater type reports.
+Published [Windows beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v3.4.0-beta.11) (22b6ae7) and [Android beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.11) (367864e, build 36). It corrects the emergency stop wording, sends only Stop to heaters that can only be stopped, and keeps Emergency stop in reach and words whole in small windows, on small screens and with large text. Beta.10 added the picture of a real burner and heating time that carries on across reconnects.
 
 **P03 remains open.** Check the dashboard, soot controls, open dialogs and keyboard or accessibility actions after switching heaters. Repeat during reconnect and in read-only and stop-only states. Verify cancellation remains reachable with a pending restore. Android Abandon still needs a notification test beyond the model. See the [shared handover](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/blob/feature/beta/docs/compatibility-handoff.md).
 
