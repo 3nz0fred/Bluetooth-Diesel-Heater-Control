@@ -44,6 +44,7 @@ if str(ROOT) not in sys.path:
 sys.dont_write_bytecode = True
 
 from heater_app import units  # noqa: E402
+from heater_app.protocols import heatgenie  # noqa: E402
 
 FIXED_CLOCK = (12, 0)
 FIXED_DATETIME = datetime.datetime(2026, 10, 14, 12, 0)
@@ -66,6 +67,7 @@ _ctx = {"module": None, "node": None, "counter": {}}
 STATS = {"passed": 0, "failed": 0, "skipped": 0}
 _installed = False
 _real_urandom = os.urandom
+_real_monotonic = time.monotonic
 
 REG = {
     "codec": {"AA": [], "CBFF": [], "NEO": [], "ABBA": [],
@@ -185,8 +187,8 @@ class _TimeShim:
         return getattr(time, name)
 
     def monotonic(self):
-        # sweeps have no real timing: a frozen clock keeps their traces byte-stable
-        v = 1000.0 if _ctx["module"] == "sweep" else time.monotonic()
+        # nothing recorded here waits for real time: a frozen clock keeps the traces byte-stable (a test may set its own)
+        v = 1000.0 if time.monotonic is _real_monotonic else time.monotonic()
         step = getattr(_tls, "step", None)
         if step is not None:
             step.setdefault("mono", []).append(v)
@@ -584,7 +586,18 @@ def install() -> None:
     _install_config(config)
 
 
+def _seeded_nonce(rng=random.Random(20270101)):
+    """HeatGenie numbers its messages from a random start: the same one on every run."""
+    state = [rng.randrange(255)]
+
+    def step() -> int:
+        state[0] = (state[0] + 1) % 255
+        return state[0]
+    return step
+
+
 def pytest_configure(config):
+    heatgenie._default_nonce = _seeded_nonce
     install()
 
 

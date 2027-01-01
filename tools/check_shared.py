@@ -1,0 +1,40 @@
+"""Do the two apps still agree? Fails when a shared sample no longer matches what the Windows app's code gives.
+
+    python android/tools/check_shared.py        (from the folder of the Windows app; this repo is its android/ folder)
+
+It makes every shared sample again and compares it with the committed one. After a change to the Windows app that is
+meant, run it once, bring the Kotlin side in line until its tests pass, and commit the new samples.
+"""
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ANDROID = Path(__file__).resolve().parent.parent
+ROOT = ANDROID.parent
+TESTS = "core/src/test/resources"
+SAMPLES = [TESTS, "app/src/main/assets", "app/src/androidTest/resources/heaters.json"]
+
+
+def main() -> int:
+    for cmd, cwd in (([sys.executable, "tools/gen_vectors.py"], ANDROID),
+                     ([sys.executable, "-B", "tools/gen_export_golden.py"], ANDROID),
+                     (["node", "tools/gen_looks.js"], ANDROID),
+                     ([sys.executable, "-B", "android/tools/gen_heaters.py"], ROOT)):
+        print("$", *map(str, cmd[1:]), flush=True)
+        subprocess.run(cmd, cwd=cwd, check=True)
+    for name in ("support-report.json", "support-report.txt"):
+        shutil.copyfile(ROOT / "tests/fixtures" / name, ANDROID / TESTS / "support" / name)
+    changed = subprocess.run(["git", "-c", "core.safecrlf=false", "diff", "--stat", "HEAD", "--", *SAMPLES],
+                             cwd=ANDROID, check=True, capture_output=True, text=True).stdout
+    new = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "--", *SAMPLES],
+                         cwd=ANDROID, check=True, capture_output=True, text=True).stdout
+    if changed or new:
+        print("The apps no longer agree. These samples differ from the committed ones:\n" + changed + new)
+        return 1
+    print("The apps agree: every shared sample is unchanged.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
