@@ -4,6 +4,8 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 
 ## [Unreleased]
 
+## [3.4.0-beta.13] - 2027-01-01
+
 ### Fixed
 - **HeaterCC and FDIK heaters, which have one start/stop button: pressing Stop twice can no longer start the heater again.** If the first press worked but the heater's readings then stopped arriving, a second press more than 6 seconds later went out as well and switched it back on. The app now waits until the heater has reported its state after a press before it sends another.
 - The exported log says whether the heater reports its pump and glow plug as on, and lists its timers and saved targets, as on Windows.
