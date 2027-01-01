@@ -3,9 +3,10 @@ package com.dieselheater.app.ui.screens
 import com.dieselheater.app.ui.components.BesideOrBelow
 import com.dieselheater.app.ui.components.FitRow
 import com.dieselheater.app.ui.components.FitGrid
-import com.dieselheater.core.alerts.LOW_VOLTAGE_12V
-import com.dieselheater.core.alerts.LOW_VOLTAGE_24V
+import com.dieselheater.core.alerts.exchangerTemp
 import com.dieselheater.core.alerts.SYSTEM_24V_ABOVE
+import com.dieselheater.core.alerts.WHOLE_VOLT_FAMILIES
+import com.dieselheater.core.alerts.lowVoltageLimit
 import com.dieselheater.core.alerts.plausibleVoltage
 import com.dieselheater.core.usage.UsageSnapshot
 import com.dieselheater.app.ui.hasExchanger
@@ -135,20 +136,21 @@ private fun fmtHours(h: Double?): String {
 }
 
 /** The supply tile text: "--" for a missing or impossible (e.g. 0 V) reading. */
-fun formatSupply(v: Double?): String = plausibleVoltage(v)?.let { "%.1f V".format(it) } ?: "--"
+fun formatSupply(v: Double?, family: String? = null): String =
+    plausibleVoltage(v)?.let { (if (family in WHOLE_VOLT_FAMILIES) "%.0f V" else "%.1f V").format(it) } ?: "--"
 
 private data class ReadingItem(val label: String, val value: String, val warn: Boolean = false)
 
 /** True when a plausible supply voltage is below the limit of its system: 11.8 V, or 23.6 V once it has been above 16 V ([is24]). */
-internal fun isLowSupplyVoltage(v: Double?, is24: Boolean = false): Boolean =
-    plausibleVoltage(v)?.let { it < if (is24 || it > SYSTEM_24V_ABOVE) LOW_VOLTAGE_24V else LOW_VOLTAGE_12V } ?: false
+internal fun isLowSupplyVoltage(v: Double?, is24: Boolean = false, family: String? = null): Boolean =
+    plausibleVoltage(v)?.let { it < lowVoltageLimit(is24 || it > SYSTEM_24V_ABOVE, family) } ?: false
 
 @Composable
 internal fun lowSupply(snap: Snapshot): Boolean {
-    val v = snap.state?.voltage
+    val v = plausibleVoltage(snap.state?.voltage)
     var is24 by rememberSaveable(snap.device?.address) { mutableStateOf(false) }
     if (v != null && v > SYSTEM_24V_ABOVE) is24 = true
-    return isLowSupplyVoltage(v, is24)
+    return isLowSupplyVoltage(v, is24, snap.family)
 }
 
 @Composable
@@ -158,8 +160,8 @@ private fun ReadingTiles(snap: Snapshot) {
     val stale = snap.stale || snap.link == "reconnecting"
     Panel(Modifier.fillMaxWidth()) {
         FitGrid(listOf(3, 2, 1), Modifier.fillMaxWidth()) {
-            if (snap.hasExchanger) ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, plain = true)
-            ReadingTile("Supply", formatSupply(s.voltage), stale, warn = lowSupply(snap), plain = true)
+            if (snap.hasExchanger) ReadingTile("Exchanger", s.exchangerTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, plain = true)
+            ReadingTile("Supply", formatSupply(s.voltage, snap.family), stale, warn = lowSupply(snap), plain = true)
             if (snap.usage?.tracking != false) ReadingTile(
                 "Fuel est.", snap.usage?.let { snap.shown.volume(it.fuelLeftL) } ?: "--", stale,
                 warn = snap.usage?.low == true, plain = true,

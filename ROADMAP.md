@@ -46,6 +46,8 @@ Reported on a real heater: the voltage and exchanger tiles read 0 and a low-volt
 cause is still unconfirmed: both logs received so far (2026-11-28 and 2026-11-29) decode cleanly, every
 heater message giving real values (13.1 V, 165–173°). Waiting for where and when the zeros appear
 (screen, notification or alert; a screenshot and time), which may tie in with the connection drops.
+A later HeatGenie log (237 messages) has no zeros either. After beta.11 the exchanger tile shows "--" too,
+and a reading that drops out no longer repeats an alert.
 Once found: fix the cause test-first.
 
 ### Gemini code review

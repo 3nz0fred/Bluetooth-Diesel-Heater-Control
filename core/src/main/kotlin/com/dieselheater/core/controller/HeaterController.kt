@@ -2,6 +2,7 @@ package com.dieselheater.core.controller
 
 import com.dieselheater.core.alerts.Alert
 import com.dieselheater.core.alerts.AlertRules
+import com.dieselheater.core.alerts.exchangerTemp
 import com.dieselheater.core.alerts.plausibleVoltage
 import com.dieselheater.core.config.AppConfig
 import com.dieselheater.core.model.HeaterState
@@ -1668,7 +1669,7 @@ class HeaterController(
                     val volts = plausibleVoltage(s.voltage)   // a blank reading is a gap, not 0 V
                     historyBuf.addLast(HistoryPoint(nextSeq(), now, s.cabinTemp,
                         if (s.mode == "temperature") s.setTemp else null,
-                        s.caseTemp?.takeUnless { it == 0.0 && s.voltage != null && volts == null }, volts))
+                        s.exchangerTemp, volts))
                     while (historyBuf.size > HISTORY_MAX) historyBuf.removeFirst()
                     _history.value = historyBuf.toList()
                 }

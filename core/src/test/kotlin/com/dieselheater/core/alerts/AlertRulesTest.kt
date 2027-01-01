@@ -250,6 +250,45 @@ class AlertRulesTest {
     }
 
     @Test
+    fun `a_reading_that_drops_out_for_a_moment_does_not_repeat_the_alert`() {
+        var now = 0L
+        val rules = AlertRules { now }
+        fun volts(v: Double?) = rules.next(null, snap(state = running(voltage = v))).map { it.kind }
+        assertEquals(listOf(AlertKind.LOW_VOLTAGE), volts(11.5))
+        for (gap in listOf(0.0, null, 0.0)) {
+            now += 1_000; assertTrue(volts(gap).isEmpty())
+            now += 1_000; assertTrue(volts(11.5).isEmpty(), "after $gap")
+        }
+        // heaters that measure nothing while off: the next low burn is a new occurrence
+        assertTrue(volts(0.0).isEmpty())
+        now += 60_000
+        assertEquals(listOf(AlertKind.LOW_VOLTAGE), volts(11.5))
+    }
+
+    @Test
+    fun `an_impossible_high_voltage_never_makes_a_12_v_supply_look_low`() {
+        for (bad in listOf(6553.5, 255.0, 36.1)) {
+            val rules = AlertRules()
+            assertTrue(rules.feed(snap(state = running(voltage = 12.8)), snap(state = running(voltage = bad)), snap(state = running(voltage = 12.8))).isEmpty(), "$bad V")
+        }
+    }
+
+    @Test
+    fun `whole_volt_heaters_alert_only_when_the_supply_is_certainly_low`() {
+        for (family in listOf("ABBA", "FDIK")) {
+            fun low(v: Double, rules: AlertRules = AlertRules()) = rules.next(null, snap(state = running(voltage = v)).copy(family = family)).isNotEmpty()
+            assertFalse(low(11.0), "11 can be 11.9 V")
+            assertTrue(low(10.0))
+            val v24 = AlertRules()
+            assertFalse(low(25.0, v24) || low(23.0, v24), "23 can be 23.9 V")
+            assertTrue(low(22.0, v24))
+            assertFalse(low(24.0, v24))                     // recovered
+            assertTrue(low(22.0, v24))
+        }
+        assertEquals(listOf(AlertKind.LOW_VOLTAGE), AlertRules().next(null, snap(state = running(voltage = 11.0))).map { it.kind })   // sent in tenths
+    }
+
+    @Test
     fun `heater_low_voltage_fault_still_alerts_at_zero_volts`() {
         val a = once(AlertKind.LOW_VOLTAGE, snap(), snap(state = running(voltage = 0.0, code = 2, text = "Low battery")))
         assertTrue("Low battery" in a.text, a.text)

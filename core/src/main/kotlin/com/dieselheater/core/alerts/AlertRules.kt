@@ -2,9 +2,11 @@ package com.dieselheater.core.alerts
 
 import com.dieselheater.core.controller.RESUMED_NOTICE_PREFIX
 import com.dieselheater.core.controller.Snapshot
+import com.dieselheater.core.model.HeaterState
 import com.dieselheater.core.programs.ProgramStatus
 import java.math.BigDecimal
 import java.math.RoundingMode
+import kotlin.math.floor
 
 /*
  * Pocket alerts (design: "Behaviour details beyond the Windows app"). Pure: the service feeds every
@@ -23,9 +25,12 @@ data class Alert(val kind: AlertKind, val title: String, val text: String, val r
 const val LOW_VOLTAGE_12V = 11.8
 const val LOW_VOLTAGE_24V = 23.6
 const val MIN_PLAUSIBLE_V = 5.0             // below this a supply voltage is not a reading (0.0 is a missing value)
+const val MAX_PLAUSIBLE_V = 36.0            // nor is anything above this, and it must not pass for a 24 V system
 const val SYSTEM_24V_ABOVE = 16.0           // a reading above this means a 24 V system
 const val VOLTAGE_REARM_12V = 12.2          // hovering at the limit is one occurrence, not many
 const val VOLTAGE_REARM_24V = 24.4
+const val BLANK_REARM_MS = 60_000L          // a reading that drops out for less is the same occurrence
+val WHOLE_VOLT_FAMILIES = setOf("ABBA", "FDIK")     // these send 11.9 V as 11
 const val CO_HIGH_PPM = 50.0
 const val CO_REARM_PPM = 40.0
 const val END_SLACK_S = 5.0                 // a programme that vanishes this close to its end has finished
@@ -34,7 +39,15 @@ const val END_SLACK_S = 5.0                 // a programme that vanishes this cl
 val LOW_VOLTAGE_FAULTS = setOf("Low battery", "Voltage too low", "Supply voltage low", "E01 - Undervoltage fault")
 
 /** [v] if it can be a real supply voltage, else null (0 V and the like are not readings). */
-fun plausibleVoltage(v: Double?): Double? = v?.takeIf { it >= MIN_PLAUSIBLE_V }
+fun plausibleVoltage(v: Double?): Double? = v?.takeIf { it in MIN_PLAUSIBLE_V..MAX_PLAUSIBLE_V }
+
+/** Below this the supply is low. A heater that sends whole volts must be certainly below it. */
+fun lowVoltageLimit(is24: Boolean, family: String?): Double =
+    (if (is24) LOW_VOLTAGE_24V else LOW_VOLTAGE_12V).let { if (family in WHOLE_VOLT_FAMILIES) floor(it) else it }
+
+/** Heaters that measure nothing while off send 0 for the exchanger too, in either unit: null then. */
+val HeaterState.exchangerTemp: Double?
+    get() = caseTemp?.takeUnless { (it == 0.0 || it == -17.8) && voltage != null && plausibleVoltage(voltage) == null }
 
 private fun fmt(x: Double, digits: Int): String = BigDecimal(x).setScale(digits, RoundingMode.HALF_EVEN).toPlainString()
 
@@ -66,6 +79,7 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
     private var lowFuel = false
     private var lowVoltage = false
     private var system24 = false                   // a reading above 16 V was seen on this heater
+    private var voltsBlankAt: Long? = null
     private var coHigh = false
     private var notice: String? = null
     private var resumeUntil = 0L
@@ -109,6 +123,7 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
         lowFuel = false
         lowVoltage = false
         system24 = false
+        voltsBlankAt = null
         coHigh = false
     }
 
@@ -254,16 +269,23 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
 
         val v = plausibleVoltage(s.voltage)
         if (v != null && v > SYSTEM_24V_ABOVE) system24 = true
-        val limit = if (system24) LOW_VOLTAGE_24V else LOW_VOLTAGE_12V
-        val rearm = if (system24) VOLTAGE_REARM_24V else VOLTAGE_REARM_12V
+        val whole = now.family in WHOLE_VOLT_FAMILIES
+        val limit = lowVoltageLimit(system24, now.family)
+        val rearm = (if (system24) VOLTAGE_REARM_24V else VOLTAGE_REARM_12V).let { if (whole) floor(it) else it }
+        if (v != null || lowFault) {
+            if (voltsBlankAt?.let { clock() - it >= BLANK_REARM_MS } == true) lowVoltage = false
+            voltsBlankAt = null
+        } else if (voltsBlankAt == null) {
+            voltsBlankAt = clock()
+        }
         if (lowFault || (v != null && v < limit)) {
             if (!lowVoltage) {
                 lowVoltage = true
                 out += Alert(AlertKind.LOW_VOLTAGE, "Low voltage",
-                    if (v != null && v < limit) "Supply voltage is low — ${fmt(v, 1)} V. Charge or check the battery."
+                    if (v != null && v < limit) "Supply voltage is low — ${fmt(v, if (whole) 0 else 1)} V. Charge or check the battery."
                     else "The heater reports low supply voltage ($text). Charge or check the battery.")
             }
-        } else if (v == null || v >= rearm) {
+        } else if (v != null && v >= rearm) {
             lowVoltage = false
         }
 

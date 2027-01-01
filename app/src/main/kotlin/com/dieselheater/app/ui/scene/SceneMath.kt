@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import com.dieselheater.app.ui.DialMath
 import com.dieselheater.app.ui.partWord
+import com.dieselheater.core.alerts.exchangerTemp
 import com.dieselheater.core.model.HeaterState
 import kotlin.math.cos
 import kotlin.math.floor
@@ -35,7 +36,7 @@ fun heaterParts(s: HeaterState?): Parts {
     return p.copy(
         pump = when (s.pumpOn) { null -> p.pump; true -> if (p.pump > 0) p.pump else 0.3f; else -> 0f },
         glow = when (s.glowOn) { null -> p.glow; true -> 1f; else -> 0f },
-        heat = s.caseTemp?.let { ((it - 20) / 190).coerceIn(0.0, 1.1).toFloat() } ?: (p.flame * 0.7f),
+        heat = s.exchangerTemp?.let { ((it - 20) / 190).coerceIn(0.0, 1.1).toFloat() } ?: (p.flame * 0.7f),
     )
 }
 
@@ -219,6 +220,6 @@ fun partWords(s: HeaterState?, p: Parts, unit: String = "C"): Map<String, String
         mute(s) -> UNSAID
         else -> "Off"
     },
-    "Exchanger" to (s?.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--"),
+    "Exchanger" to (s?.exchangerTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--"),
     "Fuel pump" to partWord(s?.info?.get("Fuel pump"), if ((mute(s) || s?.phase == "ignition") && s?.pumpOn == null) UNSAID else if (p.pump > 0) "Running" else "Off"),
 )

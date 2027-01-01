@@ -100,6 +100,7 @@ import com.dieselheater.app.ui.scene.sectionAt
 import com.dieselheater.app.ui.scene.stageStop
 import com.dieselheater.app.ui.stale
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
+import com.dieselheater.core.alerts.exchangerTemp
 import com.dieselheater.core.controller.Snapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -310,8 +311,8 @@ private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
         }
     }
     val tiles: @Composable () -> Unit = {
-        if (snap.hasExchanger) ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, plain = true)
-        ReadingTile("Supply", formatSupply(s.voltage), stale, warn = lowSupply(snap), plain = true)
+        if (snap.hasExchanger) ReadingTile("Exchanger", s.exchangerTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, plain = true)
+        ReadingTile("Supply", formatSupply(s.voltage, snap.family), stale, warn = lowSupply(snap), plain = true)
         snap.usage?.takeIf { it.tracking }?.let { u ->
             ReadingTile("Fuel est.", snap.shown.volume(u.fuelLeftL), stale, warn = u.low, plain = true)
         }
