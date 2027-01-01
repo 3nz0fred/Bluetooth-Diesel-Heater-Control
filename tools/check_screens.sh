@@ -7,10 +7,13 @@
 set -eu
 export MSYS_NO_PATHCONV=1          # Git Bash on Windows must leave the phone's paths alone
 P=com.dieselheater.app
-CLASSES=$(for c in SupportedScreensTest ScreenSizesTest UnitsScreensTest TimerCardTest; do printf '%s.%s,' "$P" "$c"; done)
+has() { [ -f "app/src/androidTest/kotlin/com/dieselheater/app/$1.kt" ]; }          # the stable branch has fewer
+CLASSES=$(for c in SupportedScreensTest ScreenSizesTest UnitsScreensTest TimerCardTest; do if has $c; then printf '%s.%s,' "$P" "$c"; fi; done)
 SKIP=()
 if [ "${NO_GRAPHICS_CHIP:-}" = 1 ]; then
-    SKIP=(-e notClass "$P.ScreenSizesTest#with_the_moving_picture,$P.UnitsScreensTest#the_live_picture_carries_both_estimates")
+    SKIP="$P.UnitsScreensTest#the_live_picture_carries_both_estimates"
+    if has ScreenSizesTest; then SKIP="$SKIP,$P.ScreenSizesTest#with_the_moving_picture"; fi
+    SKIP=(-e notClass "$SKIP")
     echo "::notice::The two tests of the live picture were left out: this phone has no graphics chip. Run them on a PC before a release."
 fi
 mkdir -p build/screens

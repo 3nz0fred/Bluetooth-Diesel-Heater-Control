@@ -24,7 +24,8 @@ def main() -> int:
         print("$", *map(str, cmd[1:]), flush=True)
         subprocess.run(cmd, cwd=cwd, check=True)
     for name in ("support-report.json", "support-report.txt"):
-        shutil.copyfile(ROOT / "tests/fixtures" / name, ANDROID / TESTS / "support" / name)
+        if (ROOT / "tests/fixtures" / name).exists():          # from 3.4 on
+            shutil.copyfile(ROOT / "tests/fixtures" / name, ANDROID / TESTS / "support" / name)
     changed = subprocess.run(["git", "-c", "core.safecrlf=false", "diff", "--stat", "HEAD", "--", *SAMPLES],
                              cwd=ANDROID, check=True, capture_output=True, text=True).stdout
     new = subprocess.run(["git", "ls-files", "--others", "--exclude-standard", "--", *SAMPLES],
