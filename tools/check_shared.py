@@ -31,6 +31,13 @@ def main() -> int:
                          cwd=ANDROID, check=True, capture_output=True, text=True).stdout
     if changed or new:
         print("The apps no longer agree. These samples differ from the committed ones:\n" + changed + new)
+        for name in subprocess.run(["git", "diff", "--name-only", "HEAD", "--", *SAMPLES],
+                                   cwd=ANDROID, check=True, capture_output=True, text=True).stdout.split():
+            old = subprocess.run(["git", "show", f"HEAD:{name}"], cwd=ANDROID, check=True, capture_output=True).stdout.replace(b"\r\n", b"\n")
+            now = (ANDROID / name).read_bytes().replace(b"\r\n", b"\n") if (ANDROID / name).exists() else b""
+            at = next((i for i, (a, b) in enumerate(zip(old, now)) if a != b), min(len(old), len(now)))
+            for label, text in (("committed", old), ("now", now)):
+                print(f"{name}, {label}: ...{text[max(0, at - 200):at + 100].decode('utf-8', 'replace')}")
         return 1
     print("The apps agree: every shared sample is unchanged.")
     return 0

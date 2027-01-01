@@ -120,6 +120,7 @@ def recording(module: str, node: str):
     """Used by gen_vectors for the sweeps: pretend to be test module `module`."""
     prev = dict(_ctx)
     _ctx.update(module=module, node=node, counter={})
+    _reseed(node)
     try:
         yield
     finally:
@@ -586,9 +587,17 @@ def install() -> None:
     _install_config(config)
 
 
-def _seeded_nonce(rng=random.Random(20270101)):
+_nonce_rng = random.Random()
+
+
+def _reseed(node: str) -> None:
+    """Each test gets its own sequence: how many heaters the live connection tests make depends on timing."""
+    _nonce_rng.seed(zlib.crc32(node.encode("utf-8")))
+
+
+def _seeded_nonce():
     """HeatGenie numbers its messages from a random start: the same one on every run."""
-    state = [rng.randrange(255)]
+    state = [_nonce_rng.randrange(255)]
 
     def step() -> int:
         state[0] = (state[0] + 1) % 255
@@ -608,6 +617,7 @@ def pytest_runtest_setup(item):
     if "connected" in getattr(item, "fixturenames", ()):
         mod = "controller"                   # a live connection: real time, nothing to replay
     _ctx.update(module=mod, node=f"{head.split('/')[-1]}::{rest}", counter={})
+    _reseed(_ctx["node"])
     if mod in URANDOM_MODULES:
         rng = random.Random(zlib.crc32(item.nodeid.encode("utf-8")))
         os.urandom = lambda n: rng.randbytes(n)
