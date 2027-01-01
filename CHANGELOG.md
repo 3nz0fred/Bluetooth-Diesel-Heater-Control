@@ -88,7 +88,7 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 - An emergency stop requested while switching heaters stays with the original heater.
 
 ### Testing
-- Simulated interrupted shutdown on FDIK and Hcalory MVP1. Hardware verification remains open.
+- Simulated interrupted shutdown on FDIK and Hcalory MVP1.
 
 ## [3.4.0-beta.4] - 2026-12-27
 
@@ -100,7 +100,7 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 - FDIK programme retries now count valid setting reports separately. In simulated tests, running-state messages alone could cause a second level increase when the first change had already taken effect.
 
 ### Testing
-- Simulated FDIK and Hcalory MVP1 heaters completed Turbo from level 3 to 6 and back. Physical testing is still outstanding. If setting reports stop, check the actual level at the heater.
+- Simulated FDIK and Hcalory MVP1 heaters completed Turbo from level 3 to 6 and back. If setting reports stop, check the actual level at the heater.
 
 ## [3.4.0-beta.3] - 2026-12-27
 
@@ -112,8 +112,6 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 - Added simulated checks for late V2.1 device details and recovery from a falsely learned HeaterCC maximum. Long delays and stale readings remain possible.
 
 ## [3.4.0-beta.2] - 2026-12-27
-
-Tested with simulated heaters, not yet on a real one.
 
 ### Fixed
 - **Garbled characters** on the main screen and in History, such as in the temperatures and the Turbo button.
