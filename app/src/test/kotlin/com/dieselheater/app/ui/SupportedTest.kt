@@ -188,6 +188,12 @@ class SupportedTest {
         assertTrue("until the heater confirms" in near && "uel is" !in near)
         assertTrue("may still be heating" in away && "as soon as it reconnects" in away && "uel is" !in away)
         assertTrue("may still be at full power" in text(p(finishing = "failed")))
+        // time up, heater out of range: it isn't over, and the card says what is still to come
+        val overdue = text(p("turbo", 0.0, 900.0, then = "restore"), connected = false)
+        assertTrue("out of range" in overdue && "may still be at full power" in overdue && "puts your setting back as soon as it reconnects" in overdue, overdue)
+        for (kind in listOf("burn_off", "shutdown")) assertTrue("stops the heater as soon as it reconnects" in text(p(kind, 0.0, 600.0, then = "stop"), connected = false))
+        assertTrue("0:40 left" in text(p("turbo", 40.0, 900.0), connected = false))
+        assertTrue("out of range" in text(p(finishing = "restore"), connected = false))
         assertTrue("The fan runs" in text(p(), phase = "cooldown", cooling = true))
         assertEquals(0, phaseStep("off"))
     }
@@ -201,11 +207,11 @@ class SupportedTest {
     @Test
     fun `hours left at each level`() {
         val u = UsageSnapshot(0.0, 0.0, 20.0, 10.0, 50.0, null, null, 0.2, 0.5, 1.0, false)
-        assertEquals(6, hoursAtLevels(u, 1.0, 6).size)          // fewer levels: the highest is still full power
-        assertEquals(hoursAtLevels(u, 1.0).last(), hoursAtLevels(u, 1.0, 6).last(), 1e-9)
-        val sparse = hoursAtLevels(u, 1.0, listOf(3, 5, 7, 9))
+        assertEquals(6, hoursAtLevels(u, 6).size)          // fewer levels: the highest is still full power
+        assertEquals(hoursAtLevels(u).last(), hoursAtLevels(u, 6).last(), 1e-9)
+        val sparse = hoursAtLevels(u, listOf(3, 5, 7, 9))
         assertEquals(listOf(50L, 33L, 25L, 20L), sparse.map { Math.round(it) })
-        val h = hoursAtLevels(u, 1.0)
+        val h = hoursAtLevels(u)
         assertEquals(10, h.size); assertEquals(50.0, h[0], 1e-9); assertEquals(20.0, h[9], 1e-9)
         assertEquals("Not set", settingText(SettingSpec("timer_duration", "x", "int"), 0))
         assertEquals("No limit", settingText(SettingSpec("timer_duration", "x", "int"), 65535))

@@ -84,7 +84,7 @@ class AlertRulesTest {
         assertEquals(listOf(AlertKind.LINK_LOST_DURING_PROGRAMME), before.map { it.kind })
         val sent = snap(program = prog(finishing = "restore"))               // the first status ended it: restore sent
         val a = once(AlertKind.ENDING_SENT_AFTER_RETURN, sent, rules = rules)
-        assertTrue("turbo" in a.text, a.text)
+        assertTrue("turbo, setting the heater back" in a.text, a.text)   // not "set": it may not have confirmed yet
         assertTrue(rules.next(sent, snap()).isEmpty())                      // and no 'finished' on top
     }
 

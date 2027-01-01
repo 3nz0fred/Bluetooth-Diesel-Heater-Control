@@ -5,6 +5,14 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 ## [Unreleased]
 
 ### Fixed
+- When a programme's time runs out while the heater is out of range, the card says it isn't over: the heater may still be at full power until the app reconnects and ends it. Before, it said 0:00 left, as if it had finished.
+- The Back in range notification says the heater is being set back or stopped, not that it has been, as it may not have confirmed it yet.
+- The fuel estimate was too high, by about a fifth to a half at full power on ordinary heaters. Level 1 to the highest level now counts as 0.13 to 0.40 litres an hour instead of 0.16 to 0.52, after published tests that measured the fuel. Rates you set yourself, or that your refills have corrected, stay as they are.
+- Where the heater reports its pump speed (HeatGenie and some Neo), fuel is worked out from that and the pump's size, ignition included. A Neo that hides its pump speed is judged by its fan speed. Refills correct this separately.
+- In temperature mode, fuel and soot no longer follow the last level you chose by hand, which could count full power while the heater idled. Unless the heater reports its level, they follow how far the room is from the set temperature.
+- The fuel type no longer adds up to 4 % to the litres: the pump delivers the same volume of any fuel. It still sets the weight.
+- Soot builds up the same on every fuel. Before, kerosene counted as a quarter of diesel's soot and HVO as a tenth, and no heater test backs those figures.
+- The fuel pump's label on the live picture shows at every angle. Before, it vanished whenever there was no room for it under the pump, which on many phones was the normal view. It now goes beside the pump instead.
 - Emergency stop on heaters with one start/stop button (HeaterCC and FDIK): if Bluetooth fails to send the press, the app now makes up to five real attempts, six seconds apart. Before, waiting between presses used up its tries, so it could give up after two and leave the heater on. Ordinary and programme stops that have to be repeated wait the same way.
 - Hold to start, Turbo, Burn off and the fuel pump can be used with a keyboard, remote or D-pad: hold Enter, Space or the centre key as long as you would hold a finger. Before, these buttons could not be reached that way.
 

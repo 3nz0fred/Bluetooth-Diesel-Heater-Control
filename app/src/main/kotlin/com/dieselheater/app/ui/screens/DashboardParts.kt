@@ -528,7 +528,7 @@ internal fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
                     if (LocalScene.current != null && snap.programmesSupported) {
                         snap.caps?.let { caps ->
                             val levels = heatingLevels(caps, s?.phase)
-                            if (levels.isNotEmpty()) HourBars(u, fp.rateFactor, lvl, levels)
+                            if (levels.isNotEmpty()) HourBars(u, if (s?.gear == null && (s?.mode == "temperature" || s?.mode == "start_stop")) 0 else lvl, levels)
                         }
                     }
                     if (u.low) Text("Fuel is low: refill soon.", style = TextStyle(color = t.dangerText, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 12.sp))
@@ -560,19 +560,19 @@ internal fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
 }
 
 /** Hours the fuel would last at each level; the highest is full power, also on heaters with fewer than ten (app.js `hourBars`). */
-internal fun hoursAtLevels(u: UsageSnapshot, rateFactor: Double, top: Int = 10): List<Double> =
-    hoursAtLevels(u, rateFactor, (1..top).toList())
+internal fun hoursAtLevels(u: UsageSnapshot, top: Int = 10): List<Double> =
+    hoursAtLevels(u, (1..top).toList())
 
-internal fun hoursAtLevels(u: UsageSnapshot, rateFactor: Double, levels: List<Int>): List<Double> =
+internal fun hoursAtLevels(u: UsageSnapshot, levels: List<Int>): List<Double> =
     levels.map {
         val fraction = (it - levels.first()).toDouble() / maxOf(1, levels.last() - levels.first())
-        u.fuelLeftL / ((u.lphMin + (u.lphMax - u.lphMin) * fraction) * u.factor * rateFactor)
+        u.fuelLeftL / ((u.lphMin + (u.lphMax - u.lphMin) * fraction) * u.factor)
     }
 
 @Composable
-private fun HourBars(u: UsageSnapshot, rateFactor: Double, level: Int, levels: List<Int>) {
+private fun HourBars(u: UsageSnapshot, level: Int, levels: List<Int>) {
     val t = LocalHeaterTokens.current
-    val hours = hoursAtLevels(u, rateFactor, levels)
+    val hours = hoursAtLevels(u, levels)
     val top = hours.max().coerceAtLeast(0.1)
     FitGrid(
         listOf(levels.size, (levels.size + 1) / 2, (levels.size + 3) / 4).distinct(),
@@ -601,7 +601,6 @@ internal fun SootCard(vm: HeaterViewModel, snap: Snapshot) {
     val prog = snap.program?.program
     val burn = prog == "burn_off" || prog == "shutdown" || snap.state?.phase == "cleaning"
     val sp = Math.round(u.sootPct).toInt()
-    val fp = FUEL_PROFILES[u.fuelType] ?: FUEL_PROFILES.getValue("diesel")
     val status = when {
         burn -> "Burning off"
         !u.tracking -> "Not tracked"
@@ -626,7 +625,7 @@ internal fun SootCard(vm: HeaterViewModel, snap: Snapshot) {
                     )
                 }
                 Text(
-                    if (u.tracking) "$sp %  ·  ${fp.label} (${"%.2f".format(fp.sootFactor)}×)" else "Shown clean",
+                    if (u.tracking) "$sp %" else "Shown clean",
                     style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 14.sp),
                 )
                 Text(

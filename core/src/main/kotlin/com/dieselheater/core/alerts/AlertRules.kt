@@ -172,8 +172,8 @@ class AlertRules(private val clock: () -> Long = System::currentTimeMillis) {
             val natural = t.remaining != null && t.remaining <= END_SLACK_S   // not cancelled or overridden early
             if (natural && p.emergency != "sending") {                         // an emergency has its own alerts
                 out += if (t.away) {
-                    val what = if (t.then == "stop") "sent the stop" else "set the heater back"
-                    Alert(AlertKind.ENDING_SENT_AFTER_RETURN, "Ending sent", "Back in range — ended ${label(t.kind)} and $what.", restoring = t.then != "stop")
+                    val what = if (t.then == "stop") "stopping the heater" else "setting the heater back"
+                    Alert(AlertKind.ENDING_SENT_AFTER_RETURN, "Ending sent", "Back in range — ended ${label(t.kind)}, $what.", restoring = t.then != "stop")
                 } else {
                     val what = if (t.then == "stop") "stopping the heater" else "setting the heater back"
                     Alert(AlertKind.PROGRAMME_FINISHED, "Programme finished", "${capitalised(label(t.kind))} finished — $what.")

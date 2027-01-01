@@ -84,6 +84,7 @@ import com.dieselheater.app.ui.scene.LocalScene
 import com.dieselheater.app.ui.scene.LocalSection
 import com.dieselheater.app.ui.scene.PARTS
 import com.dieselheater.app.ui.scene.SOOT_MARK
+import com.dieselheater.app.ui.scene.Spot
 import com.dieselheater.app.ui.scene.TANK_FOOT
 import com.dieselheater.app.ui.scene.TANK_MARK
 import com.dieselheater.app.ui.theme.HeaterTokens
@@ -91,8 +92,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextLayoutResult
 import com.dieselheater.app.ui.scene.SceneHost
+import com.dieselheater.app.ui.scene.estimateSpot
 import com.dieselheater.app.ui.scene.heaterParts
 import com.dieselheater.app.ui.scene.partWords
+import com.dieselheater.app.ui.scene.pumpSpot
 import com.dieselheater.app.ui.scene.sectionAt
 import com.dieselheater.app.ui.scene.stageStop
 import com.dieselheater.app.ui.stale
@@ -150,6 +153,9 @@ private class LiveLayout(val scroll: ScrollState, val twoPane: Boolean) {
         val narrow = stage.width / window.height < 1.1f
         return Camera.frame(at, host.yaw, host.pitch, stage.left, stage.right, top, bottoms, window.width, window.height, narrow, lift)
     }
+
+    /** Where a point on the heater is in the picture (px). */
+    fun point(cam: Camera, p: FloatArray) = cam.project(p).let { Offset(it[0] - stage.left, it[1] - stage.top) }
 
     /** Whether the picture has room for its labels (px). Without them the readings card takes the values over; that only makes the card taller, so it settles. */
     fun labelled(room: Float): Boolean = if (twoPane) stage.isEmpty || stage.height >= room else marks[0] == 0f || marks[0] - clear >= room
@@ -378,33 +384,33 @@ private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) = CapTe
         val a = max(0f, 1 - lay.at * 3)
         val cam = lay.camera(host) ?: return@Canvas
         if (a == 0f || !lay.labelled(LABEL_ROOM.toPx())) return@Canvas
-        val pts = anchors.values.map { p -> cam.project(p).let { Offset(it[0] - lay.stage.left, it[1] - lay.stage.top) } }
+        val pts = anchors.values.map { lay.point(cam, it) }
         val end = if (lay.twoPane) size.height else lay.marks[0] - lay.lift
         var taken = 0f                                // right edge of the label before
         val row = max(pts.dropLast(1).minOf { it.y } - 14.dp.toPx(), (if (lay.twoPane) 0f else lay.clear - lay.lift) + 34.dp.toPx())
         pts.forEachIndexed { i, p ->
             val (n, v) = texts[i]
             val w = max(n.size.width, v.size.width).toFloat()
-            val below = i == pts.lastIndex
-            if (below && p.y + 14.dp.toPx() + n.size.height + v.size.height > end) return@forEachIndexed        // no room under the pump
-            val most = if (below) marks[0]?.let { tankLabelLeft(it.first, it.second, cam, lay) } ?: size.width else size.width
-            val x = max(p.x, if (below) 0f else taken + 7.dp.toPx() + w / 2).coerceAtMost(most - w / 2 - 6.dp.toPx()).coerceAtLeast(w / 2 + 6.dp.toPx())
+            if (i == pts.lastIndex) {
+                val others = marks.mapIndexedNotNull { m, mark -> mark?.let { estimateSpot(it.first, it.second, cam, lay, it.third, section = m + 1, above = m == 0)?.box } }
+                val box = pumpSpot(p, room(n, v), Rect(0f, if (lay.twoPane) 0f else lay.clear - lay.lift, size.width, end), others, density)
+                val under = box.top > p.y
+                // beside the pump it is over the drawing: on its own ground, like the estimates
+                if (!under) drawRoundRect(t.menu, box.topLeft, box.size, CornerRadius(8.dp.toPx()), alpha = a * 0.78f)
+                drawLine(t.muted, Offset(p.x.coerceIn(box.left, box.right), p.y.coerceIn(box.top, box.bottom)), p, 1.dp.toPx(), alpha = a * 0.7f)
+                drawCircle(t.text, 2.dp.toPx(), p, alpha = a)
+                words(n, v, box, a)
+                return@forEachIndexed
+            }
+            val x = max(p.x, taken + 7.dp.toPx() + w / 2).coerceAtMost(size.width - w / 2 - 6.dp.toPx()).coerceAtLeast(w / 2 + 6.dp.toPx())
             taken = x + w / 2
-            val y = if (below) p.y + 14.dp.toPx() else row - n.size.height - v.size.height
-            drawLine(t.muted, Offset(x, if (below) y - 2.dp.toPx() else row + 2.dp.toPx()), p, 1.dp.toPx(), alpha = a * 0.7f)
+            val y = row - n.size.height - v.size.height
+            drawLine(t.muted, Offset(x, row + 2.dp.toPx()), p, 1.dp.toPx(), alpha = a * 0.7f)
             drawCircle(t.text, 2.dp.toPx(), p, alpha = a)
             drawText(n, topLeft = Offset(x - n.size.width / 2f, y), alpha = a)
             drawText(v, topLeft = Offset(x - v.size.width / 2f, y + n.size.height), alpha = a)
         }
     }
-}
-
-/** Left edge of the tank's label where that goes underneath the tank (see [estimate]), so the pump's keeps clear of it; else null. */
-private fun DrawScope.tankLabelLeft(name: TextLayoutResult, value: TextLayoutResult, cam: Camera, lay: LiveLayout): Float? {
-    fun x(at: FloatArray) = cam.project(at)[0] - lay.stage.left
-    if (x(TANK_MARK) <= size.width - 32.dp.toPx()) return null
-    val half = max(name.size.width, value.size.width) / 2f
-    return x(TANK_FOOT).coerceIn(half + 6.dp.toPx(), size.width - half - 36.dp.toPx()) - half - 6.dp.toPx()
 }
 
 /**
@@ -417,25 +423,28 @@ private fun DrawScope.estimate(
     val first = if (lay.labelled(LABEL_ROOM.toPx())) 1 - lay.at * 3 else 0f
     val a = max(first, 1 - abs(lay.at - section) * 3)
     if (a <= 0f) return
-    fun point(at: FloatArray) = cam.project(at).let { Offset(it[0] - lay.stage.left, it[1] - lay.stage.top) }
-    val mark = point(at)
-    val cut = above && mark.x > size.width - 32.dp.toPx()
-    val p = if (cut) point(TANK_FOOT) else mark
-    if (p.x < 0) return
-    val w = max(name.size.width, value.size.width).toFloat()
-    val h = name.size.height + value.size.height
-    val gap = if (cut) 4.dp.toPx() else 14.dp.toPx()
-    val end = if (lay.twoPane) size.height else lay.marks[if (lay.at < 0.5f) 0 else section] - if (lay.at < 0.5f) lay.lift else 0f
-    val y = if (above && !cut) max(p.y - gap - h, 0f) else p.y + gap
-    if (y + h > end) return
-    val pad = 6.dp.toPx()
-    val x = p.x.coerceIn(w / 2 + pad, size.width - w / 2 - if (cut) 36.dp.toPx() else pad)
+    val spot = estimateSpot(name, value, cam, lay, at, section, above) ?: return
+    val box = spot.box
+    val x = box.center.x
     // on its own ground: the fuel line and the fins run behind these two
-    drawRoundRect(t.menu, Offset(x - w / 2 - pad, y - 2.dp.toPx()), Size(w + pad * 2, h + 4.dp.toPx()), CornerRadius(8.dp.toPx()), alpha = a * 0.78f)
-    if (!cut) drawLine(t.muted, Offset(x, if (above) y + h + 2.dp.toPx() else y - 2.dp.toPx()), p, 1.dp.toPx(), alpha = a * 0.7f)
-    if (!cut) drawCircle(t.text, 2.dp.toPx(), p, alpha = a)
-    drawText(name, topLeft = Offset(x - name.size.width / 2f, y), alpha = a)
-    drawText(value, topLeft = Offset(x - value.size.width / 2f, y + name.size.height), alpha = a)
+    drawRoundRect(t.menu, box.topLeft, box.size, CornerRadius(8.dp.toPx()), alpha = a * 0.78f)
+    if (!spot.cut) drawLine(t.muted, Offset(x, if (above) box.bottom else box.top), spot.point, 1.dp.toPx(), alpha = a * 0.7f)
+    if (!spot.cut) drawCircle(t.text, 2.dp.toPx(), spot.point, alpha = a)
+    words(name, value, box, a)
+}
+
+private fun DrawScope.estimateSpot(name: TextLayoutResult, value: TextLayoutResult, cam: Camera, lay: LiveLayout, at: FloatArray, section: Int, above: Boolean): Spot? {
+    val end = if (lay.twoPane) size.height else lay.marks[if (lay.at < 0.5f) 0 else section] - if (lay.at < 0.5f) lay.lift else 0f
+    return estimateSpot(lay.point(cam, at), lay.point(cam, TANK_FOOT), above, room(name, value), size.width, end, density)
+}
+
+private fun room(name: TextLayoutResult, value: TextLayoutResult) = Size(max(name.size.width, value.size.width).toFloat(), (name.size.height + value.size.height).toFloat())
+
+/** A name over its value, in the middle of [box]. */
+private fun DrawScope.words(name: TextLayoutResult, value: TextLayoutResult, box: Rect, alpha: Float) {
+    val y = box.top + 2.dp.toPx()
+    drawText(name, topLeft = Offset(box.center.x - name.size.width / 2f, y), alpha = alpha)
+    drawText(value, topLeft = Offset(box.center.x - value.size.width / 2f, y + name.size.height), alpha = alpha)
 }
 
 /** Where you are in the page, and a tap to go elsewhere. */

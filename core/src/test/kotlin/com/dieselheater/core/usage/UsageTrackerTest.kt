@@ -19,7 +19,7 @@ private fun idle() = HeaterState(phase = "standby")
 private fun burnOneLitre(t: UsageTracker) {
     t.update(run(10), 0.0)
     var now = 0.0
-    val target = 3600 / 0.52
+    val target = 3600.001 / 0.40                   // just over the litre a refill needs
     while (now < target) {
         val step = minOf(10.0, target - now)
         now += step
@@ -50,9 +50,9 @@ class UsageTrackerTest {
     fun `test_fuel_rate_by_level`() {
         val t = UsageTracker(null, "a")
         t.update(run(1), 0.0)
-        assertEquals(0.16, t.snapshot().rateLph!!, 1e-6)
+        assertEquals(0.13, t.snapshot().rateLph!!, 1e-6)
         t.update(run(10), 1.0)
-        assertEquals(0.52, t.snapshot().rateLph!!, 1e-6)
+        assertEquals(0.40, t.snapshot().rateLph!!, 1e-6)
         t.setTank(5.0)
         t.setFuelLeft(5.0)
         t.update(run(10), 1000.0) // gap, not counted
@@ -62,7 +62,7 @@ class UsageTrackerTest {
             now += 10
             t.update(run(10), now)
         }
-        assertEquals(0.52, start - t.snapshot().fuelLeftL, 1e-6)
+        assertEquals(0.40, start - t.snapshot().fuelLeftL, 1e-6)
     }
 
     @Test
@@ -86,7 +86,7 @@ class UsageTrackerTest {
     fun `test_gear_wins_over_set_level`() {
         val t = UsageTracker(null, "a")
         t.update(HeaterState(phase = "running", gear = 10, setLevel = 1), 0.0)
-        assertEquals(0.52, t.snapshot().rateLph!!, 1e-6)
+        assertEquals(0.40, t.snapshot().rateLph!!, 1e-6)
     }
 
     @Test
@@ -285,7 +285,7 @@ class UsageTrackerTest {
         t.update(run(10), 10.0)
         val s = t.snapshot()
         assertEquals("hvo", s.fuelType)
-        assertEquals(0.541, s.rateLph!!, 0.002)
+        assertEquals(0.40, s.rateLph!!, 1e-6)
         assertEquals(15.6, s.tankWeightKg, 0.05)
         assertTrue(s.fuelWeightKg < s.tankWeightKg)
 
@@ -305,6 +305,16 @@ class UsageTrackerTest {
         assertEquals(0.0, t.snapshot().sootPct)
     }
 
+    @Test
+    fun `soot_builds_the_same_on_every_fuel`() {
+        for ((level, perHour) in listOf(2 to 4.0, 5 to 1.4)) for (fuel in FUEL_PROFILES.keys) {
+            val t = UsageTracker(null, "s")
+            t.setFuelType(fuel)
+            for (sec in 0..600 step 15) t.update(run(level), sec.toDouble())
+            assertEquals(perHour / 6, t.sootPct, 1e-9, "$fuel at level $level")
+        }
+    }
+
     /** Change in soot in points, and litres burned, both per hour. The same cases as tests/test_usage.py. */
     private fun anHour(level: Int, top: Int = 10, burn: Boolean = false, low: Int = 1): Pair<Double, Double> {
         val t = UsageTracker(null, "s")
@@ -320,7 +330,7 @@ class UsageTrackerTest {
     @Test
     fun `full power is the same however it was started and on heaters with fewer levels`() {
         val full = anHour(10)
-        assertEquals(0.52, full.second, 1e-6)
+        assertEquals(0.40, full.second, 1e-6)
         assertTrue(full.first < -170, "${full.first}")
         assertEquals(full, anHour(10, burn = true))
         assertEquals(anHour(1), anHour(3, low = 3, top = 9))

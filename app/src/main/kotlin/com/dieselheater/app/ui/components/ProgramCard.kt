@@ -57,6 +57,10 @@ internal fun programText(p: ProgramStatus, cooling: Boolean, phase: String?, mod
             "The stop goes out as soon as it reconnects."
         p.emergency == "confirmed" -> "The heater confirmed: fuel is off and the fan is cooling it down. This is normal."
         p.emergency != null -> "The heater didn't confirm the stop. Switch it off at the heater or its power isolator."
+        // time up, but nobody has told the heater: it isn't over
+        p.program != null && !connected && p.remainingS.let { it != null && it <= 0 } ->
+            "Its time is up, but the heater is out of range and may still be at full power. The app " +
+                (if (p.then == "stop") "stops the heater" else "puts your setting back") + " as soon as it reconnects."
         p.program != null -> {
             val what = when (p.program) {
                 "turbo" -> if (p.totalS == null) "Full power until you change the setting." else "Full power, $left left, then back to $back."
@@ -70,6 +74,7 @@ internal fun programText(p: ProgramStatus, cooling: Boolean, phase: String?, mod
         }
         p.finishing == "failed" -> "It may still be at full power. Check the heater, or press Stop or Emergency stop."
         cooling -> "Fuel is off. The fan runs until the heat exchanger is cool."
+        !connected -> "The heater is out of range and hasn't confirmed this. The app sends it again as soon as it reconnects."
         else -> "Waiting for the heater to confirm. The app re-sends it if needed."
     }
 }

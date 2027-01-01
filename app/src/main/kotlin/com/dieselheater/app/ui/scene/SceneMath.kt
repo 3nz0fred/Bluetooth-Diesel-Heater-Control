@@ -1,5 +1,8 @@
 package com.dieselheater.app.ui.scene
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import com.dieselheater.app.ui.DialMath
 import com.dieselheater.app.ui.partWord
 import com.dieselheater.core.model.HeaterState
@@ -46,6 +49,50 @@ internal val PARTS: Map<String, FloatArray> = linkedMapOf(
 internal val TANK_MARK = floatArrayOf(3.25f, -0.2f, 1.55f)
 internal val TANK_FOOT = floatArrayOf(3.05f, -1.45f, 1.55f)      // the label goes under it where the tank runs off a narrow screen
 internal val SOOT_MARK = floatArrayOf(0.1f, -0.4f, 0f)
+
+/** Where an estimate's label goes: its [box], and the [point] it belongs to. [cut]: under the tank, which runs off a narrow screen. */
+internal class Spot(val box: Rect, val point: Offset, val cut: Boolean)
+
+/**
+ * The label of the tank ([above] it) or the soot (below it), [size] big, for a part at [mark] on a picture [width] wide whose free space
+ * ends at [end]. Null where there is no room for it. All in px, [dp] of them to a dp.
+ */
+internal fun estimateSpot(mark: Offset, foot: Offset, above: Boolean, size: Size, width: Float, end: Float, dp: Float): Spot? {
+    val cut = above && mark.x > width - 32 * dp
+    val p = if (cut) foot else mark
+    val gap = (if (cut) 4 else 14) * dp
+    val y = if (above && !cut) max(p.y - gap - size.height, 0f) else p.y + gap
+    if (p.x < 0 || y + size.height > end) return null
+    val pad = 6 * dp
+    val x = p.x.coerceIn(size.width / 2 + pad, width - size.width / 2 - if (cut) 36 * dp else pad)
+    return Spot(Rect(x - size.width / 2 - pad, y - 2 * dp, x + size.width / 2 + pad, y + size.height + 2 * dp), p, cut)
+}
+
+/**
+ * The fuel pump's label: under the pump at [p], or beside it where the free space ends ([area]) before the label would. It keeps clear
+ * of the labels in [taken]. There is always a place for it: how far the heater is turned must not decide whether it shows.
+ */
+internal fun pumpSpot(p: Offset, size: Size, area: Rect, taken: List<Rect>, dp: Float): Rect {
+    val pad = 6 * dp
+    val w = size.width + 2 * pad
+    val h = size.height + 4 * dp
+    fun at(x: Float, y: Float) = Rect(Offset(x.coerceIn(area.left, max(area.left, area.right - w)), y.coerceIn(area.top, max(area.top, area.bottom - h))), Size(w, h))
+    val under = p.y + 12 * dp
+    val spots = buildList {
+        if (under + h <= area.bottom) {
+            add(at(p.x - w / 2, under))
+            taken.forEach { add(at(it.left - w, under)) }
+        }
+        for (y in listOf(p.y - h / 2, area.bottom - h)) {
+            add(at(p.x + 16 * dp, y))
+            add(at(p.x - 16 * dp - w, y))
+            taken.forEach { add(at(it.right, y)); add(at(it.left - w, y)) }
+        }
+    }.filterNot { it.contains(p) }
+    fun over(r: Rect) = taken.sumOf { t -> r.intersect(t).let { if (it.width > 0 && it.height > 0) (it.width * it.height).toDouble() else 0.0 } }
+    fun away(r: Rect) = (p - Offset(p.x.coerceIn(r.left, r.right), p.y.coerceIn(r.top, r.bottom))).getDistance()
+    return spots.minWithOrNull(compareBy(::over, ::away)) ?: at(p.x + 16 * dp, p.y - h)
+}
 
 /** A camera stop: what it looks at, the half-width and half-height it must fit, and its turn and tilt. */
 private class Stop(val x: Float, val y: Float, val z: Float, val halfW: Float, val halfH: Float, val yaw: Float, val pitch: Float)

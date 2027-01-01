@@ -671,9 +671,10 @@ private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, J
                     Modifier.padding(top = 2.dp),
                     style = TextStyle(color = if (u.low) t.dangerText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 15.sp),
                 )
+                val learnt = if (u.byPump) u.pumpFactor else u.factor
                 Note(
-                    "Counted from heat output while the app is connected." +
-                        (if (Math.abs(u.factor - 1) > 0.01) " Calibrated by ${Math.round(u.factor * 100)} % from your refills." else ""),
+                    "Counted from ${if (u.byPump) "the fuel pump’s speed" else "heat output"} while the app is connected." +
+                        (if (Math.abs(learnt - 1) > 0.01) " Calibrated to ${Math.round(learnt * 100)} % from your refills." else ""),
                 )
                 FuelRow(vm, units)
             } else snap.caps?.settings?.firstOrNull { it.key == "reset_fuel" }?.let { spec ->
@@ -698,7 +699,7 @@ private fun FuelSettings(vm: HeaterViewModel, snap: Snapshot, cfg: Map<String, J
                     else vm.setTank(v)
                 }
             }
-            if (tracking) SettingRow("Fuel type", help = "Adjusts runtime estimate, fuel weight, and soot profile.", stacked = true) {
+            if (tracking) SettingRow("Fuel type", help = "Sets the weight of the fuel and its colour in the tank.", stacked = true) {
                 ChoiceChips(
                     listOf(
                         "diesel" to "Diesel",
@@ -891,7 +892,8 @@ private fun AdvancedSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>,
             ) { vm.saveConfig(mapOf("poll_interval_s" to JsonPrimitive(it))) }
         }
         if (u != null && cfg.bool("track_fuel_soot", true)) {
-            SettingRow("Fuel use ($word per hour)", help = "At level 1 and at the highest level. Typical 8 kW heater: ${units.rateNumber(0.16)} to ${units.rateNumber(0.52)}.", stacked = true) {
+            SettingRow("Fuel use ($word per hour)", help = "At level 1 and at the highest level. Most 5 kW and “8 kW” heaters: ${units.rateNumber(0.13)} to ${units.rateNumber(0.40)}." +
+                if (u.byPump) " While heating, the app uses this heater’s own pump speed instead." else "", stacked = true) {
                 FitRow {
                     fun save(lo: Double?, hi: Double?) {
                         if (lo == null || hi == null || lo <= 0 || hi <= 0) vm.message("Fuel use must be numbers of $word per hour.", error = true)
