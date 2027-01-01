@@ -27,7 +27,7 @@ private class FaultyHeater(scope: CoroutineScope, val fdik: Boolean, val rnd: Ra
     var mayStart = false                          // the user is asking for a start at this moment
     val strayStarts = mutableListOf<String>()
     val met = sortedMapOf<String, Int>()          // which faults this run really met
-    private var mute = false
+    var mute = false
     private var deadLink = false                  // gone, and nobody was told
 
     private fun met(what: String): Boolean { met.merge(what, 1, Int::plus); return true }
@@ -104,7 +104,7 @@ private class FaultyHeater(scope: CoroutineScope, val fdik: Boolean, val rnd: Ra
 class FaultSoakTest {
     private val met = sortedMapOf<String, Int>()
 
-    private fun each(seeds: IntRange, body: suspend TestScope.(HeaterController, FaultyHeater, Random, String) -> Unit) {
+    private fun each(seeds: IntRange, allFaults: Boolean = true, body: suspend TestScope.(HeaterController, FaultyHeater, Random, String) -> Unit) {
         for (fdik in listOf(false, true)) for (seed in seeds) ctest { r ->
             val rnd = Random(seed)
             val (c, t) = r.make(FaultyHeater(r.ts.backgroundScope, fdik, rnd), mapOf("poll_interval_s" to 1.0))
@@ -115,7 +115,7 @@ class FaultSoakTest {
             t.met.forEach { (k, n) -> met.merge(k, n, Int::plus) }
             assertEquals(emptyList<String>(), t.strayStarts, run)
         }
-        assertTrue(met.size == 12, "faults met: $met")
+        if (allFaults) assertTrue(met.size == 12, "faults met: $met")
     }
 
     private fun tail(c: HeaterController) = c.log.value.takeLast(160).joinToString("\n") { "${"%.1f".format(it.t % 10_000)} ${it.dir} ${it.hex} ${it.note}" }
@@ -144,6 +144,22 @@ class FaultSoakTest {
             }
             delay(rnd.nextLong(100, 15_000))
         }
+        settles(c, t, run)
+    }
+
+    @Test
+    fun `stop pressed again while the readings are missing does not start the heater`() = each(1..3, allFaults = false) { c, t, _, run ->
+        if (!t.fdik) return@each
+        assertTrue(start(c, t).ok)
+        delay(5_000)
+        t.mute = true                                    // it still obeys, but is no longer heard
+        assertTrue(c.power(false).ok)
+        delay(10_000)
+        assertEquals(true, c.snapshot.value.state?.powerOn, "$run: the screen has not heard of it")
+        val again = c.power(false)
+        assertEquals(false, t.on, "$run: started again")
+        assertTrue(!again.ok && "confirm" in again.error.orEmpty(), "$run: $again")
+        t.mute = false
         settles(c, t, run)
     }
 
