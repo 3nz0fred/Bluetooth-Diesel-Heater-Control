@@ -6,6 +6,7 @@ import com.dieselheater.core.protocols.build
 import com.dieselheater.core.protocols.xorPassword
 import com.dieselheater.core.sim.SimHeater
 import com.dieselheater.core.sim.SimTransport
+import com.dieselheater.core.model.HeaterState
 import com.dieselheater.core.model.unhex
 import com.dieselheater.core.usage.MemoryUsageStore
 import kotlinx.coroutines.delay
@@ -128,6 +129,11 @@ class ControllerConfigTest {
         assertTrue("0000ffe0-0000-1000-8000-00805f9b34fb" in redacted, "a service id isn't an address")
         val named = connected.copy(device = DeviceRef(ADDR, "BYD-AABBCCDDEEFF"))
         assertTrue("'name': 'BYD-******DDEEFF'" in formatExportLog(named, emptyList(), zone = ZoneOffset.UTC))
+        // a Neo's serial number: in its board message and among the readings
+        val neo = connected.copy(state = HeaterState(info = linkedMapOf("Serial number" to "0011223344556677", "Board info" to "00 11 22 33", "Ignitions" to "5")))
+        val board = formatExportLog(neo, listOf(LogEntry(1, 1.8e9, "rx", "5d 17 01 00 11 22 33 44 55 66 77 00 00 01 2c 00 05 01 01 00 01 00 00 ab cd", "")), zone = ZoneOffset.UTC)
+        assertFalse("11 22 33" in board || "001122" in board || "ab cd" in board, board)
+        assertTrue("5d 17 01 ** ** ** ** ** ** ** ** 00 00 01 2c 00 05" in board && "'Ignitions': '5'" in board, board)
         assertTrue("00 02 00 01 00 01 00 0a 0c 00 00 05 01 ** ** ** ** **" in redacted, redacted)
         assertTrue("00 03 00 01 00 01 00 0b 0c 00 00 06 01 ** ** ** ** 01 **" in redacted, redacted)
         assertTrue("aa 55 ** ** 01 00 00 **" in redacted, "the checksum gives the PIN away: $redacted")

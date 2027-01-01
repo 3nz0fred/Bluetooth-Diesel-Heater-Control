@@ -238,6 +238,8 @@ class HeaterController(
     private var awake = false
     private var seq = 0
     private val logBuf = ArrayDeque<LogEntry>()
+    private val events = ArrayDeque<ReportEvent>()     // the log without polls and bytes, for the support report
+    private var described = ""
     private val historyBuf = ArrayDeque<HistoryPoint>()
     private var link = "idle"
     private var error: String? = null
@@ -401,6 +403,7 @@ class HeaterController(
 
     suspend fun clearLog() = onLoop {
         logBuf.clear()
+        events.clear()
         _log.value = emptyList()
         publish()
     }
@@ -803,8 +806,9 @@ class HeaterController(
         } catch (e: Exception) {
             // like Python's OSError: an unsaved setting still applies for this session
         }
-        if (!config.diagnosticsLog && logBuf.isNotEmpty()) {
+        if (!config.diagnosticsLog && (logBuf.isNotEmpty() || events.isNotEmpty())) {
             logBuf.clear()
+            events.clear()
             _log.value = emptyList()
         }
         applyOptionsNow()
@@ -812,6 +816,12 @@ class HeaterController(
         val changed = CREDENTIALS.any { config[it] != before[it] }
         val notice = if (changed && reconnectNow()) CREDENTIALS_NOTICE else null
         ConfigResult(config.toMap(), notice)
+    }
+
+    /** The support report (support.py): the same text as Windows, with nothing in it that identifies the heater or its owner. */
+    suspend fun supportReport(version: String, revision: String, system: String, zone: ZoneId = ZoneId.systemDefault()): String = onLoop {
+        formatSupportReport(buildSnapshot(), historyBuf.toList(), events.toList(), version, revision, system,
+            java.time.Instant.ofEpochMilli((wall() * 1000).toLong()), config.diagnosticsLog, zone)
     }
 
     /** api.py `export_log` text (header lines, then one line per log entry); writing the file is the app's job. */
@@ -1078,7 +1088,17 @@ class HeaterController(
         logBuf.addLast(LogEntry(nextSeq(), wall(), dir, spacedHex(data), note))
         while (logBuf.size > LOG_MAX) logBuf.removeFirst()
         _log.value = logBuf.toList()
+        if (dir != "rx" && note.isNotEmpty() && !(dir == "tx" && (note in POLLS || note.startsWith("probe ")))) {
+            event(when (dir) { "tx" -> "Sent: "; "error" -> "Error: "; else -> "" } + note)
+        }
         publish()
+    }
+
+    private fun event(text: String) {
+        if (!config.diagnosticsLog) return
+        val label = proto?.family?.let { FAMILY_LABELS[it] ?: it }
+        events.addLast(ReportEvent(wall(), hideName(hideName(text, device?.name, label), config.lastDeviceName, label)))
+        while (events.size > KEPT_EVENTS) events.removeFirst()
     }
 
     private fun info(note: String) = addLog("info", note = note)
@@ -1327,6 +1347,7 @@ class HeaterController(
         statusAt = null
         fresh = false
         historyBuf.clear()
+        described = ""
         _history.value = emptyList()
         lastPower = null
         lastHeaterTank = null
@@ -1466,6 +1487,7 @@ class HeaterController(
         statusAt = null
         fresh = false
         historyBuf.clear()
+        described = ""
         _history.value = emptyList()
         lastPower = null
         lastHeaterTank = null
@@ -1663,6 +1685,7 @@ class HeaterController(
                 actions = programs.tick(p.state, m, allowBurn = p.canAutoBurn(), confirmRestore = !waiting, toggleWaiting = p.toggleWaiting)
                 epoch = emergencyEpoch
                 busy = programs.busy()
+                describeState(p.state).let { if (it != described) { described = it; event(it) } }
                 if (now - lastHist >= 0.9) {
                     lastHist = now
                     val s = p.state

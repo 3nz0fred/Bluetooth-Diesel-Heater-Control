@@ -34,7 +34,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -188,9 +188,14 @@ class BackgroundTest {
         startTurbo()
         leave()
         awaitTrue("idle", 60_000) { vm.snapshot.value.link == "idle" }
-        // the programme was ended before it disconnected (the level is back to the user's setting)
-        val lastLive = recorded.last { it.link == "connected" && it.state != null }
-        assertNotEquals("turbo ended before disconnecting", 10, lastLive.state?.setLevel)
+        // The level was put back and the heater answered before it disconnected. Read from the log: `recorded` can miss
+        // the last status when the disconnect follows within milliseconds.
+        val log = vm.log.value
+        val ended = log.indexOfLast { it.dir == "tx" && it.note == "finishing programme" }
+        val answered = log.indexOfLast { it.dir == "rx" && it.note == "status" }
+        val left = log.indexOfLast { it.note.startsWith("Disconnected") }
+        assertTrue("turbo ended before disconnecting: $ended, $answered, $left", ended in 0 until answered && answered < left)
+        assertNull("nothing left owed to the heater", (app as HeaterApp).stores.program.load())
         awaitTrue("service out of the foreground") { !serviceIsForeground() }
     }
 

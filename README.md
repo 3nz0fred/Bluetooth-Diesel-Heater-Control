@@ -99,7 +99,7 @@ your phone's maker:
 | Heater | A live cutaway of the heater driven by its own readings (a part the heater says nothing about is marked "Not reported"), room temperature, hold-to-start, Stop, Thermostat / Fixed level mode, run phase (standby → self-test → ignition → heating → cool-down), heat exchanger temperature, supply voltage, fuel estimate, every other reading the heater sends (CO, altitude, fan speed, run time left, heater clock and more), run-time totals, fault banner with plain-language fault text, pending and out-of-range states. Swipe up for the **fuel tank**, the **soot** in the burner and the last 15 minutes. Drag sideways to turn the heater |
 | History | Room and target, heat exchanger and supply voltage over 5, 15 or 60 minutes |
 | Settings | Every setting the heater reports (units, language, pump type, sensor offset, auto start/stop, backlight, clock sync), the heater's own **weekly timers**, programmes, fuel added, **tank size** (the heater's own sizes, or any from `0.5` to `200 L`) and fuel type. Appearance, units, 12- or 24-hour clock, reconnect on launch, clock sync, background connection, notifications and battery. **Advanced:** PIN, Sunster Neo password, address, refresh rate and fuel use |
-| Log | Collapsible **Diagnostics facts** summary plus live log of every Bluetooth frame sent and received, with decoded notes. Export as a text file or share it, and clear it. Untick **Keep a log** to record nothing |
+| Log | Collapsible **Diagnostics facts** summary plus live log of every Bluetooth frame sent and received, with decoded notes. Export as a text file or share it, and clear it. **Support report** makes a short summary to share, without names, addresses, serial numbers or PINs. Untick **Keep a log** to record nothing |
 | Info | App version and build, the connected heater and its protocol, the MIT licence, third-party notices, links, and the updater with its automatic check (see [Updates](#updates)) |
 
 Changes you make show as *pending* until the heater confirms them. The app never shows a
@@ -177,7 +177,7 @@ Settings marked **Experimental** are documented by the community but not confirm
 - **Can't reach the heater:** the app says "Can't reach the heater" after three failed attempts. Either it is out of range, or another app is connected to it. Close the Sunster phone app and the Windows app, check that the heater has power, and move the phone closer.
 - **Bluetooth is off:** turn it on. The app waits and reconnects once it is back.
 - **Disconnects when the screen is off, or the app stops in the background:** work through the battery steps above, and on ColorOS make sure the app is locked in Recents. If the link keeps dropping, send a diagnostics log: it records the reason for each disconnect.
-- **"Heater not recognised":** check the PIN under Settings > Advanced (factory 1234), then export the log.
+- **"Heater not recognised":** check the PIN under Settings > Advanced (factory 1234), then make a **Support report** in the Log tab or export the log.
 - **Sunster V2.1 heaters** encrypt with their Bluetooth address. If the app shows a different address, enter the real one under Settings > Advanced.
 
 ## Building from source
