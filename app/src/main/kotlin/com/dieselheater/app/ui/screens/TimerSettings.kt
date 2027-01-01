@@ -1,5 +1,6 @@
 package com.dieselheater.app.ui.screens
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -126,7 +127,7 @@ private fun TimerRow(spec: TimerSpec, timer: Timer, i: Int, unit: String, snap: 
             }
             if (timer.days == 0) Note("No days chosen: runs once, at the next start time.")
         }
-        if (onRemove != null) TapButton("Remove", Modifier.width(110.dp).testTag("${tag}_remove"), kind = ActionKind.Burn) { onRemove() }
+        if (onRemove != null) TapButton("Remove", Modifier.widthIn(min = 110.dp).testTag("${tag}_remove"), kind = ActionKind.Burn) { onRemove() }
     }
 }
 

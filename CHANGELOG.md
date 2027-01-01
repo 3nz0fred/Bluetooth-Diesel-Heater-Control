@@ -7,6 +7,10 @@ All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semanti
 ### Fixed
 - The emergency stop no longer says the fuel is off before the heater confirms it. Out of range, it says the heater may still be heating and that the stop goes out as soon as it reconnects.
 - A heater that can only be stopped (a Neo with another password or of another type, or a HeatGenie with a fault to clear) no longer gets any other command. Filling the tank or changing its size in the app used to send one to these Neos. The app's own fuel records still work.
+- Large text and small screens: words are no longer cut off or broken in two in the menu, the heater's name, the heater phases, readings, buttons, modes, settings, History and Info. Things that don't fit side by side go under each other. Labels in the menu, dial and heater picture stop growing at 1.3 to 1.5 times.
+- A phone on its side shows the name of the Info tab again.
+- The STALE mark goes under a reading's value, so the reading's name keeps its room.
+- The fuel pump's label on the live picture keeps clear of the fuel estimate on wide screens.
 
 ## [3.4.0-beta.10] - 2026-12-31
 

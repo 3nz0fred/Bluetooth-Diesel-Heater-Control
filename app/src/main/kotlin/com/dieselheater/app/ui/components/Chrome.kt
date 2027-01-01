@@ -151,7 +151,7 @@ fun HeaterNavBar(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (I
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceAround,
     ) {
-        items.forEachIndexed { i, (icon, label) -> NavEntry(icon, label, i == selected, { onSelect(i) }) }
+        CapText(1.5f) { items.forEachIndexed { i, (icon, label) -> NavEntry(icon, label, i == selected, { onSelect(i) }) } }
     }
 }
 
@@ -164,10 +164,11 @@ fun HeaterNavRail(items: List<Pair<NavIcon, String>>, selected: Int, onSelect: (
         modifier.fillMaxHeight()
             .padding(start = 8.dp, end = 4.dp, top = 8.dp + corners.railTop / 2, bottom = 8.dp + corners.railBottom / 2)
             .glass(24.dp, RoundedCornerShape(24.dp))
-            .padding(horizontal = 4.dp, vertical = 12.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
-        items.forEachIndexed { i, (icon, label) -> NavEntry(icon, label, i == selected, { onSelect(i) }, Modifier.widthIn(min = 64.dp)) }
+        // a phone on its side: the entries share the height, so the last keeps its name
+        CapText(1.5f) { items.forEachIndexed { i, (icon, label) -> NavEntry(icon, label, i == selected, { onSelect(i) }, Modifier.widthIn(min = 64.dp).weight(1f, fill = false)) } }
     }
 }

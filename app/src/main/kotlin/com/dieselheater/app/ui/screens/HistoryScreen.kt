@@ -1,5 +1,6 @@
 package com.dieselheater.app.ui.screens
 
+import com.dieselheater.app.ui.components.BesideOrBelow
 import com.dieselheater.app.ui.hasExchanger
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -215,12 +216,11 @@ fun HistoryScreen(vm: HeaterViewModel, wide: Boolean) {
     val h = if (wide) 1.25f else 1f
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        BesideOrBelow(Modifier.fillMaxWidth(), end = { RangePicker(range) { range = it; selT = null } }) {
             Text(
                 "History",
                 style = TextStyle(color = t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = 0.sp),
             )
-            RangePicker(range) { range = it; selT = null }
         }
         val readout = selT?.let { st -> readoutText(snap.shown, points, range, nowT, st, listOfNotNull(room, target, exch.takeIf { snap.hasExchanger }, volt)) }
         Text(
@@ -338,11 +338,7 @@ private fun ChartPane(
     // built once per (data, window, theme, size), not on every redraw
     val cache = remember(points, minutes, nowT, t, series.first().unit, shown.clock12h) { SizeCache<PaneModel>() }
     Panel(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                title,
-                style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.sp),
-            )
+        BesideOrBelow(Modifier.fillMaxWidth(), end = {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 series.forEach { s ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -351,6 +347,11 @@ private fun ChartPane(
                     }
                 }
             }
+        }) {
+            Text(
+                title,
+                style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, letterSpacing = 0.sp),
+            )
         }
         val label = "$title chart, last $minutes minutes"
         Canvas(

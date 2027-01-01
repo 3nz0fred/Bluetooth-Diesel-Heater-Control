@@ -1,5 +1,7 @@
 package com.dieselheater.app.ui.screens
 
+import com.dieselheater.app.ui.components.CapText
+import com.dieselheater.app.ui.components.FitGrid
 import com.dieselheater.app.ui.hasExchanger
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
@@ -301,11 +303,11 @@ private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
             )
         }
     }
-    val tiles: @Composable RowScope.() -> Unit = {
-        if (snap.hasExchanger) ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f), plain = true)
-        ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = lowSupply(snap), plain = true)
+    val tiles: @Composable () -> Unit = {
+        if (snap.hasExchanger) ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, plain = true)
+        ReadingTile("Supply", formatSupply(s.voltage), stale, warn = lowSupply(snap), plain = true)
         snap.usage?.takeIf { it.tracking }?.let { u ->
-            ReadingTile("Fuel est.", snap.shown.volume(u.fuelLeftL), stale, Modifier.weight(1f), warn = u.low, plain = true)
+            ReadingTile("Fuel est.", snap.shown.volume(u.fuelLeftL), stale, warn = u.low, plain = true)
         }
     }
     Panel(Modifier.fillMaxWidth()) {
@@ -315,12 +317,12 @@ private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
             if (maxWidth / LocalDensity.current.fontScale >= 300.dp) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     roomTile(Modifier.weight(1.35f))
-                    tiles()
+                    FitGrid(listOf(3, 2), Modifier.weight(3f)) { tiles() }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     roomTile(Modifier)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { tiles() }
+                    FitGrid(listOf(3, 2, 1), Modifier.fillMaxWidth()) { tiles() }
                 }
             }
           }
@@ -355,7 +357,7 @@ private fun Modifier.describesPicture(snap: Snapshot): Modifier = semantics {
 
 /** What each part is doing, written beside it. Not shown away from the first section or where there is no room for the words. */
 @Composable
-private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) {
+private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) = CapText(1.3f) {        // more would run into each other
     val t = LocalHeaterTokens.current
     val s = snap.state
     val words = remember(s, snap.shown) { partWords(s, heaterParts(s), snap.shown.tempUnit) }
@@ -385,7 +387,8 @@ private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) {
             val w = max(n.size.width, v.size.width).toFloat()
             val below = i == pts.lastIndex
             if (below && p.y + 14.dp.toPx() + n.size.height + v.size.height > end) return@forEachIndexed        // no room under the pump
-            val x = max(p.x, if (below) 0f else taken + 7.dp.toPx() + w / 2).coerceIn(w / 2 + 6.dp.toPx(), size.width - w / 2 - 6.dp.toPx())
+            val most = if (below) marks[0]?.let { tankLabelLeft(it.first, it.second, cam, lay) } ?: size.width else size.width
+            val x = max(p.x, if (below) 0f else taken + 7.dp.toPx() + w / 2).coerceAtMost(most - w / 2 - 6.dp.toPx()).coerceAtLeast(w / 2 + 6.dp.toPx())
             taken = x + w / 2
             val y = if (below) p.y + 14.dp.toPx() else row - n.size.height - v.size.height
             drawLine(t.muted, Offset(x, if (below) y - 2.dp.toPx() else row + 2.dp.toPx()), p, 1.dp.toPx(), alpha = a * 0.7f)
@@ -394,6 +397,14 @@ private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) {
             drawText(v, topLeft = Offset(x - v.size.width / 2f, y + n.size.height), alpha = a)
         }
     }
+}
+
+/** Left edge of the tank's label where that goes underneath the tank (see [estimate]), so the pump's keeps clear of it; else null. */
+private fun DrawScope.tankLabelLeft(name: TextLayoutResult, value: TextLayoutResult, cam: Camera, lay: LiveLayout): Float? {
+    fun x(at: FloatArray) = cam.project(at)[0] - lay.stage.left
+    if (x(TANK_MARK) <= size.width - 32.dp.toPx()) return null
+    val half = max(name.size.width, value.size.width) / 2f
+    return x(TANK_FOOT).coerceIn(half + 6.dp.toPx(), size.width - half - 36.dp.toPx()) - half - 6.dp.toPx()
 }
 
 /**

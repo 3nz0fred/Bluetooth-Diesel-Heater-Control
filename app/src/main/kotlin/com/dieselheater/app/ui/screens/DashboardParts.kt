@@ -1,5 +1,8 @@
 package com.dieselheater.app.ui.screens
 
+import com.dieselheater.app.ui.components.BesideOrBelow
+import com.dieselheater.app.ui.components.FitRow
+import com.dieselheater.app.ui.components.FitGrid
 import com.dieselheater.core.alerts.LOW_VOLTAGE_12V
 import com.dieselheater.core.alerts.LOW_VOLTAGE_24V
 import com.dieselheater.core.alerts.SYSTEM_24V_ABOVE
@@ -154,11 +157,11 @@ private fun ReadingTiles(snap: Snapshot) {
     val unit = snap.shown.tempUnit
     val stale = snap.stale || snap.link == "reconnecting"
     Panel(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (snap.hasExchanger) ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f), plain = true)
-            ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = lowSupply(snap), plain = true)
+        FitGrid(listOf(3, 2, 1), Modifier.fillMaxWidth()) {
+            if (snap.hasExchanger) ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, plain = true)
+            ReadingTile("Supply", formatSupply(s.voltage), stale, warn = lowSupply(snap), plain = true)
             if (snap.usage?.tracking != false) ReadingTile(
-                "Fuel est.", snap.usage?.let { snap.shown.volume(it.fuelLeftL) } ?: "--", stale, Modifier.weight(1f),
+                "Fuel est.", snap.usage?.let { snap.shown.volume(it.fuelLeftL) } ?: "--", stale,
                 warn = snap.usage?.low == true, plain = true,
             )
         }
@@ -195,11 +198,8 @@ internal fun ExtraReadings(snap: Snapshot, labelled: Boolean, small: Boolean) {
         val fit = maxWidth / LocalDensity.current.fontScale
         val columns = if (small && fit >= 310.dp) 4 else if (fit >= 240.dp) 3 else 2
         Column(verticalArrangement = Arrangement.spacedBy(if (small) 5.dp else 8.dp)) {
-            items.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { item -> ReadingTile(item.label, item.value, stale, Modifier.weight(1f), warn = item.warn, plain = true, small = small) }
-                    repeat(columns - row.size) { Box(Modifier.weight(1f)) }
-                }
+            FitGrid((columns downTo 1).toList(), lineGap = if (small) 5.dp else 8.dp) {
+                items.forEach { item -> ReadingTile(item.label, item.value, stale, warn = item.warn, plain = true, small = small) }
             }
             if (split.facts.isNotEmpty()) Text(
                 split.facts.joinToString("  ·  ") { "${it.first} ${snap.shown.text(it.second)}" }, Modifier.fillMaxWidth().testTag("reading_facts"),
@@ -248,15 +248,15 @@ private fun HeaterActionButtons(vm: HeaterViewModel, snap: Snapshot, turboMinute
         s.mode == "start_stop"
     var turboOwner by rememberSaveable { mutableStateOf<String?>(null) }
 
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val power = Modifier.weight(1.4f).testTag("power_button")
+    FitRow(Modifier.fillMaxWidth(), listOf(1.4f, 1f, 1f)) {
+        val power = Modifier.testTag("power_button")
         when {
             pendingPower != null -> TapButton(if (on) "Starting…" else "Stopping…", power, enabled = false) {}
             on && shutdown -> TapButton("Stop now", power, enabled = live && !emergency, confirmHaptic = true) { vm.stopHeater() }
             on -> TapButton("■  Stop", power, enabled = live && !emergency, confirmHaptic = true) { vm.stopHeater() }
             else -> HoldButton("Hold to start", power, enabled = free && !emergency && !priming) { vm.startHeater() }
         }
-        val quick = Modifier.weight(1f)
+        val quick = Modifier
         if (snap.programmesSupported || turboOn) when {
             turboOn -> TapButton(
                 "End turbo" + (prog?.remainingS?.let { " " + clock(it) } ?: ""), quick.testTag("turbo_button"), enabled = live, kind = ActionKind.Turbo,
@@ -358,14 +358,13 @@ internal fun ModeSection(vm: HeaterViewModel, snap: Snapshot) {
     Panel(Modifier.fillMaxWidth().alpha(if (live) 1f else 0.6f)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // four names don't fit on one line of a phone
-            order.chunked(if (order.size > 4) 3 else if (order.size == 4) 2 else 3).forEach { line ->
-              Row(Modifier.fillMaxWidth().semantics { contentDescription = "Mode" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                line.forEach { m ->
+              FitGrid(if (order.size == 4) listOf(2, 1) else (minOf(3, maxOf(1, order.size)) downTo 1).toList(), Modifier.fillMaxWidth().semantics { contentDescription = "Mode" }, gap = 6.dp, lineGap = 8.dp) {
+                order.forEach { m ->
                     val on = m == mode
                     val sending = on && pendingMode != null
                     val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
                     Box(
-                        Modifier.weight(1f).heightIn(min = 44.dp).clip(shape).alpha(if (sending) 0.6f else 1f)
+                        Modifier.heightIn(min = 44.dp).clip(shape).alpha(if (sending) 0.6f else 1f)
                             .background(if (on) t.accent else androidx.compose.ui.graphics.Color.Transparent)
                             .border(1.dp, if (on) t.accent else t.line, shape)
                             .alpha(if (m in snap.openModes) 1f else 0.45f)
@@ -384,7 +383,6 @@ internal fun ModeSection(vm: HeaterViewModel, snap: Snapshot) {
                     }
                 }
               }
-            }
             if (pendingMode != null) Hint("Sending")
             when {
                 mode == "temperature" || mode == "start_stop" -> TargetStepper(vm, snap, unit, live)
@@ -497,14 +495,15 @@ internal fun FuelCard(vm: HeaterViewModel, snap: Snapshot) {
                 low = u.low,
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        "FUEL TANK",
-                        style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp, letterSpacing = 0.6.sp),
-                    )
+                BesideOrBelow(end = {
                     Text(
                         fp.label,
                         style = TextStyle(color = t.accentText, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
+                    )
+                }) {
+                    Text(
+                        "FUEL TANK",
+                        style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp, letterSpacing = 0.6.sp),
                     )
                 }
                 val tank = snap.shown.size(u.tankL)
@@ -575,17 +574,18 @@ private fun HourBars(u: UsageSnapshot, rateFactor: Double, level: Int, levels: L
     val t = LocalHeaterTokens.current
     val hours = hoursAtLevels(u, rateFactor, levels)
     val top = hours.max().coerceAtLeast(0.1)
-    Row(
+    FitGrid(
+        listOf(levels.size, (levels.size + 1) / 2, (levels.size + 3) / 4).distinct(),
         Modifier.fillMaxWidth().padding(top = 4.dp).testTag("hour_bars").clearAndSetSemantics {
             contentDescription = levels.indices.joinToString(prefix = "Estimated hours, ") { "L${levels[it]}: ${Math.round(hours[it])} h" }
         },
-        horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom,
+        gap = 3.dp, lineGap = 6.dp, bottom = true,
     ) {
         hours.forEachIndexed { i, h ->
             val now = levels[i] == level
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.fillMaxWidth().height((34 * h / top).coerceAtLeast(3.0).dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(if (now) t.accent else t.line))
-                for (text in listOf("${Math.round(h)} h", "L${levels[i]}")) Text(
+                for (text in listOf("${Math.round(h)}\u00a0h", "L${levels[i]}")) Text(
                     text, maxLines = 1, softWrap = false,
                     style = TextStyle(color = if (now) t.text else t.muted, fontFamily = t.fonts.body, fontWeight = if (now) FontWeight.Bold else FontWeight.Normal, fontSize = 9.sp, letterSpacing = (-0.3).sp),
                 )
@@ -614,14 +614,15 @@ internal fun SootCard(vm: HeaterViewModel, snap: Snapshot) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (LocalScene.current == null) AnimatedSootGauge(sootPct = u.sootPct, burningOff = burn)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(
-                        "SOOT BUILDUP (ESTIMATE)",
-                        style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp, letterSpacing = 0.6.sp),
-                    )
+                BesideOrBelow(end = {
                     Text(
                         status,
                         style = TextStyle(color = if (u.sootDue && !burn) t.dangerText else t.accentText, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp),
+                    )
+                }) {
+                    Text(
+                        "SOOT BUILDUP (ESTIMATE)",
+                        style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp, letterSpacing = 0.6.sp),
                     )
                 }
                 Text(
@@ -636,9 +637,9 @@ internal fun SootCard(vm: HeaterViewModel, snap: Snapshot) {
                     else "Low levels build soot; full power or Burn-off clears it.",
                     style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp),
                 )
-                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (snap.programmesSupported) TapButton("Burn off", Modifier.weight(1f), enabled = snap.free && !burn, kind = ActionKind.Burn) { vm.burnOff() }
-                    if (u.tracking) TapButton("Cleaned", Modifier.weight(1f), kind = ActionKind.Turbo) { vm.resetSoot() }
+                FitRow(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                    if (snap.programmesSupported) TapButton("Burn off", enabled = snap.free && !burn, kind = ActionKind.Burn) { vm.burnOff() }
+                    if (u.tracking) TapButton("Cleaned", kind = ActionKind.Turbo) { vm.resetSoot() }
                 }
             }
         }

@@ -1,5 +1,9 @@
 package com.dieselheater.app.ui.screens
 
+import com.dieselheater.app.ui.components.FitRow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.max
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.layout.height
@@ -354,7 +358,7 @@ private fun HeaterSettingRow(vm: HeaterViewModel, shown: Shown, spec: SettingSpe
                 ValueButton(value?.let(shown::time) ?: "--:--", "setting_${spec.key}", live) { open = true }
                 if (open) TimeDialog(label, value ?: 0, shown.clock12h, onPick = { open = false; send(it) }, onDismiss = { open = false })
             }
-            "action" -> TapButton(spec.button.ifEmpty { "Send" }, Modifier.width(110.dp).testTag("setting_${spec.key}"), enabled = live, kind = ActionKind.Turbo) { send(0) }
+            "action" -> TapButton(spec.button.ifEmpty { "Send" }, Modifier.widthIn(min = 110.dp).testTag("setting_${spec.key}"), enabled = live, kind = ActionKind.Turbo) { send(0) }
             else -> Text("Not supported", style = TextStyle(color = LocalHeaterTokens.current.muted, fontSize = 12.sp))
         }
     }
@@ -466,7 +470,7 @@ private fun ColourTile(name: String, p: HeaterTokens, selected: Boolean, tag: St
     val t = LocalHeaterTokens.current
     val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.width(76.dp).clip(shape).border(if (selected) 2.dp else 1.dp, if (selected) t.accentText else t.line, shape)
+        Modifier.width(76.dp * max(1f, LocalDensity.current.fontScale)).clip(shape).border(if (selected) 2.dp else 1.dp, if (selected) t.accentText else t.line, shape)
             .clickable(role = Role.RadioButton, onClick = onClick).testTag(tag)
             .semantics(mergeDescendants = true) { this.selected = selected }.padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -888,13 +892,13 @@ private fun AdvancedSettings(vm: HeaterViewModel, cfg: Map<String, JsonElement>,
         }
         if (u != null && cfg.bool("track_fuel_soot", true)) {
             SettingRow("Fuel use ($word per hour)", help = "At level 1 and at the highest level. Typical 8 kW heater: ${units.rateNumber(0.16)} to ${units.rateNumber(0.52)}.", stacked = true) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FitRow {
                     fun save(lo: Double?, hi: Double?) {
                         if (lo == null || hi == null || lo <= 0 || hi <= 0) vm.message("Fuel use must be numbers of $word per hour.", error = true)
                         else vm.run("set the fuel use") { it.setRates(lo, hi) }
                     }
-                    CommitField(units.rateNumber(u.lphMin), "Level 1", "lph_min_field", Modifier.weight(1f)) { save(parseNumber(it)?.let(units::fromVolume), u.lphMax) }
-                    CommitField(units.rateNumber(u.lphMax), "Maximum", "lph_max_field", Modifier.weight(1f)) { save(u.lphMin, parseNumber(it)?.let(units::fromVolume)) }
+                    CommitField(units.rateNumber(u.lphMin), "Level 1", "lph_min_field") { save(parseNumber(it)?.let(units::fromVolume), u.lphMax) }
+                    CommitField(units.rateNumber(u.lphMax), "Maximum", "lph_max_field") { save(u.lphMin, parseNumber(it)?.let(units::fromVolume)) }
                 }
             }
         }

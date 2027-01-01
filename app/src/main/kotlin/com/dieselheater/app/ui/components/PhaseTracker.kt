@@ -1,5 +1,7 @@
 package com.dieselheater.app.ui.components
 
+import kotlin.math.max
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -72,7 +74,9 @@ fun PhaseTracker(phase: String?, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = label }) {
         // the connecting rail
         Box(Modifier.align(Alignment.TopCenter).padding(horizontal = 8.dp).padding(top = 6.dp).fillMaxWidth(0.8f).height(2.dp).background(t.line))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+          CapText(max(1f, maxWidth / 5 / 52.dp)) {         // "Cool-down" is 50 dp at the normal text size
+           Row(Modifier.fillMaxWidth()) {
             stepNames.forEachIndexed { i, name ->
                 val done = i < now
                 val isNow = i == now
@@ -105,6 +109,8 @@ fun PhaseTracker(phase: String?, modifier: Modifier = Modifier) {
                     )
                 }
             }
+           }
+          }
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.dieselheater.app.ui.screens
 
+import com.dieselheater.app.ui.components.wholeWords
+import com.dieselheater.app.ui.components.FitRow
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -102,9 +104,10 @@ fun InfoScreen(vm: HeaterViewModel, wide: Boolean) {
 @Composable
 private fun InfoLine(label: String, value: String, tag: String) {
     val t = LocalHeaterTokens.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(label, Modifier.weight(0.38f), style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 14.sp))
-        Text(value, Modifier.weight(0.62f).testTag(tag), style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp))
+    FitRow(Modifier.fillMaxWidth().padding(vertical = 3.dp), listOf(0.38f, 0.62f), gap = 10.dp) {
+        Text(label, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 14.sp))
+        val style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(value, Modifier.wholeWords(value, style).testTag(tag), style = style)
     }
 }
 

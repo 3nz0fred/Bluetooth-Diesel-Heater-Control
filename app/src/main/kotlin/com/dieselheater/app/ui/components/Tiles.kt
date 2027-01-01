@@ -72,21 +72,19 @@ fun ReadingTile(key: String, value: String, stale: Boolean = false, modifier: Mo
         }
     }
     val body: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(key, Modifier.weight(1f, fill = false), style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = if (small) 10.sp else 11.sp), maxLines = 1)
-            if (stale) Text(
-                "STALE",
-                style = TextStyle(color = t.dangerText, fontFamily = t.fonts.display, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
-            )
-        }
+        Text(key, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = if (small) 10.sp else 11.sp), maxLines = 2)
         Text(
-            value,
+            if (value.count { it == ' ' } == 1) value.replace(' ', '\u00a0') else value,           // a unit stays with its number
             modifier = Modifier.padding(top = 1.dp),
             style = TextStyle(
                 color = if (warn) t.dangerText else t.text, fontFamily = t.fonts.display, fontWeight = FontWeight.SemiBold, fontSize = if (small) 14.sp else 17.sp,
                 fontFeatureSettings = "tnum",
             ),
             maxLines = 2,                              // a long one ("212 h 0 min") goes on rather than being cut
+        )
+        if (stale) Text(
+            "STALE",
+            style = TextStyle(color = t.dangerText, fontFamily = t.fonts.display, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp),
         )
     }
     if (plain) Column(said) { body() } else Panel(said, border = if (stale || warn) t.dangerText else null) { body() }
