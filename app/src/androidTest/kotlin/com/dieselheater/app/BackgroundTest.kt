@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -97,7 +98,10 @@ class BackgroundTest {
     private fun awaitTrue(what: String, timeoutMs: Long = 30_000, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
         while (!cond()) {
-            if (System.currentTimeMillis() > end) throw AssertionError("timed out waiting for: $what; link=${vm.snapshot.value.link}")
+            if (System.currentTimeMillis() > end) throw AssertionError(
+                "timed out waiting for: $what; link=${vm.snapshot.value.link}; process=${ProcessLifecycleOwner.get().lifecycle.currentState}; " +
+                    "in front=${device.currentPackageName}; log=" + runBlocking { vm.withController { c -> c.log.value.takeLast(12).map { it.note } } },
+            )
             Thread.sleep(20)
         }
     }

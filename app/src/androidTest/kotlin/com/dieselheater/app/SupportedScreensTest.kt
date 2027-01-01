@@ -202,6 +202,18 @@ class SupportedScreensTest {
         assertEquals(true, says("E-STOP"))
     }
 
+    /** While the app is still putting a setting back, or has given up on it, the heater can be stopped as usual. */
+    @Test
+    fun stop_stays_in_reach_while_an_ending_is_owed() {
+        for (finishing in listOf("restore", "stop", "failed")) for ((name, snap) in heaters) {
+            if (snap.controlsLocked != null || snap.caps?.modes.isNullOrEmpty()) continue
+            val owed = com.dieselheater.core.programs.ProgramStatus(null, null, null, null, null, null, finishing, null)
+            show("$name-$finishing", snap = snap.copy(link = "connected", fresh = true, program = owed, state = snap.state?.apply { phase = "running"; powerOn = true }))
+            rule.onNodeWithTag("power_button").performScrollTo().assertIsEnabled()
+            assertEquals("$name $finishing", true, says("Stop") && says("E-STOP"))
+        }
+    }
+
     /** Every setting of every heater is on the page, has its place elsewhere, or waits for its switch. */
     @Test
     fun no_heater_loses_a_setting() {
