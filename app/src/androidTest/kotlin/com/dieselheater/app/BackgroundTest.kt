@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -33,7 +34,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -97,7 +98,10 @@ class BackgroundTest {
     private fun awaitTrue(what: String, timeoutMs: Long = 30_000, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
         while (!cond()) {
-            if (System.currentTimeMillis() > end) throw AssertionError("timed out waiting for: $what; link=${vm.snapshot.value.link}")
+            if (System.currentTimeMillis() > end) throw AssertionError(
+                "timed out waiting for: $what; link=${vm.snapshot.value.link}; process=${ProcessLifecycleOwner.get().lifecycle.currentState}; " +
+                    "in front=${device.currentPackageName}; log=" + runBlocking { vm.withController { c -> c.log.value.takeLast(12).map { it.note } } },
+            )
             Thread.sleep(20)
         }
     }
@@ -169,7 +173,9 @@ class BackgroundTest {
         awaitTrue("leaving, waiting for the heater") { vm.snapshot.value.exitPending }
         Thread.sleep(3_000)
         assertTrue("the service and notification stay while the ending is owed", vm.snapshot.value.exitPending && serviceIsForeground() && ongoingPresent())
-        runBlocking { vm.withController { it.abandonExit() } }   // the notification's Abandon
+        val button = app.getSystemService(android.app.NotificationManager::class.java).activeNotifications
+            .firstNotNullOf { shown -> shown.notification.actions?.firstOrNull { it.title.toString().startsWith("Abandon") } }
+        button.actionIntent.send()                            // the notification's own button, as a tap sends it
         awaitTrue("idle") { vm.snapshot.value.link == "idle" }
         awaitTrue("service out of the foreground") { !serviceIsForeground() }
         awaitTrue("notification gone") { !ongoingPresent() }
@@ -182,9 +188,15 @@ class BackgroundTest {
         startTurbo()
         leave()
         awaitTrue("idle", 60_000) { vm.snapshot.value.link == "idle" }
-        // the programme was ended before it disconnected (the level is back to the user's setting)
-        val lastLive = recorded.last { it.link == "connected" && it.state != null }
-        assertNotEquals("turbo ended before disconnecting", 10, lastLive.state?.setLevel)
+        // The level was put back and the heater answered before it disconnected. Read from the log: `recorded` can miss
+        // the last status when the disconnect follows within milliseconds. The log is published just after the state.
+        awaitTrue("the disconnect is logged") { vm.log.value.any { it.note.startsWith("Disconnected") } }
+        val log = vm.log.value
+        val ended = log.indexOfLast { it.dir == "tx" && it.note == "finishing programme" }
+        val answered = log.indexOfLast { it.dir == "rx" && it.note == "status" }
+        val left = log.indexOfLast { it.note.startsWith("Disconnected") }
+        assertTrue("turbo ended before disconnecting: $ended, $answered, $left", ended in 0 until answered && answered < left)
+        assertNull("nothing left owed to the heater", (app as HeaterApp).stores.program.load())
         awaitTrue("service out of the foreground") { !serviceIsForeground() }
     }
 
