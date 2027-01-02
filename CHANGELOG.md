@@ -2,9 +2,10 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [3.3.2] - 2027-01-02
 
 ### Fixed
+- The demo heater works when you have set a PIN of your own. Before, it never answered.
 - The exported log says whether the heater reports its pump and glow plug as on, and lists its timers and saved targets, as on Windows.
 
 ## [3.3.1] - 2027-01-01

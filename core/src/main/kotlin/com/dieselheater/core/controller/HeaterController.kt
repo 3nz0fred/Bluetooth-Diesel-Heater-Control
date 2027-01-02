@@ -1423,6 +1423,7 @@ class HeaterController(
             return null
         }
         val mac = mac()
+        val cfg = if (demo) AppConfig.load(config.toJson()).apply { set("pin", JsonPrimitive(FACTORY_PIN)) } else config   // the demo heater only knows its own PIN
         val notifying = mutableSetOf<String>()
         val advert = advert(t)
         for (c in Detect.probeOrder(candidates, advert)) {
@@ -1448,7 +1449,7 @@ class HeaterController(
                 var found = c
                 for (attempt in 0 until attempts) {
                     try {
-                        for (frame in Detect.probeFrames(c.family, config, mac, advert = advert)) {
+                        for (frame in Detect.probeFrames(c.family, cfg, mac, advert = advert)) {
                             write(c.writeUuid, frame, "probe ${c.family}")
                             delay(ms(FRAME_GAP_S))
                             if (!live()) return null
@@ -1482,7 +1483,7 @@ class HeaterController(
                     if (match != null) break
                 }
                 if (match == null) continue
-                val p = Detect.make(if (demo && found.family == "AA") "DEMO" else found.family, config, mac, found.writeUuid to found.notifyUuid, advert = advert, mono = mono)
+                val p = Detect.make(if (demo && found.family == "AA") "DEMO" else found.family, cfg, mac, found.writeUuid to found.notifyUuid, advert = advert, mono = mono)
                 p.clockSet = usage?.clockSet
                 p.restoreTimers(usage?.timers)
                 // Hand the match and everything queued behind it to the codec (e.g. Neo's settings

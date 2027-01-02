@@ -34,7 +34,7 @@ class ControllerConfigTest {
             base = mapOf("poll_interval_s" to 0.05),
             saveConfig = {},
         )
-        c.startDemo()
+        c.connect("AA:BB:CC:DD:EE:01")
         assertTrue(waitFor { c.snap().fresh })
         heaterPin = 4321                                       // the heater's PIN was changed on its own panel
         val out = c.setConfig(buildJsonObject { put("pin", "4321") })
@@ -273,5 +273,13 @@ class ControllerConfigTest {
         assertTrue(waitFor { c.log.value.any { it.dir == "error" && "clock" in it.note.lowercase() } })
         assertEquals("connected", c.snap().link)
         assertNull(c.snap().error)
+    }
+
+    @Test
+    fun the_demo_heater_works_whatever_pin_was_set() = ctest { r ->
+        val c = r.controller({ com.dieselheater.core.sim.SimTransport(30.0, com.dieselheater.core.sim.SimHeater(), backgroundScope) },
+            cfg = mapOf("pin" to 4321), saveConfig = {})
+        c.startDemo()
+        assertTrue(waitFor { c.snapshot.value.fresh })
     }
 }
