@@ -35,6 +35,7 @@ const val MAX_LEVEL = 10
 val OFF_PHASES = listOf("cooldown", "standby", "off", "priming", "shutting_down")
 const val EMERGENCY_RETRY_S = 1.0
 const val EMERGENCY_MAX_ATTEMPTS = 10
+const val TOGGLE_MAX_ATTEMPTS = 5       // one start/stop button: each press must wait 6 s for its answer
 const val EMERGENCY_WATCH_S = 8.0          // keep watching for a start that was already on its way
 val EMERGENCY_SHOW_S = mapOf("confirmed" to 30.0, "failed" to 300.0)
 const val FINISH_RETRY_S = 5.0
@@ -105,6 +106,13 @@ data class EngineState(
     @SerialName("cool_from") val coolFrom: Double?,
     @SerialName("start_at") val startAt: Double? = null,     // a start was sent and not seen to take effect
 ) {
+    fun stopOwed(): Boolean = emergency?.state == "sending" || active?.then == "stop" ||
+        (finishing?.kind == "stop" && finishing.state == "running")
+
+    fun restoreOwed(): Boolean = finishing?.kind == "restore" && finishing.state == "running"
+
+    fun needsRestore(): Boolean = restoreOwed() || (active?.then == "restore" && active.restore != null)
+
     /**
      * The same state with every monotonic time moved by [by] seconds: a resumed programme in a new
      * process, whose monotonic clock has another origin. ([coolFrom] is a temperature, not a time.)
@@ -271,19 +279,19 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         return restore
     }
 
-    private fun finishTick(s: HeaterState, now: Double): List<Action> {
+    private fun finishTick(s: HeaterState, now: Double, confirmRestore: Boolean, toggleWaiting: Boolean?): List<Action> {
         val f = finishing ?: return emptyList()
         if (f.state == "failed") return emptyList()
         val done = when {
             f.kind == "stop" -> !isHeating(s) && !startPending(s, now)
             !isHeating(s) -> true   // stopped elsewhere: a restore now could restart some heaters
-            else -> f.action?.let { matches(s, it) } ?: true   // a restore ending always carries its action
+            else -> confirmRestore && (f.action?.let { matches(s, it) } ?: true)
         }
         if (done) {
             finishing = null
             return emptyList()
         }
-        if (now - f.last < FINISH_RETRY_S) return emptyList()
+        if (now - f.last < FINISH_RETRY_S || (f.kind == "stop" && toggleWaiting == true)) return emptyList()
         if (f.attempts >= FINISH_MAX_ATTEMPTS) {
             finishing = f.copy(state = "failed")
             return emptyList()
@@ -303,7 +311,13 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         return started
     }
 
-    fun tick(s: HeaterState, now: Double): List<Action> {
+    /**
+     * [toggleWaiting]: null, or for a heater whose start and stop are one button, whether its last press is still
+     * unanswered. No stop can go out then, so it doesn't use up a try.
+     */
+    fun tick(
+        s: HeaterState, now: Double, allowBurn: Boolean = true, confirmRestore: Boolean = true, toggleWaiting: Boolean? = null,
+    ): List<Action> {
         val e = emergency
         if (e != null && e.state == "sending") {
             seen = true
@@ -312,7 +326,8 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
                 if (now - e.at >= EMERGENCY_WATCH_S) emergency = e.copy(state = "confirmed", at = now)
                 return emptyList()
             }
-            if (e.attempts >= EMERGENCY_MAX_ATTEMPTS) {
+            if (toggleWaiting == true) return emptyList()
+            if (e.attempts >= if (toggleWaiting == null) EMERGENCY_MAX_ATTEMPTS else TOGGLE_MAX_ATTEMPTS) {
                 emergency = e.copy(state = "failed", at = now)
                 return emptyList()
             }
@@ -324,7 +339,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         }
 
         startPending(s, now)
-        val actions = finishTick(s, now).toMutableList()
+        val actions = finishTick(s, now, confirmRestore, toggleWaiting).toMutableList()
         coolFrom = if (s.phase == "cooldown") (coolFrom ?: s.caseTemp) else null
 
         val current = active
@@ -348,7 +363,7 @@ class ProgramEngine(private val settings: () -> AppConfigView) {
         }
 
         val started = noteRunning(s)
-        if (started && !burnedThisCycle && settings().bool("burn_off_on_start") && s.mode != "start_stop" &&
+        if (started && allowBurn && !burnedThisCycle && settings().bool("burn_off_on_start") && s.mode != "start_stop" &&
             active == null && actions.isEmpty() && finishing == null) {
             burnedThisCycle = true
             actions += startBurnOff(s, now, reason = "start")

@@ -33,7 +33,7 @@ class ExitTest {
         return c to t
     }
 
-    private fun seqOf(c: HeaterController, note: String) = c.log.value.first { it.note == note }.seq
+    private fun seqOf(c: HeaterController, note: String) = c.log.value.first { it.note.startsWith(note) }.seq
 
     @Test
     fun `exit_while_connected_finishes_then_disconnects`() = ctest { r ->
@@ -386,5 +386,44 @@ class ExitTest {
         assertTrue(c.disconnectKeepingEnding().ok)
         assertEquals("idle", c.snap().link)
         assertNull(store.saved)
+    }
+
+    @Test
+    fun `heating time survives leaving and coming back in a new process`() = ctest { r ->
+        val usage = com.dieselheater.core.usage.MemoryUsageStore()
+        suspend fun opened(): HeaterController {
+            val t = r.fake()
+            val c = r.controller({ t }, cfg, usageStoreFor = { usage })
+            c.connect(ADDR)
+            assertTrue(waitFor { c.snap().fresh })
+            return c
+        }
+        val a = opened()
+        delay(20_000)
+        assertEquals(ExitOutcome.DONE, a.exit())
+        val before = a.snap().usage!!.sessionRunS
+        assertTrue(before >= 19.0)
+        delay(300_000)                                                      // the heater burns on with the app closed
+        val b = opened()
+        assertTrue(waitFor { b.snap().usage!!.sessionRunS > before })       // from the first polled status on
+        assertTrue(b.snap().usage!!.sessionRunS in before + 300..before + 310, "${b.snap().usage}")
+        assertTrue(b.snap().usage!!.sessionEst)
+    }
+
+    @Test
+    fun `the log says what closed the connection`() = ctest { r ->
+        val (c, _) = connectedWithStore(r, MemoryProgramStore())
+        suspend fun closes(note: String, leave: suspend () -> Unit) {
+            leave()
+            assertEquals(note, c.log.value.last { it.note.startsWith("Disconnected") }.note)
+            c.connect(ADDR)
+            assertTrue(waitFor { c.snap().fresh })
+        }
+        closes("Disconnected: you pressed Disconnect") { c.disconnect() }
+        closes("Disconnected: the app was closed") { c.exit() }
+        closes("Disconnected: the app left the screen") { c.exit("the app left the screen") }
+        closes("Disconnected: the app left the screen") { c.disconnectKeepingEnding() }
+        assertTrue(c.turbo(15.0).ok)
+        closes("Disconnected: the app was closed (timed programme kept running on heater)") { c.exit() }
     }
 }

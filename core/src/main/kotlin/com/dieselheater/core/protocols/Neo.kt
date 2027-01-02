@@ -95,6 +95,7 @@ class NeoProtocol(
     internal var altSetting: Int? = null         // the altitude setting, from the A5 reply; the status holds the measured one
     private var measured: Int? = null           // metres
     private var lastTarget: Int? = null
+    private var pumpReported = false           // it has sent a pump speed on this connection
     private var asked = 0
     private var onlyStop: String? = null
     override val stopOnly: String? get() = onlyStop
@@ -386,6 +387,11 @@ class NeoProtocol(
         s.info["Fan speed"] = "${f.u16(7)} rpm"
         s.info["Fuel pump"] = "${f.u(16) / 10.0} Hz"
         s.pumpOn = f.u(16) > 0
+        if (f.u(16) > 0) pumpReported = true
+        if (!pumpReported && (raw == 5 || raw == 170)) {      // some boards send 0 for a whole burn
+            s.info["Fuel pump"] = "Not reported"
+            s.pumpOn = null
+        }
         s.info["Fuel level"] = "${f.u(17)} %"
         s.info["Glow plug (raw)"] = "${f.u16(11)} / ${f.u16(13)}"      // scale not known
         s.info["Run state (raw)"] = raw.toString()

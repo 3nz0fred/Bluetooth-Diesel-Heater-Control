@@ -1,6 +1,7 @@
 package com.dieselheater.app.ui
 
 import com.dieselheater.core.controller.Snapshot
+import com.dieselheater.core.model.Capabilities
 import com.dieselheater.core.model.HEATER_TANKS
 import com.dieselheater.core.model.SettingSpec
 import com.dieselheater.core.model.Shown
@@ -10,8 +11,22 @@ import com.dieselheater.core.model.Shown
 /** Everything may be commanded, not just Stop (a fault to clear or a password to enter leaves only that). */
 val Snapshot.free: Boolean get() = controllable && stopOnly == null
 
+internal fun Snapshot.canPickTurbo(owner: String?): Boolean =
+    owner != null && owner == device?.address && free && programmesSupported
+
 /** A heater this app can read but not control. */
 val Snapshot.readingsOnly: Boolean get() = caps?.modes?.isEmpty() == true
+
+internal fun heatingLevels(c: Capabilities?, phase: String?): List<Int> {
+    if (c == null || "level" !in c.modes || phase == "ventilation") return emptyList()
+    val (low, high) = c.levelRange
+    return (low..high step c.levelStep.coerceAtLeast(1)).toList()
+}
+
+// Capability depends on the decoder, even when a sample is temporarily absent.
+private val ExchangerFamilies = setOf("AA55", "AA55-enc", "AA66", "AA66-enc", "CBFF", "NEO", "ABBA",
+    "HCALORY", "HCALORY12", "HCALORY2", "HEATGENIE")
+val Snapshot.hasExchanger: Boolean get() = family in ExchangerFamilies
 
 /** The app's own settings that only mean something for some heaters. */
 data class AppRows(
@@ -20,10 +35,10 @@ data class AppRows(
 
 /** With no heater connected they can all be prepared; once one is, only its own are shown. */
 fun appRows(snap: Snapshot): AppRows {
-    val c = snap.caps.takeIf { snap.live } ?: return AppRows(true, true, true, true, true, true)
+    val c = snap.caps.takeIf { snap.live } ?: return AppRows(true, true, true, true, true, snap.link == "idle")
     return AppRows(
         fanOnly = c.fanOptIn, pin = c.credential == "pin", neoPassword = c.credential == "password", address = snap.family == "CBFF",
-        clockSync = c.settings.any { it.key == "sync_clock" }, programmes = c.modes.isNotEmpty(),
+        clockSync = c.settings.any { it.key == "sync_clock" }, programmes = snap.programmesSupported,
     )
 }
 

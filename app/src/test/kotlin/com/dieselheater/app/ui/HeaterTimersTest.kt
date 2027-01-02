@@ -16,6 +16,15 @@ class HeaterTimersTest {
     private val week = TimerSpec(7, perDay = true, once = true)
 
     @Test
+    fun overnight_rule_is_specific_to_bd39() {
+        val night = listOf(Timer(enabled = true, on = 1320, off = 360))
+        val spec = TimerSpec(3, chooseDays = true)
+        assertTrue("same day" in timerProblem(spec, night, "HCALORY2")!!)
+        assertNull(timerProblem(spec, night, "HCALORY12"))
+        assertNull(timerProblem(spec, listOf(night.first().copy(enabled = false)), "HCALORY2"))
+    }
+
+    @Test
     fun nothing_is_made_up_before_the_heater_reports() {
         assertNull(startingTimers(week, null))
         val blank = startingTimers(week.copy(reported = false), null)!!

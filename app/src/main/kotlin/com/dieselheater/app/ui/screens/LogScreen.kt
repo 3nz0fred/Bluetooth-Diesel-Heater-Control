@@ -22,9 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -131,6 +133,7 @@ fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
     val off = logOff(vm.config.collectAsState().value)
     var showPolls by rememberSaveable { mutableStateOf(true) }
     var factsOpen by rememberSaveable { mutableStateOf(false) }
+    var report by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = remember(log, showPolls) { (if (showPolls) log else log.filterNot(::isPoll)).takeLast(MAX_ROWS) }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -165,6 +168,10 @@ fun LogScreen(vm: HeaterViewModel, wide: Boolean) {
                 vm.run("clear the log") { c -> c.clearLog(); com.dieselheater.core.controller.CmdResult(true) }
             }
         }
+        TapButton("Support report", Modifier.fillMaxWidth().testTag("support_report"), kind = ActionKind.Turbo) {
+            scope.launch { report = supportText(vm) }
+        }
+        report?.let { text -> SupportReportDialog(text, onShare = { shareReport(vm, ctx, text) }, onDismiss = { report = null }) }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Tick("Keep a log", !off, "app_diagnostics_log") { vm.saveConfig(mapOf("diagnostics_log" to kotlinx.serialization.json.JsonPrimitive(off))) }
             Tick("Include status polling", showPolls, "log_polls") { showPolls = !showPolls }
@@ -200,19 +207,56 @@ private suspend fun share(vm: HeaterViewModel, ctx: android.content.Context) {
         vm.message("Couldn't prepare the log: ${e.message ?: e.javaClass.simpleName}", error = true)
         return
     }
+    send(vm, ctx, text, "Heater log", "the log", "No app is available to share the log with. Use Export instead.")
+}
+
+private suspend fun supportText(vm: HeaterViewModel): String? = try {
+    vm.withController {
+        it.supportReport(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toString(),
+            "Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+    }
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    vm.message("Couldn't make the report: ${e.message ?: e.javaClass.simpleName}", error = true)
+    null
+}
+
+private fun shareReport(vm: HeaterViewModel, ctx: android.content.Context, text: String) =
+    send(vm, ctx, text, "Heater support report", "the report", "No app is available to share the report with.")
+
+/** Shown before it goes anywhere: what is shared is exactly what was read. */
+@Composable
+internal fun SupportReportDialog(text: String, onShare: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Support report") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Nothing is sent until you share it. Read it first.")
+                Text(text, Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("support_text"),
+                    style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp))
+            }
+        },
+        confirmButton = { TextButton(onClick = onShare, modifier = Modifier.testTag("support_share")) { Text("Share") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+private fun send(vm: HeaterViewModel, ctx: android.content.Context, text: String, subject: String, what: String, noApp: String) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
-        .putExtra(Intent.EXTRA_SUBJECT, "Heater log")
+        .putExtra(Intent.EXTRA_SUBJECT, subject)
         .putExtra(Intent.EXTRA_TEXT, text)
     com.dieselheater.app.service.HeaterService.expectSystemFlow()
     try {
-        ctx.startActivity(Intent.createChooser(send, "Share the log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(Intent.createChooser(send, "Share $what").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (e: ActivityNotFoundException) {
         com.dieselheater.app.service.HeaterService.cancelSystemFlow()
-        vm.message("No app is available to share the log with. Use Export instead.", error = true)
+        vm.message(noApp, error = true)
     } catch (e: SecurityException) {
         com.dieselheater.app.service.HeaterService.cancelSystemFlow()
-        vm.message("Couldn't share the log: ${e.message ?: "not allowed"}", error = true)
+        vm.message("Couldn't share $what: ${e.message ?: "not allowed"}", error = true)
     }
 }
 

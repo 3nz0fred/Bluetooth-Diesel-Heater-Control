@@ -38,6 +38,16 @@ private val none = emptyList<Action>()
 
 class ProgramEngineTest {
     @Test
+    fun restricted_heater_skips_both_automatic_burns_but_stops() {
+        val e = engine(burnOffOnStart = true, burnOffOnStop = true)
+        val s = st(mode = "temperature", temp = 22.0)
+        assertEquals(none, e.tick(st(phase = "standby"), T0))
+        assertEquals(none, e.tick(s, T0 + 1, allowBurn = false))
+        assertEquals(none, e.tick(s, T0 + 2, allowBurn = true))
+        assertEquals(listOf(Power(false)), e.requestStop(s, T0 + 3, skipBurnOff = true))
+    }
+
+    @Test
     fun `test_turbo_goes_to_max_and_restores_thermostat`() {
         val e = engine()
         val s = st(mode = "temperature", temp = 22.0)

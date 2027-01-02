@@ -56,7 +56,10 @@ class EngineVectorTest {
             var error: String? = null
             try {
                 when (op) {
-                    "tick" -> out = actionsJson(e.tick(s(), now()))
+                    "tick" -> out = actionsJson(e.tick(s(), now(),
+                        allowBurn = args["allow_burn"]?.jsonPrimitive?.booleanOrNull ?: true,
+                        confirmRestore = args["confirm_restore"]?.jsonPrimitive?.booleanOrNull ?: true,
+                        toggleWaiting = args["toggle_waiting"]?.jsonPrimitive?.booleanOrNull))
                     "start_turbo" -> out = actionsJson(e.startTurbo(s(), now(), args.getValue("minutes").jsonPrimitive.doubleOrNull))
                     "start_burn_off" -> out = actionsJson(e.startBurnOff(s(), now(),
                         args.getValue("minutes").jsonPrimitive.doubleOrNull, args.getValue("reason").jsonPrimitive.content))
@@ -92,7 +95,7 @@ class EngineVectorTest {
     @TestFactory
     fun `engine vectors`(): List<DynamicTest> {
         val traces = loadVectors("engine").getValue("traces").jsonArray
-        assertEquals(244, traces.size, "engine.json trace count")
+        assertEquals(247, traces.size, "engine.json trace count")
         return traces.map { t ->
             val trace = t.jsonObject
             DynamicTest.dynamicTest(trace.getValue("name").jsonPrimitive.content) { replay(trace) }

@@ -17,6 +17,7 @@ import com.dieselheater.app.HeaterApp
 import com.dieselheater.app.update.GitHubReleaseSource
 import com.dieselheater.app.update.ReleaseInfo
 import com.dieselheater.app.update.ReleaseSource
+import com.dieselheater.app.update.BetaPreferences
 import com.dieselheater.app.update.UpdateState
 import com.dieselheater.app.update.Updater
 import com.dieselheater.app.update.autoCheckDue
@@ -218,6 +219,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             snapshot.collect { s ->
                 val key = s.device?.address
+                if (key != lastDevice || !s.free) discardDraft()
                 if (key != null && key != lastDevice) pending.clear()      // a different heater: nothing pending carries over
                 if ((key != null && key != lastDevice) || (s.link == "connected" && lastLink != "connected")) {
                     service.value?.let { svc ->
@@ -293,10 +295,14 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         pendValue: Any? = null,
         pendLabel: String = what,
         onOk: ((CmdResult) -> Unit)? = null,
+        owner: String? = snapshot.value.device?.address,
         block: suspend (HeaterController) -> CmdResult,
     ): Job = viewModelScope.launch {
         if (pendKey != null && pendValue != null) pending[pendKey] = PendingChange(pendValue, now(), pendLabel)
-        val res = call(block)
+        val res = call { controller ->
+            if (owner == null && controller.snapshot.value.device == null) block(controller)
+            else controller.forHeater(owner, block)
+        }
         if (!res.ok) {
             if (pendKey != null) pending.remove(pendKey)
             // the emergency stop's own message says what happened; the command it cancelled must not cover that up
@@ -341,8 +347,22 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
      * replaceable for tests.
      */
     // ---------------------------------------------------------------- updates
-    /** Where the newest release comes from (GitHub); a test swaps in a fake. */
-    @Volatile var releaseSource: ReleaseSource = GitHubReleaseSource()
+    private val updatePrefs = app.getSharedPreferences("updates", android.content.Context.MODE_PRIVATE)
+    var betaPreferences by mutableStateOf(BetaPreferences(
+        requested = updatePrefs.getBoolean("beta", false),
+        acknowledged = updatePrefs.getBoolean("betaAcknowledged", false),
+    ))
+        private set
+    @Volatile var releaseSource: ReleaseSource = GitHubReleaseSource(beta = betaPreferences.enabled)
+
+    fun changeBetaUpdates(preferences: BetaPreferences) {
+        if (updater.busy) return
+        betaPreferences = preferences
+        updatePrefs.edit().putBoolean("beta", preferences.requested)
+            .putBoolean("betaAcknowledged", preferences.acknowledged).apply()
+        releaseSource = GitHubReleaseSource(beta = preferences.enabled)
+        updater.resetChannel()
+    }
 
     val updater = Updater(app, viewModelScope, { releaseSource }, BuildConfig.VERSION_NAME)
 
@@ -567,14 +587,17 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
 
     /** The target's - / + buttons: one display step, sent 600 ms after the last press (app.js `nudgeTarget`). */
     fun nudgeTarget(dir: Int) {
-        val s = snapshot.value.state ?: return
+        val current = snapshot.value
+        val owner = current.device?.address ?: return
+        val s = current.state ?: return
         val base = targetDraft ?: (pending["temp"]?.value as? Double) ?: s.setTemp ?: 20.0
         val next = DialMath.clamp(DialMath.nudge(base, dir, tempUnit()), tempRange())
         targetDraft = next
         draftJob?.cancel()
         draftJob = viewModelScope.launch {
             delay(600)
-            sendTarget(next)
+            val latest = snapshot.value
+            if (owner == latest.device?.address && latest.free) sendTarget(next) else discardDraft()
         }
     }
 
@@ -596,7 +619,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         command("send the emergency stop", onOk = {
             message(
                 if (it.queued) "Emergency stop armed. It will be sent the moment the heater connects."
-                else "Emergency stop sent. Fuel is off; the fan keeps running to cool the heater.",
+                else "Emergency stop sent. Waiting for the heater to confirm.",
                 error = true,
             )
         }) { it.emergencyStop() }
@@ -679,8 +702,8 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     /** Give the heater a new PIN: null when it took it, else why not. It is finished even if the screen is left. */
-    suspend fun changePinNow(pin: String): String? = viewModelScope.async {
-        val r = call { it.changePin(pin) }
+    suspend fun changePinNow(pin: String, owner: String?): String? = viewModelScope.async {
+        val r = call { c -> c.forHeater(owner) { it.changePin(pin) } }
         refreshConfig()
         if (r.ok) {
             message("The heater took the new PIN.")
@@ -688,9 +711,9 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         } else r.error ?: "No response."
     }.await()
 
-    fun factoryReset() {
+    fun factoryReset(owner: String?) {
         viewModelScope.launch {
-            val r = call { it.factoryReset() }
+            val r = call { c -> c.forHeater(owner) { it.factoryReset() } }
             refreshConfig()
             if (r.ok) message("The heater has been reset.") else message("Couldn't reset the heater: ${r.error ?: "no response"}", error = true)
         }
@@ -717,7 +740,7 @@ class HeaterViewModel(private val app: Application) : AndroidViewModel(app) {
         val sent = timerDraft ?: return
         viewModelScope.launch {
             if (snapshot.value.device?.address != sent.address) return@launch
-            val res = call { it.setTimers(sent.items) }
+            val res = call { c -> c.forHeater(sent.address) { it.setTimers(sent.items) } }
             if (!res.ok) return@launch message("Couldn't save the timers: ${res.error ?: "no response"}", error = true)
             message("Timers sent to the heater.")
             if (timerDraft != sent) return@launch
@@ -800,6 +823,7 @@ fun modeName(mode: String): String = when (mode) {
     "start_stop" -> "Auto start/stop"
     "cleaning" -> "Clean-out"
     "smart" -> "Smart"
+    "other" -> "As set on the heater"
     else -> mode
 }
 

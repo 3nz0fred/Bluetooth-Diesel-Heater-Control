@@ -33,7 +33,7 @@ for p in (str(TOOLS), str(ROOT)):
         sys.path.insert(0, p)
 
 MAC = "DC:32:62:35:28:D3"
-MAX_FILE_BYTES = 6_000_000
+MAX_FILE_BYTES = 7_000_000
 
 
 # -- sweeps ----------------------------------------------------------------------

@@ -9,6 +9,10 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 
+data class BetaPreferences(val requested: Boolean = false, val acknowledged: Boolean = false) {
+    val enabled: Boolean get() = requested && acknowledged
+}
+
 /** A version as numbers (`v2.0.0-beta1` is [2, 0, 0] and a prerelease), or null when it is not one. */
 data class Version(val parts: List<Int>, val prerelease: Boolean)
 
@@ -31,6 +35,11 @@ fun isNewerVersion(candidate: String, installed: String): Boolean {
         val a = c.parts.getOrElse(k) { 0 }
         val b = i.parts.getOrElse(k) { 0 }
         if (a != b) return a > b
+    }
+    if (c.prerelease && i.prerelease) {
+        val next = candidate.substringAfter("-beta.", "").toIntOrNull() ?: return false
+        val previous = installed.substringAfter("-beta.", "").toIntOrNull() ?: return false
+        return next > previous
     }
     return !c.prerelease && i.prerelease
 }
@@ -64,6 +73,26 @@ fun isAllowedDownloadUrl(url: String): Boolean {
     if ('@' in authority) return false
     val host = authority.substringBefore(':').lowercase()
     return host in ALLOWED_DOWNLOAD_HOSTS
+}
+
+private val channelTag = Regex("""[vV]?[0-9]+(?:\.[0-9]+)*(?:-beta\.[1-9][0-9]{0,8})?""")
+
+fun channelRelease(json: String, beta: Boolean): ReleaseParse {
+    val data = runCatching { Json.parseToJsonElement(json) }.getOrNull()
+    val rows = if (beta) data as? JsonArray ?: return ReleaseParse.Invalid else listOf(data)
+    var best: ReleaseParse.Found? = null
+    for (row in rows) {
+        if (row !is JsonObject) continue
+        val tag = (row["tag_name"] as? JsonPrimitive)?.contentOrNull ?: continue
+        val preview = "-beta." in tag
+        if (!channelTag.matches(tag) || (preview && !beta) ||
+            preview != ((row["prerelease"] as? JsonPrimitive)?.booleanOrNull == true)) continue
+        val parsed = parseRelease(row.toString())
+        if (!beta) return parsed
+        if (parsed is ReleaseParse.Found && (best == null ||
+                isNewerVersion(parsed.info.version, best.info.version))) best = parsed
+    }
+    return best ?: ReleaseParse.Invalid
 }
 
 fun parseRelease(json: String): ReleaseParse {

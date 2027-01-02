@@ -40,7 +40,7 @@ class FuelAndTankTest {
 
     @Test
     fun `a Neo gets the tank size it has, and its gauge set when the tank is filled`() = ctest { r ->
-        val (c, t) = r.make(NeoTransport(backgroundScope, byteArrayOf(0, 1, 8, 36, 10, 50, 1, 1, 1, 1, 1, 1, 0, 0, 1)))
+        val (c, t) = r.make(NeoTransport(backgroundScope, byteArrayOf(1, 1, 8, 36, 10, 50, 1, 1, 1, 1, 1, 1, 0, 0, 1)))
         c.connect(ADDR)
         assertTrue(waitFor(8.0) { c.snapshot.value.fresh && "neo_tank" in c.snapshot.value.state!!.settings })
         assertEquals(5.0, c.snapshot.value.usage!!.tankL)      // a new heater starts with its own size

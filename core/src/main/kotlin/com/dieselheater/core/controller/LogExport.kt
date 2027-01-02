@@ -37,9 +37,13 @@ private fun redactHcaloryPin(hex: String): String {
     return parts.joinToString(" ")
 }
 
-/** Replies that repeat a PIN or password: Hcalory's sign-in and Sunster Neo's settings. */
+/** Replies that repeat a PIN or password (Hcalory's sign-in, Sunster Neo's settings) or hold a Neo's serial number. */
 internal fun redactRxHex(hex: String): String {
     val parts = redactHcaloryPin(hex).trim().split(' ').toMutableList()
+    if (parts.size > 2 && parts[0].equals("5d", ignoreCase = true) && parts[1].toIntOrNull(16) == parts.size - 2) {
+        val hide = if (parts.size >= 23) 3..10 else 2..parts.lastIndex
+        return parts.mapIndexed { i, x -> if (i in hide || i >= parts.size - 2) "**" else x }.joinToString(" ")
+    }
     if (parts.size < 23 || !parts[0].equals("5c", ignoreCase = true) || parts[1].toIntOrNull(16) != parts.size - 2) return redactHcaloryPin(hex)
     for (i in (17..20) + (parts.size - 2..parts.lastIndex)) parts[i] = "**"       // the check bytes would give it away
     return parts.joinToString(" ")
@@ -94,14 +98,14 @@ fun formatExportLog(
     return lines.joinToString("\n") + "\n"
 }
 
-/** Python `repr(dataclasses.asdict(state))`, fields in HeaterState's order. */
+/** Python `repr(dataclasses.asdict(state))`, fields in HeaterState's order, serial number and board info hidden. */
 internal fun stateRepr(s: HeaterState): String = pyDict(listOf(
     "power_on" to s.powerOn, "phase" to s.phase, "phase_raw" to s.phaseRaw, "mode" to s.mode,
     "set_level" to s.setLevel, "set_temp" to s.setTemp, "gear" to s.gear, "cabin_temp" to s.cabinTemp,
     "case_temp" to s.caseTemp, "voltage" to s.voltage, "altitude" to s.altitude,
     "altitude_unit" to s.altitudeUnit, "temp_unit" to s.tempUnit, "error_code" to s.errorCode,
     "error_text" to s.errorText, "co_ppm" to s.coPpm, "remaining_min" to s.remainingMin, "priming_remaining_s" to s.primingRemainingS,
-    "settings" to s.settings, "info" to s.info,
+    "settings" to s.settings, "info" to s.info.mapValues { (k, v) -> if (k in PRIVATE_INFO) "**" else v },
     "timers" to s.timers?.map { mapOf("enabled" to it.enabled, "days" to it.days, "on" to it.on, "off" to it.off, "minutes" to it.minutes,
         "repeat" to it.repeat, "mode" to it.mode, "value" to it.value) },
     "scenes" to s.scenes?.map { mapOf("id" to it.id, "temp" to it.temp, "diff" to it.diff) }, "scene" to s.scene,

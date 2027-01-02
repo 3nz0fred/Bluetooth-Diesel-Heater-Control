@@ -1,5 +1,8 @@
 package com.dieselheater.app.ui.scene
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
 import com.dieselheater.core.model.HeaterState
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -145,5 +148,48 @@ class SceneMathTest {
         assertEquals(listOf(true, false, true, "Running", "Off", "Level 5"), case("running"))
         assertEquals(listOf(false, false, true, "Off", "Off", "Level 5"), case("running", false))
         assertEquals(listOf(true, false, false, "Running", "Off", "Off"), case("priming"))
+        assertEquals(listOf(false, false, false, "Not reported", "Not reported", "Not reported"), case("unknown"))      // Webasto Cronus never says
+        assertEquals(listOf(true, false, false, "Running", "Not reported", "Not reported"), case("unknown", true))
+    }
+
+    @Test
+    fun the_air_only_ever_moves_forward() {
+        var at = 0f
+        repeat(40_000) {
+            val next = airMove(at, 1f / 30, 0.5f + 0.5f * kotlin.math.sin(it / 50f))
+            assertTrue((next - at + AIR_ROUND) % AIR_ROUND in 0f..0.107f)
+            at = next
+        }
+    }
+
+    /** In dp: a phone upright, its picture [room] high, and the heater turned to every angle a finger can. */
+    private fun everyAngle(w: Float, h: Float, room: Float, narrow: Boolean, check: (Offset, Rect, List<Rect>, Rect, String) -> Unit) {
+        val top = 100f
+        for (turn in -13..11) {
+            val cam = Camera.frame(0f, turn / 10f, 0.2f, 0f, w, top, FloatArray(4) { top + room }, w, h, narrow)
+            fun at(p: FloatArray) = cam.project(p).let { Offset(it[0], it[1]) }
+            val words = Size(62f, 28f)
+            val others = listOf(TANK_MARK to true, SOOT_MARK to false).mapNotNull { (m, above) -> estimateSpot(at(m), at(TANK_FOOT), above, words, w, top + room, 1f)?.box }
+            val area = Rect(0f, top, w, top + room)
+            val p = at(PARTS.getValue("Fuel pump"))
+            check(p, pumpSpot(p, Size(50f, 28f), area, others, 1f), others, area, "$w x $h, room $room, turn $turn")
+        }
+    }
+
+    @Test
+    fun `the pump's label shows at every angle and runs into no other`() {
+        var beside = 0
+        val astray = mutableListOf<String>()
+        for ((w, h, narrow) in listOf(Triple(360f, 740f, true), Triple(412f, 915f, true), Triple(480f, 900f, true), Triple(700f, 500f, false)))
+            for (room in listOf(170f, 200f, 240f, 280f, 340f, 420f)) everyAngle(w, h, room, narrow) { p, box, others, area, run ->
+                assertTrue(box.left >= area.left && box.top >= area.top && box.right <= area.right && box.bottom <= area.bottom, "$run: $box outside $area")
+                others.forEach { assertTrue(!box.overlaps(it), "$run: $box over $it") }
+                assertTrue(!box.contains(p), "$run: covers the pump")
+                val far = maxOf(box.left - p.x, p.x - box.right, 0f) + maxOf(box.top - p.y, p.y - box.bottom, 0f)
+                if (far > 70f) astray += "$run: $far"
+                if (box.top <= p.y) beside++
+            }
+        assertEquals(emptyList<String>(), astray, "too far from the pump")
+        assertTrue(beside > 50, "never needed to go beside the pump")
     }
 }

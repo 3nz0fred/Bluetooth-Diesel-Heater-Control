@@ -53,7 +53,7 @@ abstract class ToggleProtocol(private val mono: Mono) : Protocol() {
      * The last press is unanswered. That stays so until a reading taken well after it says nothing changed: with no
      * readings the press may have worked, and another one would undo it.
      */
-    val toggleWaiting: Boolean
+    override val toggleWaiting: Boolean
         get() = toggleExpect != null &&
             (mono.now() - toggleAt < TOGGLE_CONFIRM_S || toggleRead < toggleAt + TOGGLE_CONFIRM_S / 2)
 

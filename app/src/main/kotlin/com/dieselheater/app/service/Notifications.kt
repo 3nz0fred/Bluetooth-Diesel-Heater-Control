@@ -60,8 +60,8 @@ object Notifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun serviceAction(context: Context, action: String, code: Int): PendingIntent = PendingIntent.getService(
-        context, code, Intent(context, HeaterService::class.java).setAction(action),
+    private fun serviceAction(context: Context, action: String, code: Int, id: String?): PendingIntent = PendingIntent.getService(
+        context, code, Intent(context, HeaterService::class.java).setAction(action).setIdentifier(id),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -95,7 +95,7 @@ object Notifications {
             val (action, label) = actionOf(a)
             b.addAction(
                 Notification.Action.Builder(
-                    Icon.createWithResource(context, R.drawable.ic_stat_heater), label, serviceAction(context, action, i + 1),
+                    Icon.createWithResource(context, R.drawable.ic_stat_heater), label, serviceAction(context, action, i + 1, model.buttonId),
                 )
                     .setAuthenticationRequired(a == NotifAction.DISCONNECT || a == NotifAction.ABANDON)
                     .build(),

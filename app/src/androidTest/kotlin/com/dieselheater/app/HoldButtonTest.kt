@@ -9,6 +9,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.up
 import androidx.compose.ui.test.click
@@ -24,6 +28,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
+@OptIn(ExperimentalTestApi::class)
 class HoldButtonTest {
     @get:Rule
     val rule = createComposeRule()
@@ -131,5 +136,53 @@ class HoldButtonTest {
         rule.onNodeWithText("Hold to start", ignoreCase = true).performTouchInput { up() }
         rule.mainClock.advanceTimeBy(1_000)
         assertEquals(0, fired)
+    }
+
+    // ---- a keyboard, remote or D-pad: the same hold, so a stray key press can't light the heater either
+
+    private val button get() = rule.onNodeWithText("Hold to start", ignoreCase = true).onParent()
+
+    @Test
+    fun a_key_held_for_600ms_fires_once() {
+        for (key in listOf(Key.Enter, Key.Spacebar, Key.DirectionCenter)) {
+            fired = 0
+            button.requestFocus()
+            rule.mainClock.advanceTimeByFrame()
+            button.performKeyInput { keyDown(key) }
+            rule.mainClock.advanceTimeBy(500)
+            assertEquals("not before the hold completes", 0, fired)
+            rule.mainClock.advanceTimeBy(200)
+            assertEquals(1, fired)
+            rule.mainClock.advanceTimeBy(2_000)
+            assertEquals("still down: no repeat", 1, fired)
+            button.performKeyInput { keyUp(key) }
+            rule.mainClock.advanceTimeByFrame()
+        }
+    }
+
+    @Test
+    fun a_short_key_press_or_another_key_does_not_fire() {
+        button.requestFocus()
+        rule.mainClock.advanceTimeByFrame()
+        button.performKeyInput { keyDown(Key.Enter) }
+        rule.mainClock.advanceTimeBy(300)
+        button.performKeyInput { keyUp(Key.Enter) }
+        rule.mainClock.advanceTimeBy(1_500)
+        button.performKeyInput { keyDown(Key.A) }
+        rule.mainClock.advanceTimeBy(1_500)
+        button.performKeyInput { keyUp(Key.A) }
+        assertEquals(0, fired)
+    }
+
+    @Test
+    fun a_held_key_does_not_fire_once_the_button_is_refused() {
+        button.requestFocus()
+        rule.mainClock.advanceTimeByFrame()
+        button.performKeyInput { keyDown(Key.Enter) }
+        rule.mainClock.advanceTimeBy(300)
+        enabled = false
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals(0, fired)
+        button.performKeyInput { keyUp(Key.Enter) }
     }
 }

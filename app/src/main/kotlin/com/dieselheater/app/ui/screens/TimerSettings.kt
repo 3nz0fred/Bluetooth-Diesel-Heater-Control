@@ -1,5 +1,6 @@
 package com.dieselheater.app.ui.screens
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -67,7 +68,7 @@ internal fun HeaterTimersCard(vm: HeaterViewModel, snap: Snapshot) {
         if (!spec.perDay && !spec.fixed && items.size < spec.count) {
             TapButton("Add a timer", Modifier.fillMaxWidth().testTag("timer_add"), kind = ActionKind.Burn) { edit(items + blankTimer(spec)) }
         }
-        val why = timerProblem(spec, items)
+        val why = timerProblem(spec, items, snap.family)
         (why ?: if (dirty) "Not saved to the heater yet." else null)?.let { Note(it) }
         if (dirty) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,11 +110,11 @@ private fun TimerRow(spec: TimerSpec, timer: Timer, i: Int, unit: String, snap: 
             }
             if (spec.modes.isNotEmpty()) {
                 Labelled("Mode") {
-                    PickButton("$name mode", spec.modes.mapIndexed { n, m -> n to modeName(m) }, timer.mode?.let { spec.modes.indexOf(it) }, "${tag}_mode") {
+                    PickButton("$name mode", spec.modes.mapIndexed { n, m -> n to modeName(m) }.filter { (n) -> spec.modes[n].let { it !in spec.kept || it == timer.mode } }, timer.mode?.let { spec.modes.indexOf(it) }, "${tag}_mode") {
                         onChange(timer.copy(mode = spec.modes[it], value = if (spec.modes[it] == "boost") 11 else null))
                     }
                 }
-                timer.mode?.takeIf { it != "boost" }?.let { ValueField(it, timer.value, unit, snap, name, tag) { v -> onChange(timer.copy(value = v)) } }
+                timer.mode?.takeIf { it != "boost" && it != "other" }?.let { ValueField(it, timer.value, unit, snap, name, tag) { v -> onChange(timer.copy(value = v)) } }
             }
         }
         if (spec.chooseDays) {
@@ -126,7 +127,7 @@ private fun TimerRow(spec: TimerSpec, timer: Timer, i: Int, unit: String, snap: 
             }
             if (timer.days == 0) Note("No days chosen: runs once, at the next start time.")
         }
-        if (onRemove != null) TapButton("Remove", Modifier.width(110.dp).testTag("${tag}_remove"), kind = ActionKind.Burn) { onRemove() }
+        if (onRemove != null) TapButton("Remove", Modifier.widthIn(min = 110.dp).testTag("${tag}_remove"), kind = ActionKind.Burn) { onRemove() }
     }
 }
 
@@ -141,14 +142,14 @@ private fun Labelled(label: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun TimeField(shown: Shown, label: String, title: String, value: Int, step: Int, tag: String, onPick: (Int) -> Unit) {
-    var open by rememberSaveable(tag) { mutableStateOf(false) }
+    var open by rememberSaveable(LocalHeaterAddress.current, tag) { mutableStateOf(false) }
     Labelled(label) { ValueButton(shown.time(value), tag, true) { open = true } }
     if (open) TimeDialog(title, value, shown.clock12h, onPick = { open = false; onPick(toStep(it, step)) }, onDismiss = { open = false })
 }
 
 @Composable
 private fun PickButton(title: String, options: List<Pair<Int, String>>, selected: Int?, tag: String, onPick: (Int) -> Unit) {
-    var open by rememberSaveable(tag) { mutableStateOf(false) }
+    var open by rememberSaveable(LocalHeaterAddress.current, tag) { mutableStateOf(false) }
     ValueButton(options.firstOrNull { it.first == selected }?.second ?: "Choose", tag, true) { open = true }
     if (open) ChoiceSheet(title, options, selected, onPick = { open = false; onPick(it) }, onDismiss = { open = false })
 }

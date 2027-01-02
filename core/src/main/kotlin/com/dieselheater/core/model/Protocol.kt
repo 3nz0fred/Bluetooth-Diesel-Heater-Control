@@ -35,6 +35,9 @@ abstract class Protocol {
     /** Start and stop are the same button: never repeat it blindly. */
     open val togglePower: Boolean get() = false
 
+    /** For such a heater: its last press is still unanswered, so another can't go out yet. Null for the others. */
+    open val toggleWaiting: Boolean? get() = null
+
     /** "level" / "temperature": changed by up/down presses, one step each. */
     open val stepped: Set<String> get() = emptySet()
 
@@ -43,6 +46,12 @@ abstract class Protocol {
 
     /** Why nothing but Stop can be used: a fault to clear first, a password to enter. */
     open val stopOnly: String? get() = null
+
+    open fun supportsProgrammes(): Boolean = "level" in capabilities().modes
+
+    // Do not delay Stop while trying to discover a relative controller's starting step.
+    fun canAutoBurn(): Boolean = stopOnly == null && controlsLocked == null && supportsProgrammes() &&
+        (capabilities().absoluteLevel || stepValue("level") != null)
 
     /** The modes that can be chosen right now: the rest are shown, but can't be pressed. */
     fun openModes(): List<String> = if (stopOnly != null) emptyList() else capabilities().modes.filter {
@@ -71,7 +80,7 @@ abstract class Protocol {
     open fun cmdScene(action: String, scene: Int, temp: Int? = null, diff: Int? = null): List<ByteArray> =
         throw IllegalArgumentException("Scenes are not supported by $family")
 
-    private var pending: MutableList<ByteArray> = mutableListOf()
+    protected var pending: MutableList<ByteArray> = mutableListOf()
 
     open fun handshake(): List<ByteArray> = emptyList()
 
@@ -94,7 +103,8 @@ abstract class Protocol {
     }
 
     // -- timers and the slower readings ---------------------------------------
-    private var statuses = 0
+    protected var statuses = 0
+        private set
 
     protected open fun readTimers(): ByteArray = throw UnsupportedOperationException()
 
@@ -102,7 +112,7 @@ abstract class Protocol {
     protected open fun unanswered(): List<ByteArray> = if (state.timers != null) emptyList() else listOf(readTimers())
 
     /** Call once per status. */
-    protected fun ask() {
+    protected open fun ask() {
         statuses += 1
         if (statuses in ASK_AT) pending.addAll(unanswered())
         else if (statuses % REFRESH_EVERY == 0 && state.timers != null) pending.add(readTimers())
@@ -167,6 +177,9 @@ abstract class Protocol {
 
     /** The reported value in the heater's own unit; null while it isn't in that mode. */
     open fun stepValue(kind: String): Int? = null
+
+    /** Controllers with separate setting reports count only those replies. */
+    open fun stepSequence(statusSeq: Long): Long = statusSeq
 
     fun stepTarget(kind: String, value: Double): Int {
         val (lo, hi) = if (kind == "level") levelRange() else tempRange()

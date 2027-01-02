@@ -1,6 +1,7 @@
 package com.dieselheater.core.controller
 
 import com.dieselheater.core.model.Protocol
+import com.dieselheater.core.model.Timer
 import com.dieselheater.core.model.hex
 import com.dieselheater.core.programs.Action.Level
 import com.dieselheater.core.programs.Action.Power
@@ -16,6 +17,7 @@ import com.dieselheater.core.sim.SimTransport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.io.IOException
@@ -215,6 +217,46 @@ class ControllerTest {
         val polls = t.writes.filter { it[0] == 0xA5.toByte() }
         assertTrue(polls.isNotEmpty())
         assertTrue(polls.all { it[6] == 0x05.toByte() && it[7] == 0xDC.toByte() })   // never altitude 0
+    }
+
+    private fun neoSettings(kind: Int) = byteArrayOf(kind.toByte(), 1, 8, 36, 10, 55, 5, 220.toByte(), 17, 148.toByte(), 3, 1, 0, 1, 1)
+
+    @Test
+    fun `only Stop reaches a heater that can only be stopped`() = ctest { r ->
+        for ((t0, why) in listOf(
+            NeoTransport(backgroundScope, neoSettings(2), state = 5) to "air heater",
+            NeoTransport(backgroundScope, neoSettings(1), own = 12345678, state = 5) to "password",
+        )) {
+            val (c, t) = r.make(t0)
+            c.connect(ADDR)
+            assertTrue(waitFor(8.0) { c.snap().fresh && c.snap().stopOnly != null })
+            // what went to the heater beyond asking it things
+            fun orders() = t.writes.filter { it[0] != 0x29.toByte() && !(it[0] == 0xA5.toByte() && it[3] == 0.toByte()) }
+            for (res in listOf(
+                c.power(true), c.setMode("level"), c.setLevel(5), c.setTemp(21.0), c.setSetting("max_heat", 1),
+                c.setSetting("reset_fuel", 0), c.setTimers(List(7) { Timer(on = 390, off = 450) }), c.turbo(5.0), c.burnOffNow(5.0),
+            )) assertTrue(!res.ok && why in res.error!!, "$res")
+            // the app's own records still work, and claim nothing about the heater
+            for (res in listOf(c.refill(null), c.setTank(20.0))) assertTrue(res.ok && res.notice == null, "$res")
+            assertEquals(emptyList<ByteArray>(), orders())
+            assertTrue(c.stopHeater().ok)
+            assertEquals(0x5C.toByte(), orders().first()[3])
+        }
+    }
+
+    @Test
+    fun `the right Neo password gives the controls back`() = ctest { r ->
+        val (c, _) = r.make(NeoTransport(backgroundScope, neoSettings(1), own = 12345678, state = 0))
+        c.connect(ADDR)
+        assertTrue(waitFor(8.0) { c.snap().fresh && "password" in c.snap().error.orEmpty() })
+        c.config.set("neo_password", JsonPrimitive(12345678))
+        c.disconnect()
+        assertTrue(waitFor(8.0) { c.snap().link == "idle" })
+        c.connect(ADDR)
+        assertTrue(waitFor(8.0) { c.snap().fresh && c.snap().openModes.isNotEmpty() })
+        assertNull(c.snap().stopOnly)
+        assertNull(c.snap().error)
+        assertTrue(c.setLevel(5).ok)
     }
 
     @Test

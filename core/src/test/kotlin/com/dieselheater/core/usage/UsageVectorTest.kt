@@ -44,6 +44,8 @@ class UsageVectorTest {
                     args.getValue("now").jsonPrimitive.double,
                     burnOffActive = args["burn_off_active"]?.takeIf { it !is JsonNull }?.jsonPrimitive?.boolean ?: false,
                     top = args["top"]?.jsonPrimitive?.int ?: 10,
+                    low = args["low"]?.jsonPrimitive?.int ?: 1,
+                    wall = dbl(args["wall"]) ?: args.getValue("now").jsonPrimitive.double,
                 )
                 "refill" -> t.refill(dbl(args["litres_added"]))
                 "add_fuel" -> t.addFuel(args.getValue("litres").jsonPrimitive.double)

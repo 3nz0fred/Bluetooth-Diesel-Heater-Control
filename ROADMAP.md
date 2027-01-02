@@ -1,5 +1,11 @@
 # Roadmap
 
+## 3.4 compatibility
+
+Published [Windows beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/releases/tag/v3.4.0-beta.11) (22b6ae7) and [Android beta.11](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control/releases/tag/v3.4.0-beta.11) (367864e, build 36). It corrects the emergency stop wording, sends only Stop to heaters that can only be stopped, and keeps Emergency stop in reach and words whole in small windows, on small screens and with large text. Beta.10 added the picture of a real burner and heating time that carries on across reconnects.
+
+**P03 is done in simulations, after beta.11.** Questions on Windows take the keyboard, Android's hold buttons work from one, and Stop stays in reach while a restore is pending. What is left before a stable release is R01 and R03, which need physical controllers. See the [shared handover](https://github.com/3nz0fred/Bluetooth-Diesel-Heater-Control-Windows/blob/feature/beta/docs/compatibility-handoff.md).
+
 ## Next version
 
 ### Connection drops every few minutes
@@ -22,7 +28,7 @@ same dead link. A log from a real phone on 2.6.5 will show whether drops remain.
 From the check on 2026-12-24 (`docs/2026-12-24-public-data-check.md` in the Windows repository):
 - Webasto Cronus and Belief/JP: no message from a real heater is public. MaXpeedingRods: needs keys from the owner's cloud account.
 - Hcalory models numbered after MVP2 that use service FFF0.
-- Turbo and burn-off still send HeaterCC, Hcalory (MVP1) and FDIK level steps in one go, without waiting for each.
+- Verify Turbo and burn-off step confirmations on physical HeaterCC, Hcalory MVP1 and FDIK devices, including delayed status updates and interrupted restores.
 
 ### Needs a capture from a real heater
 Found while reading the protocol code, but not changed because a wrong guess could be worse:
@@ -40,6 +46,8 @@ Reported on a real heater: the voltage and exchanger tiles read 0 and a low-volt
 cause is still unconfirmed: both logs received so far (2026-11-28 and 2026-11-29) decode cleanly, every
 heater message giving real values (13.1 V, 165–173°). Waiting for where and when the zeros appear
 (screen, notification or alert; a screenshot and time), which may tie in with the connection drops.
+A later HeatGenie log (237 messages) has no zeros either. After beta.11 the exchanger tile shows "--" too,
+and a reading that drops out no longer repeats an alert.
 Once found: fix the cause test-first.
 
 ### Gemini code review

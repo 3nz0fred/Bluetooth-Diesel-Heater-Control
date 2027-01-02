@@ -56,7 +56,22 @@ class SettingsMathTest {
         assertEquals("--", com.dieselheater.app.ui.screens.formatSupply(0.0))
         assertEquals("--", com.dieselheater.app.ui.screens.formatSupply(null))
         assertEquals("--", com.dieselheater.app.ui.screens.formatSupply(4.9))
+        assertEquals("--", com.dieselheater.app.ui.screens.formatSupply(6553.5))
         assertEquals("13.1 V", com.dieselheater.app.ui.screens.formatSupply(13.1))
+        assertEquals("12 V", com.dieselheater.app.ui.screens.formatSupply(12.0, "ABBA"))       // it sends whole volts
+        assertEquals(false, com.dieselheater.app.ui.screens.isLowSupplyVoltage(11.0, family = "ABBA"))
+        assertEquals(true, com.dieselheater.app.ui.screens.isLowSupplyVoltage(10.0, family = "ABBA"))
+    }
+
+    @Test
+    fun exchanger_shows_dashes_when_the_heater_measures_nothing() {
+        fun shown(case: Double?, volts: Double?) = com.dieselheater.app.ui.scene.partWords(
+            com.dieselheater.core.model.HeaterState(caseTemp = case, voltage = volts), com.dieselheater.app.ui.scene.Parts())["Exchanger"]
+        assertEquals("--", shown(0.0, 0.0))
+        assertEquals("--", shown(-17.8, 0.0))                 // 0 °F
+        assertEquals("0°", shown(0.0, 12.6))                  // a frosty morning is a real reading
+        assertEquals("165°", shown(165.0, 0.0))
+        assertEquals("0°", shown(0.0, null))
     }
 
     @Test

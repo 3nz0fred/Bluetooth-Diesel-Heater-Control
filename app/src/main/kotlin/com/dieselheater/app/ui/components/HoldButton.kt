@@ -1,6 +1,7 @@
 package com.dieselheater.app.ui.components
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -12,7 +13,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -21,12 +26,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -42,7 +53,9 @@ import androidx.compose.ui.unit.sp
 import com.dieselheater.app.ui.theme.ButtonLook
 import com.dieselheater.app.ui.theme.HeaterTokens
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -68,6 +81,8 @@ internal fun HeaterTokens.buttonShape(): Shape =
  * Releasing early cancels. The gesture lives in one pointer-input coroutine that survives
  * recomposition and theme changes, so swapping the theme mid-hold neither cancels nor repeats it.
  *
+ * A keyboard, remote or D-pad works it the same way: Enter, Space or the centre key held for [holdMs].
+ *
  * TalkBack users get a long-press action ("confirm") instead of a hold.
  */
 @Composable
@@ -88,6 +103,15 @@ fun HoldButton(
     val isEnabled = rememberUpdatedState(enabled)
     val hapticNow = rememberUpdatedState(haptics)
     val fill = remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    val keyHold = remember { mutableStateOf<Job?>(null) }        // from the key going down until it comes up
+    var focused by remember { mutableStateOf(false) }
+    val fire = {
+        fill.floatValue = 1f
+        hapticNow.value.performHapticFeedback(HapticFeedbackType.Confirm)
+        confirmed.value()
+    }
+    val endKeyHold = { keyHold.value?.cancel(); if (keyHold.value != null) fill.floatValue = 0f; keyHold.value = null }
 
     val labelStyle = TextStyle(
         color = look.label,
@@ -110,7 +134,7 @@ fun HoldButton(
                 val f = fill.floatValue
                 if (f > 0f) drawRect(progressTint, Offset.Zero, Size(size.width * f, size.height))
             }
-            .border(1.dp, if (look.border == Color.Transparent) Color.Transparent else look.border, shape)
+            .border(if (focused) 3.dp else 1.dp, if (focused) look.label else look.border, shape)
             .semantics {
                 role = Role.Button
                 if (!enabled) disabled()
@@ -118,9 +142,26 @@ fun HoldButton(
                     if (enabled) { onConfirmed(); true } else false
                 }
             }
+            .onFocusChanged { focused = it.isFocused; if (!it.isFocused) endKeyHold() }
+            .onKeyEvent { e ->
+                if (e.key !in HOLD_KEYS) return@onKeyEvent false
+                if (e.type == KeyEventType.KeyUp) endKeyHold()
+                // the repeats of a key that was already down when the button got the focus must not start a hold
+                else if (keyHold.value == null && isEnabled.value && e.nativeKeyEvent.repeatCount == 0) {
+                    val ms = holdFor.value
+                    keyHold.value = scope.launch {
+                        val progress = launch { runHoldProgress(ms, fill) }
+                        delay(ms.toLong())
+                        progress.cancel()
+                        if (isEnabled.value) fire() else fill.floatValue = 0f
+                    }
+                }
+                true
+            }
+            .focusable(enabled)
             .pointerInput(Unit) {
                 coroutineScope {
-                val scope = this
+                val gesture = this
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     if (!isEnabled.value) {
@@ -130,18 +171,14 @@ fun HoldButton(
                     var released = false
                     val ms = holdFor.value
                     // Visual progress: a frame loop in its own coroutine; the timer below is the authority.
-                    val progress = scope.launch { runHoldProgress(ms, fill) }
+                    val progress = gesture.launch { runHoldProgress(ms, fill) }
                     withTimeoutOrNull(ms.toLong()) {
                         waitForUpOrCancellation()
                         released = true
                     }
                     progress.cancel()
                     if (!released) {
-                        if (isEnabled.value) {           // disabled mid-hold (link dropped, command in flight): no fire
-                            fill.floatValue = 1f
-                            hapticNow.value.performHapticFeedback(HapticFeedbackType.Confirm)
-                            confirmed.value()
-                        }
+                        if (isEnabled.value) fire()    // disabled mid-hold (link dropped, command in flight): no fire
                         waitForUpOrCancellation()      // fires once per hold: wait for the finger to leave
                     }
                     fill.floatValue = 0f
@@ -155,6 +192,8 @@ fun HoldButton(
         Text(label, style = labelStyle, textAlign = TextAlign.Center)
     }
 }
+
+private val HOLD_KEYS = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
 
 /** Drives [fill] from 0 to 1 over [ms] with frame timestamps (so it works even with animator scale 0). */
 private suspend fun runHoldProgress(ms: Int, fill: MutableFloatState) {

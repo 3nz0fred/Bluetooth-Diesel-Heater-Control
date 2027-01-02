@@ -57,6 +57,21 @@ class LogTest {
     }
 
     @Test
+    fun support_report_is_shown_before_it_is_shared() {
+        rule.onNodeWithTag("support_report").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("READINGS NOW", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("support_text").assertExists()
+        rule.onNodeWithTag("support_share").assertExists()
+        rule.waitForIdle()
+        Thread.sleep(500)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("screencap -p /data/local/tmp/support-report.png").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+        rule.onAllNodesWithText("Close")[0].performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("READINGS NOW", substring = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
     fun export_writes_frames_in_windows_format() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val file = File(ctx.cacheDir, "export-test.txt").also { it.delete() }

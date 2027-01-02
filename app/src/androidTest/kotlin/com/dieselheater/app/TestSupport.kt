@@ -14,8 +14,8 @@ fun newViewModel(): HeaterViewModel {
     return vm!!
 }
 
-/** Leave the controller idle and the view model unbound, so the next test starts from a clean service. */
+/** Leave the controller idle, nothing owed to a pretend heater (that would refuse the next connection), and the view model unbound. */
 fun cleanUp(vm: HeaterViewModel) {
-    runBlocking { vm.disconnectNow() }
+    runBlocking { vm.withController { it.abandonExit() } }
     InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.release() }
 }

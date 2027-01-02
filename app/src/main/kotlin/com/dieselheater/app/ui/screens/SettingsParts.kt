@@ -1,5 +1,8 @@
 package com.dieselheater.app.ui.screens
 
+import androidx.compose.ui.platform.LocalDensity
+import com.dieselheater.app.ui.components.wholeWords
+import com.dieselheater.app.ui.components.BesideOrBelow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -104,13 +107,11 @@ internal fun SettingRow(
                 if (experimental) ExperimentalBadge()
             }
             if (help != null) {
-                Text(
-                    help, Modifier.padding(top = 1.dp),
-                    style = TextStyle(
-                        color = if (warn) t.dangerText else t.muted, fontFamily = t.fonts.body, fontSize = 12.sp,
-                        fontWeight = if (warn) FontWeight.Bold else FontWeight.Normal,
-                    ),
+                val style = TextStyle(
+                    color = if (warn) t.dangerText else t.muted, fontFamily = t.fonts.body, fontSize = 12.sp,
+                    fontWeight = if (warn) FontWeight.Bold else FontWeight.Normal,
                 )
+                Text(help, Modifier.padding(top = 1.dp).wholeWords(help, style), style = style)
             }
             if (saving) Text("Saving …", style = TextStyle(color = t.accentText, fontFamily = t.fonts.body, fontSize = 11.sp))
         }
@@ -121,10 +122,7 @@ internal fun SettingRow(
             control()
         }
     } else {
-        Row(modifier.fillMaxWidth().padding(vertical = 6.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            text(Modifier.weight(1f))
-            control()
-        }
+        BesideOrBelow(modifier.fillMaxWidth().padding(vertical = 6.dp).heightIn(min = 48.dp), end = control) { text(Modifier) }
     }
 }
 
@@ -230,7 +228,7 @@ internal fun CommitField(
     val commit = { if (text.trim() != reset.trim()) onCommit(text.trim()) }
     OutlinedTextField(
         text, { text = it },
-        modifier.widthIn(min = 96.dp).testTag(tag).onFocusChanged { if (!it.isFocused) commit() },
+        modifier.widthIn(min = 96.dp * maxOf(1f, LocalDensity.current.fontScale)).testTag(tag).onFocusChanged { if (!it.isFocused) commit() },
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
         singleLine = true,

@@ -116,6 +116,7 @@ class SceneRenderer(private val assets: AssetManager, private val onFailed: () -
         private val cur = want.copyOf()
         private var time = 0f
         private var fan = 0f
+        private var air = 0f
         private var fuel = 0f
 
         fun loop() {
@@ -166,6 +167,7 @@ class SceneRenderer(private val assets: AssetManager, private val onFailed: () -
                 }
                 time = (time + dt) % 600f
                 fan = (fan + fanTurn(dt, cur[0])) % 6.2831855f
+                air = airMove(air, dt, cur[0])
                 fuel = (fuel + dt * cur[4] * 2.2f) % 1f
                 val fine = sharp && !wasDirty && !easing
                 if (!fine) sharp = false
@@ -230,7 +232,7 @@ class SceneRenderer(private val assets: AssetManager, private val onFailed: () -
                 set("off", c.ox, c.oy)
                 set("ro", c.eye)
                 GLES30.glUniformMatrix3fv(at("cam"), 1, false, c.axes, 0)
-                set("T", time); set("uFan", fan); set("uFuel", fuel); set("uFov", c.fov)
+                set("T", time); set("uFlow", air); set("uFan", fan); set("uFuel", fuel); set("uFov", c.fov)
                 set("uFlame", cur[1]); set("uGlow", cur[2]); set("uHeat", cur[3]); set("uAir", cur[0])
                 set("uTank", cur[5]); set("uSoot", cur[6]); set("uBurn", cur[7]); set("uPump", min(1f, cur[4] * 4)); set("uSlosh", slosh)
                 set("uPeek", max(0f, 1 - abs(v.at - 2))); set("uDay", look.day)

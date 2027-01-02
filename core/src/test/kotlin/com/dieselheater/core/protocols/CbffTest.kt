@@ -303,4 +303,32 @@ class CbffTest {
         val s = with(17 to 1, 18 to 68, 19 to 0, 25 to (2120 and 0xFF), 26 to (2120 shr 8)).state
         assertEquals(20.0, s.cabinTemp); assertEquals(100.0, s.caseTemp)
     }
+
+    private fun twoSlots(vararg modes: Pair<Int, Int>, allowVentilation: Boolean = false) =
+        CbffProtocol(allowVentilation = allowVentilation).also { p ->
+            assertTrue(p.parse(CAPTURED))
+            val slots = modes.flatMap { (m, v) -> listOf(1, 1, 6, 30, 30, 0, m, v) }
+            p.parse(buildFeaa(0x82, 0x00, ByteArray(1 + slots.size) { (if (it == 0) 2 else slots[it - 1]).toByte() }))
+        }
+
+    @Test
+    fun `trying fan only by hand gives no right to a fan timer`() {
+        val tried = twoSlots(1 to 5, 2 to 20, allowVentilation = true)
+        assertTrue("ventilation" in tried.capabilities().modes)
+        val listed = "ventilation" in twoSlots(1 to 5, 2 to 20).capabilities().modes
+        assertEquals(listed, "ventilation" in tried.capabilities().timers!!.modes)
+    }
+
+    @Test
+    fun `a timer mode only seen in one slot stays there and an unknown one is kept`() {
+        for ((code, name) in listOf(6 to "smart", 9 to "other")) {
+            val p = twoSlots(code to 21, 1 to 5)
+            assertEquals(listOf(name), p.capabilities().timers!!.kept)
+            val items = p.state.timers!!
+            assertEquals(2, p.cmdTimers(items).size)              // the clock and the read-back: nothing changed
+            val off = p.cmdTimers(listOf(items[0].copy(enabled = false), items[1]))
+            assertEquals(buildFeaa(0x02, 0x02, byteArrayOf(2, 0, 0, 1, 6, 30, 30, 0, code.toByte(), 21)).hex(), off[1].hex())
+            assertThrows(IllegalArgumentException::class.java) { p.cmdTimers(listOf(items[0], items[1].copy(mode = name, value = 21))) }
+        }
+    }
 }

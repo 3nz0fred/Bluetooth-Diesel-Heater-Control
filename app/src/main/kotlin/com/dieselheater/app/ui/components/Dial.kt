@@ -218,7 +218,7 @@ fun Dial(
         }
 
         // ---- centre ----
-        Column(
+        CapText(1.3f) { Column(
             Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
@@ -254,7 +254,7 @@ fun Dial(
                     textAlign = TextAlign.Center,
                 )
             }
-        }
+        } }
 
         if (burning) Sparks(Modifier.fillMaxSize(), originY = 0.36f, intensity = intensity, clock = clock)     // from the flame, above the digits
     }

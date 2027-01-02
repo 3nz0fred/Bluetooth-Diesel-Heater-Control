@@ -16,11 +16,12 @@ fun timerName(spec: TimerSpec, i: Int): String =
     if (spec.perDay) DAY_NAMES[i] else if (spec.count == 1) "Every day" else "Timer ${i + 1}"
 
 /** Why the list can't be sent yet, or null. The controller checks again before sending. */
-fun timerProblem(spec: TimerSpec, items: List<Timer>): String? {
+fun timerProblem(spec: TimerSpec, items: List<Timer>, family: String? = null): String? {
     items.forEachIndexed { i, t ->
         val why = when {
             !t.enabled -> null
             !spec.runTime && t.on == t.off -> "the start and stop times must differ."
+            family == "HCALORY2" && !spec.runTime && t.on > t.off -> "the stop time must be later on the same day."
             spec.modes.isNotEmpty() && t.mode == null -> "choose what the heater should do."
             spec.modes.isNotEmpty() && t.value == null -> "set a level or target."
             else -> null

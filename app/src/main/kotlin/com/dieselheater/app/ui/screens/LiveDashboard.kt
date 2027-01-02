@@ -1,5 +1,8 @@
 package com.dieselheater.app.ui.screens
 
+import com.dieselheater.app.ui.components.CapText
+import com.dieselheater.app.ui.components.FitGrid
+import com.dieselheater.app.ui.hasExchanger
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
@@ -81,6 +84,7 @@ import com.dieselheater.app.ui.scene.LocalScene
 import com.dieselheater.app.ui.scene.LocalSection
 import com.dieselheater.app.ui.scene.PARTS
 import com.dieselheater.app.ui.scene.SOOT_MARK
+import com.dieselheater.app.ui.scene.Spot
 import com.dieselheater.app.ui.scene.TANK_FOOT
 import com.dieselheater.app.ui.scene.TANK_MARK
 import com.dieselheater.app.ui.theme.HeaterTokens
@@ -88,12 +92,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextLayoutResult
 import com.dieselheater.app.ui.scene.SceneHost
+import com.dieselheater.app.ui.scene.estimateSpot
 import com.dieselheater.app.ui.scene.heaterParts
 import com.dieselheater.app.ui.scene.partWords
+import com.dieselheater.app.ui.scene.pumpSpot
 import com.dieselheater.app.ui.scene.sectionAt
 import com.dieselheater.app.ui.scene.stageStop
 import com.dieselheater.app.ui.stale
 import com.dieselheater.app.ui.theme.LocalHeaterTokens
+import com.dieselheater.core.alerts.exchangerTemp
 import com.dieselheater.core.controller.Snapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -147,6 +154,9 @@ private class LiveLayout(val scroll: ScrollState, val twoPane: Boolean) {
         val narrow = stage.width / window.height < 1.1f
         return Camera.frame(at, host.yaw, host.pitch, stage.left, stage.right, top, bottoms, window.width, window.height, narrow, lift)
     }
+
+    /** Where a point on the heater is in the picture (px). */
+    fun point(cam: Camera, p: FloatArray) = cam.project(p).let { Offset(it[0] - stage.left, it[1] - stage.top) }
 
     /** Whether the picture has room for its labels (px). Without them the readings card takes the values over; that only makes the card taller, so it settles. */
     fun labelled(room: Float): Boolean = if (twoPane) stage.isEmpty || stage.height >= room else marks[0] == 0f || marks[0] - clear >= room
@@ -263,7 +273,7 @@ private fun SectionCards(i: Int, vm: HeaterViewModel, snap: Snapshot, lay: LiveL
             val labelled by remember(lay, room) { derivedStateOf { lay.labelled(room) } }
             CoreReadings(snap, labelled, extras = !short)
             ActionButtons(vm, snap, turboMinutes = cfg.int("turbo_minutes", 30), burnMinutes = cfg.int("burn_off_minutes", 10))
-            programCardModel(snap)?.let { ProgramCard(it.status, cooling = it.cooling, phase = snap.state?.phase, mode = snap.state?.mode) }
+            programCardModel(snap)?.let { ProgramCard(it.status, connected = snap.link == "connected", cooling = it.cooling, phase = snap.state?.phase, mode = snap.state?.mode) }
             ModeSection(vm, snap)
             if (short && hasExtras(snap, labelled)) Panel(Modifier.fillMaxWidth()) { ExtraReadings(snap, labelled, small = true) }
         }
@@ -300,11 +310,11 @@ private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
             )
         }
     }
-    val tiles: @Composable RowScope.() -> Unit = {
-        ReadingTile("Exchanger", s.caseTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, Modifier.weight(1f), plain = true)
-        ReadingTile("Supply", formatSupply(s.voltage), stale, Modifier.weight(1f), warn = lowSupply(snap), plain = true)
+    val tiles: @Composable () -> Unit = {
+        if (snap.hasExchanger) ReadingTile("Exchanger", s.exchangerTemp?.let { DialMath.formatTemp(it, unit) + "°" } ?: "--", stale, plain = true)
+        ReadingTile("Supply", formatSupply(s.voltage, snap.family), stale, warn = lowSupply(snap), plain = true)
         snap.usage?.takeIf { it.tracking }?.let { u ->
-            ReadingTile("Fuel est.", snap.shown.volume(u.fuelLeftL), stale, Modifier.weight(1f), warn = u.low, plain = true)
+            ReadingTile("Fuel est.", snap.shown.volume(u.fuelLeftL), stale, warn = u.low, plain = true)
         }
     }
     Panel(Modifier.fillMaxWidth()) {
@@ -314,12 +324,12 @@ private fun CoreReadings(snap: Snapshot, labelled: Boolean, extras: Boolean) {
             if (maxWidth / LocalDensity.current.fontScale >= 300.dp) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     roomTile(Modifier.weight(1.35f))
-                    tiles()
+                    FitGrid(listOf(3, 2), Modifier.weight(3f)) { tiles() }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     roomTile(Modifier)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { tiles() }
+                    FitGrid(listOf(3, 2, 1), Modifier.fillMaxWidth()) { tiles() }
                 }
             }
           }
@@ -348,20 +358,21 @@ internal fun Modifier.turns(host: SceneHost, density: Float): Modifier = pointer
 
 /** The picture in words, on its own patch of the screen: over the whole page it would hide the controls from a screen reader. */
 private fun Modifier.describesPicture(snap: Snapshot): Modifier = semantics {
-    contentDescription = "Live picture of the heater. " + partWords(snap.state, heaterParts(snap.state), snap.shown.tempUnit).entries.joinToString { "${it.key} ${it.value.lowercase()}" } +
+    contentDescription = "Live picture of the heater. " + partWords(snap.state, heaterParts(snap.state), snap.shown.tempUnit).filterKeys { it != "Exchanger" || snap.hasExchanger }.entries.joinToString { "${it.key} ${it.value.lowercase()}" } +
         snap.shown.fuelTag(snap.usage)?.let { ", fuel $it" }.orEmpty() + snap.shown.sootTag(snap.usage)?.let { ", soot $it" }.orEmpty()
 }
 
 /** What each part is doing, written beside it. Not shown away from the first section or where there is no room for the words. */
 @Composable
-private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) {
+private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) = CapText(1.3f) {        // more would run into each other
     val t = LocalHeaterTokens.current
     val s = snap.state
     val words = remember(s, snap.shown) { partWords(s, heaterParts(s), snap.shown.tempUnit) }
     val measurer = rememberTextMeasurer()
     val name = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 10.sp)
     val value = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-    val texts = remember(words, t) { PARTS.keys.map { measurer.measure(it, name) to measurer.measure(words.getValue(it), value) } }
+    val anchors = remember(snap.hasExchanger) { PARTS.filterKeys { it != "Exchanger" || snap.hasExchanger } }
+    val texts = remember(words, t, anchors) { anchors.keys.map { measurer.measure(it, name) to measurer.measure(words.getValue(it), value) } }
     val fuel = snap.shown.fuelTag(snap.usage)
     val soot = snap.shown.sootTag(snap.usage)
     val marks = remember(fuel, soot, t) {
@@ -374,19 +385,28 @@ private fun PartLabels(host: SceneHost, snap: Snapshot, lay: LiveLayout) {
         val a = max(0f, 1 - lay.at * 3)
         val cam = lay.camera(host) ?: return@Canvas
         if (a == 0f || !lay.labelled(LABEL_ROOM.toPx())) return@Canvas
-        val pts = PARTS.values.map { p -> cam.project(p).let { Offset(it[0] - lay.stage.left, it[1] - lay.stage.top) } }
+        val pts = anchors.values.map { lay.point(cam, it) }
         val end = if (lay.twoPane) size.height else lay.marks[0] - lay.lift
         var taken = 0f                                // right edge of the label before
         val row = max(pts.dropLast(1).minOf { it.y } - 14.dp.toPx(), (if (lay.twoPane) 0f else lay.clear - lay.lift) + 34.dp.toPx())
         pts.forEachIndexed { i, p ->
             val (n, v) = texts[i]
             val w = max(n.size.width, v.size.width).toFloat()
-            val below = i == pts.lastIndex
-            if (below && p.y + 14.dp.toPx() + n.size.height + v.size.height > end) return@forEachIndexed        // no room under the pump
-            val x = max(p.x, if (below) 0f else taken + 7.dp.toPx() + w / 2).coerceIn(w / 2 + 6.dp.toPx(), size.width - w / 2 - 6.dp.toPx())
+            if (i == pts.lastIndex) {
+                val others = marks.mapIndexedNotNull { m, mark -> mark?.let { estimateSpot(it.first, it.second, cam, lay, it.third, section = m + 1, above = m == 0)?.box } }
+                val box = pumpSpot(p, room(n, v), Rect(0f, if (lay.twoPane) 0f else lay.clear - lay.lift, size.width, end), others, density)
+                val under = box.top > p.y
+                // beside the pump it is over the drawing: on its own ground, like the estimates
+                if (!under) drawRoundRect(t.menu, box.topLeft, box.size, CornerRadius(8.dp.toPx()), alpha = a * 0.78f)
+                drawLine(t.muted, Offset(p.x.coerceIn(box.left, box.right), p.y.coerceIn(box.top, box.bottom)), p, 1.dp.toPx(), alpha = a * 0.7f)
+                drawCircle(t.text, 2.dp.toPx(), p, alpha = a)
+                words(n, v, box, a)
+                return@forEachIndexed
+            }
+            val x = max(p.x, taken + 7.dp.toPx() + w / 2).coerceAtMost(size.width - w / 2 - 6.dp.toPx()).coerceAtLeast(w / 2 + 6.dp.toPx())
             taken = x + w / 2
-            val y = if (below) p.y + 14.dp.toPx() else row - n.size.height - v.size.height
-            drawLine(t.muted, Offset(x, if (below) y - 2.dp.toPx() else row + 2.dp.toPx()), p, 1.dp.toPx(), alpha = a * 0.7f)
+            val y = row - n.size.height - v.size.height
+            drawLine(t.muted, Offset(x, row + 2.dp.toPx()), p, 1.dp.toPx(), alpha = a * 0.7f)
             drawCircle(t.text, 2.dp.toPx(), p, alpha = a)
             drawText(n, topLeft = Offset(x - n.size.width / 2f, y), alpha = a)
             drawText(v, topLeft = Offset(x - v.size.width / 2f, y + n.size.height), alpha = a)
@@ -404,25 +424,28 @@ private fun DrawScope.estimate(
     val first = if (lay.labelled(LABEL_ROOM.toPx())) 1 - lay.at * 3 else 0f
     val a = max(first, 1 - abs(lay.at - section) * 3)
     if (a <= 0f) return
-    fun point(at: FloatArray) = cam.project(at).let { Offset(it[0] - lay.stage.left, it[1] - lay.stage.top) }
-    val mark = point(at)
-    val cut = above && mark.x > size.width - 32.dp.toPx()
-    val p = if (cut) point(TANK_FOOT) else mark
-    if (p.x < 0) return
-    val w = max(name.size.width, value.size.width).toFloat()
-    val h = name.size.height + value.size.height
-    val gap = if (cut) 4.dp.toPx() else 14.dp.toPx()
-    val end = if (lay.twoPane) size.height else lay.marks[if (lay.at < 0.5f) 0 else section] - if (lay.at < 0.5f) lay.lift else 0f
-    val y = if (above && !cut) max(p.y - gap - h, 0f) else p.y + gap
-    if (y + h > end) return
-    val pad = 6.dp.toPx()
-    val x = p.x.coerceIn(w / 2 + pad, size.width - w / 2 - if (cut) 36.dp.toPx() else pad)
+    val spot = estimateSpot(name, value, cam, lay, at, section, above) ?: return
+    val box = spot.box
+    val x = box.center.x
     // on its own ground: the fuel line and the fins run behind these two
-    drawRoundRect(t.menu, Offset(x - w / 2 - pad, y - 2.dp.toPx()), Size(w + pad * 2, h + 4.dp.toPx()), CornerRadius(8.dp.toPx()), alpha = a * 0.78f)
-    if (!cut) drawLine(t.muted, Offset(x, if (above) y + h + 2.dp.toPx() else y - 2.dp.toPx()), p, 1.dp.toPx(), alpha = a * 0.7f)
-    if (!cut) drawCircle(t.text, 2.dp.toPx(), p, alpha = a)
-    drawText(name, topLeft = Offset(x - name.size.width / 2f, y), alpha = a)
-    drawText(value, topLeft = Offset(x - value.size.width / 2f, y + name.size.height), alpha = a)
+    drawRoundRect(t.menu, box.topLeft, box.size, CornerRadius(8.dp.toPx()), alpha = a * 0.78f)
+    if (!spot.cut) drawLine(t.muted, Offset(x, if (above) box.bottom else box.top), spot.point, 1.dp.toPx(), alpha = a * 0.7f)
+    if (!spot.cut) drawCircle(t.text, 2.dp.toPx(), spot.point, alpha = a)
+    words(name, value, box, a)
+}
+
+private fun DrawScope.estimateSpot(name: TextLayoutResult, value: TextLayoutResult, cam: Camera, lay: LiveLayout, at: FloatArray, section: Int, above: Boolean): Spot? {
+    val end = if (lay.twoPane) size.height else lay.marks[if (lay.at < 0.5f) 0 else section] - if (lay.at < 0.5f) lay.lift else 0f
+    return estimateSpot(lay.point(cam, at), lay.point(cam, TANK_FOOT), above, room(name, value), size.width, end, density)
+}
+
+private fun room(name: TextLayoutResult, value: TextLayoutResult) = Size(max(name.size.width, value.size.width).toFloat(), (name.size.height + value.size.height).toFloat())
+
+/** A name over its value, in the middle of [box]. */
+private fun DrawScope.words(name: TextLayoutResult, value: TextLayoutResult, box: Rect, alpha: Float) {
+    val y = box.top + 2.dp.toPx()
+    drawText(name, topLeft = Offset(box.center.x - name.size.width / 2f, y), alpha = alpha)
+    drawText(value, topLeft = Offset(box.center.x - value.size.width / 2f, y + name.size.height), alpha = alpha)
 }
 
 /** Where you are in the page, and a tap to go elsewhere. */

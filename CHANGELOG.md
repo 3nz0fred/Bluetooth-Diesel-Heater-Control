@@ -2,11 +2,152 @@
 
 All notable changes to Bluetooth Diesel Heater Control. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [3.3.2] - 2027-01-02
+## [3.4.0] - 2027-01-02
+
+Everything from the 3.4.0 previews, listed in full under each beta below.
+
+### Added
+- **Include beta updates** in the Info tab, for anyone who wants to try new versions early. It is off unless you turn on both switches and confirm. Turning either off waits for a newer stable version.
+- **Support report** in the Log tab: a short text to send to whoever is helping you. You see it before you share it, and it leaves out names, Bluetooth addresses, serial numbers, PINs and passwords.
+
+### Changed
+- The heater picture follows a real burner, with an air intake and exhaust port, the burner fan in its own housing and air winding into the flame.
 
 ### Fixed
+- **Turbo and burn-off on HeaterCC, FDIK and older Hcalory heaters** could leave the heater on a high level if one step was missed.
+- **Emergency stop** on heaters with one start/stop button makes up to five real attempts if Bluetooth fails to send the press. It no longer says the fuel is off before the heater confirms it.
+- A stop or a setting still to be put back stays with its own heater if you disconnect or switch heaters, and a command meant for one heater can't reach another.
+- Heating time follows the burn instead of the connection, so it carries on after you close the app or lose the link.
+- The fuel estimate was too high, by about a fifth to a half at full power on ordinary heaters. Rates you set yourself, or that your refills have corrected, stay as they are. Soot builds up the same on every fuel.
+- False low-voltage alerts on HeaterCC and FDIK heaters, and after an impossible voltage reading.
+- Modes, levels and readings your heater doesn't have are no longer offered or shown.
+- Large text and small screens no longer cut off words, and the hold buttons work with a keyboard, remote or D-pad.
+- An exported or shared log no longer shows a Sunster Neo's serial number. It also lists the heater's timers and saved targets.
 - The demo heater works when you have set a PIN of your own. Before, it never answered.
+
+## [3.4.0-beta.13] - 2027-01-01
+
+### Fixed
+- **HeaterCC and FDIK heaters, which have one start/stop button: pressing Stop twice can no longer start the heater again.** If the first press worked but the heater's readings then stopped arriving, a second press more than 6 seconds later went out as well and switched it back on. The app now waits until the heater has reported its state after a press before it sends another.
 - The exported log says whether the heater reports its pump and glow plug as on, and lists its timers and saved targets, as on Windows.
+
+## [3.4.0-beta.12] - 2027-01-01
+
+### Added
+- Support report in the Log tab: a short text to send to whoever is helping you. It says which heater type it is, what the app offers for it, its readings and how often each was missing, and what happened. You see it before you share it, and it leaves out names, Bluetooth addresses, serial numbers, PINs, passwords and raw messages.
+
+### Fixed
+- An exported or shared log no longer shows a Sunster Neo's serial number.
+- HeaterCC and FDIK heaters send the supply voltage in whole volts, so 11.9 V arrives as 11 and could set off a false low-voltage alert. They now alert at 10 V or less, or 22 V or less on 24 V systems, and show 12 V instead of 12.0 V.
+- An impossible voltage above 36 V shows as -- and is ignored. Before, one such reading made the app take a 12 V supply for a 24 V one and warn that it was low.
+- The heat exchanger shows -- instead of 0 when the heater is measuring nothing. A real 0 degrees still shows.
+- A voltage reading that drops out for a moment no longer repeats the low-voltage alert.
+- When a programme's time runs out while the heater is out of range, the card says it isn't over: the heater may still be at full power until the app reconnects and ends it. Before, it said 0:00 left, as if it had finished.
+- The Back in range notification says the heater is being set back or stopped, not that it has been, as it may not have confirmed it yet.
+- The fuel estimate was too high, by about a fifth to a half at full power on ordinary heaters. Level 1 to the highest level now counts as 0.13 to 0.40 litres an hour instead of 0.16 to 0.52, after published tests that measured the fuel. Rates you set yourself, or that your refills have corrected, stay as they are.
+- Where the heater reports its pump speed (HeatGenie and some Neo), fuel is worked out from that and the pump's size, ignition included. A Neo that hides its pump speed is judged by its fan speed. Refills correct this separately.
+- In temperature mode, fuel and soot no longer follow the last level you chose by hand, which could count full power while the heater idled. Unless the heater reports its level, they follow how far the room is from the set temperature.
+- The fuel type no longer adds up to 4 % to the litres: the pump delivers the same volume of any fuel. It still sets the weight.
+- Soot builds up the same on every fuel. Before, kerosene counted as a quarter of diesel's soot and HVO as a tenth, and no heater test backs those figures.
+- The fuel pump's label on the live picture shows at every angle. Before, it vanished whenever there was no room for it under the pump, which on many phones was the normal view. It now goes beside the pump instead.
+- Emergency stop on heaters with one start/stop button (HeaterCC and FDIK): if Bluetooth fails to send the press, the app now makes up to five real attempts, six seconds apart. Before, waiting between presses used up its tries, so it could give up after two and leave the heater on. Ordinary and programme stops that have to be repeated wait the same way.
+- Hold to start, Turbo, Burn off and the fuel pump can be used with a keyboard, remote or D-pad: hold Enter, Space or the centre key as long as you would hold a finger. Before, these buttons could not be reached that way.
+
+## [3.4.0-beta.11] - 2027-01-01
+
+### Fixed
+- The emergency stop no longer says the fuel is off before the heater confirms it. Out of range, it says the heater may still be heating and that the stop goes out as soon as it reconnects.
+- A heater that can only be stopped (a Neo with another password or of another type, or a HeatGenie with a fault to clear) no longer gets any other command. Filling the tank or changing its size in the app used to send one to these Neos. The app's own fuel records still work.
+- Large text and small screens: words are no longer cut off or broken in two in the menu, the heater's name, the heater phases, readings, buttons, modes, settings, History and Info. Things that don't fit side by side go under each other. Labels in the menu, dial and heater picture stop growing at 1.3 to 1.5 times.
+- A phone on its side shows the name of the Info tab again.
+- The STALE mark goes under a reading's value, so the reading's name keeps its room.
+- The fuel pump's label on the live picture keeps clear of the fuel estimate on wide screens.
+
+## [3.4.0-beta.10] - 2026-12-31
+
+### Changed
+- The heater picture follows a real burner: an air intake and an exhaust port at the bottom, the burner fan in its own glass housing, air winding from the fan into the burner, a slotted flame plate, and a closed end on the exchanger. The still drawing in Calm mode shows the same parts.
+
+### Fixed
+- Heating time follows the burn instead of the connection. It carries on after closing the app, disconnecting or losing the link, and starts again at the next ignition. Time the app did not see is marked (est.). Total run time and the fuel estimate still count only what the app saw.
+- The fuel pump reading always has a tile. It was missing on phones where the drawing had no room for its label.
+- Neo boards that send no pump speed show Not reported while heating instead of an idle pump.
+- The log says why a connection was closed: Disconnect was pressed, the app was closed, or it left the screen.
+- Fuel, soot, tank, timer, scene, PIN and factory reset actions check that the heater they were meant for is still the one connected. An open question about one heater closes when another takes its place.
+- The air in the live heater picture no longer runs backwards, jumps or tears when the fan changes speed.
+- Webasto: parts of the picture say Not reported instead of Off, as this heater never says what it is doing.
+- Hcalory: fuel used and heating time are labelled as this run's, and are read again about once a minute while it heats.
+- Sunster V2.1 timers: trying fan only by hand no longer offers it for timers. Smart stays with the timers that have it, and a timer mode this app doesn't know is kept as it is.
+
+## [3.4.0-beta.8] - 2026-12-29
+
+### Fixed
+- Ongoing notification buttons now belong to the heater that displayed them. Outdated actions are refused, including when two heaters have the same name.
+- Switching heaters cancels pending temperature edits and button holds. Dashboard commands check the intended heater again when dispatched.
+
+## [3.4.0-beta.7] - 2026-12-29
+
+### Fixed
+- Identifying a different heater turns off automatic burn-off at startup and shutdown. Reconnecting to the same heater keeps both settings. Switching back requires enabling them again.
+- Turbo duration choices are tied to the current heater and expire when control becomes unavailable. Programme settings stay hidden during reconnection.
+
+## [3.4.0-beta.6] - 2026-12-29
+
+### Fixed
+- Automatic burn-off rechecks heating controls before sending. If the heater withdraws level control, Stop skips the optional level restore.
+- Cancelling a stepped programme waits for an outstanding level change before treating the old setting as restored.
+- Switching heaters waits for an unconfirmed restore on the original heater. Reconnect to that heater to finish the restore, even if another heater has the same name.
+
+## [3.4.0-beta.5] - 2026-12-27
+
+### Fixed
+- Reconnecting to an FDIK heater now waits for a fresh power reading before sending a power toggle. Previously a queued emergency stop could restart a heater switched off at its panel while disconnected.
+- A pending stop stays with the original heater across a disconnect or app restart. Switching heaters is blocked while that stop is outstanding, even when the heaters share a name.
+- An emergency stop requested while switching heaters stays with the original heater.
+
+### Testing
+- Simulated interrupted shutdown on FDIK and Hcalory MVP1.
+
+## [3.4.0-beta.4] - 2026-12-27
+
+### Changed
+- To keep receiving previews after installing beta.4, open Info and turn on both **Include beta updates** and **I accept the beta risks**. Existing users need to enable the new second switch. Turning either off waits for a newer stable release without downgrading.
+- Info picks one of ten remarks at random each time you open the tab.
+
+### Fixed
+- FDIK programme retries now count valid setting reports separately. In simulated tests, running-state messages alone could cause a second level increase when the first change had already taken effect.
+
+### Testing
+- Simulated FDIK and Hcalory MVP1 heaters completed Turbo from level 3 to 6 and back. If setting reports stop, check the actual level at the heater.
+
+## [3.4.0-beta.3] - 2026-12-27
+
+### Fixed
+- Turbo and burn-off now check further readings after retrying a level change. This corrects a simulated case where cancelling Turbo reported level 9 while the heater reached 8.
+- Fuel charts and consumption estimates use the heater's lowest selectable heating level, including ranges starting above 1.
+
+### Testing
+- Added simulated checks for late V2.1 device details and recovery from a falsely learned HeaterCC maximum. Long delays and stale readings remain possible.
+
+## [3.4.0-beta.2] - 2026-12-27
+
+### Fixed
+- **Garbled characters** on the main screen and in History, such as in the temperatures and the Turbo button.
+- **Turbo and burn-off on HeaterCC, FDIK and older Hcalory heaters** could leave the heater on a high level. If one level step was missed, or the heater's highest level was below 10, the app never set your own level back. It now sends a missed step once more, learns the highest level, and keeps trying to set your level back.
+
+## [3.4.0-beta.1] - 2026-12-27
+
+Compatibility preview. Tested with simulated devices and unit tests.
+
+### Added
+- **Include beta updates** in the Info tab. Stable is the default. Enabling previews requires confirmation. Beta builds can have Bluetooth or control bugs. Turning previews off waits for a newer stable release without downgrading the installed app.
+
+### Fixed
+- **Turbo and burn-off** wait for the heater to report each expected level change before sending another up or down command. Automatic retries no longer repeat a restore command against the same unchanged reading. If a pre-shutdown burn stalls, the app skips the burn and requests Stop. Restoring the previous setting before Stop is limited to one second and may be incomplete.
+- **Heater-specific controls** now follow the reported heating modes and level range. Sunster V2.1 waits for device details. Automatic burns skip heaters without a usable level, and power-on commands keep the selected level within the heater's range.
+- **Readings and charts** hide unsupported exchanger readings on FDIK and Cronus. Heating charts use the device's level scale and hide during ventilation.
+- **Hcalory BD39 timers** require enabled start and stop times to end later on the same day. Existing schedules are left untouched until edited. FFF0 models keep their previous rules.
+- **Android alerts** no longer assume level 10 when the heater's level is unknown.
 
 ## [3.3.1] - 2027-01-01
 

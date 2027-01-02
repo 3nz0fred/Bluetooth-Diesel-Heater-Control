@@ -11,8 +11,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -62,7 +66,7 @@ class SupportedScreensTest {
         rule.setContent {
             HeaterTheme(com.dieselheater.app.ui.theme.lookOf("dark", "ember", "glass", "#ff8a3d", true), calm = true) {
                 val s = shown
-                if (s != null) key(s.family, s.stopOnly, settings) {
+                if (s != null) key(s.family, s.stopOnly, settings, s.link) {
                     Column(Modifier.fillMaxSize().background(LocalHeaterTokens.current.bg).verticalScroll(rememberScrollState())) {
                         if (settings) SettingsCards(vm, s)
                         else { DashboardHeader(vm, s); Banners(s, vm); ControlsSection(vm, s) }
@@ -75,8 +79,8 @@ class SupportedScreensTest {
     @After
     fun tearDown() = cleanUp(vm)
 
-    private fun show(name: String, page: Boolean = false) {
-        shown = heaters.getValue(name)
+    private fun show(name: String, page: Boolean = false, snap: Snapshot = heaters.getValue(name)) {
+        shown = snap
         settings = page
         rule.waitForIdle()
         Thread.sleep(400)                          // or the picture can still show the heater before this one
@@ -141,6 +145,73 @@ class SupportedScreensTest {
         show("hg_fault")
         assertEquals(true, says(heaters.getValue("hg_fault").stopOnly!!))
         assertEquals(false, has("setting_sync_clock"))
+    }
+
+    /** The same make at another address: what was being asked about the first heater must not be answered for the second. */
+    private fun switchHeater() {
+        shown = shown!!.copy(device = shown!!.device!!.copy(address = "AA:BB:CC:DD:EE:01"))
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun an_open_question_closes_when_the_heater_changes() {
+        fun check(heater: String, page: Boolean, open: String, dialog: String) {
+            show(heater, page)
+            if (open.startsWith("setting_neo")) rule.onNodeWithTag("installer_settings").performScrollTo().performClick()
+            rule.onNodeWithTag(open).performScrollTo().performClick()
+            assertEquals("$open opens", true, has(dialog))
+            switchHeater()
+            assertEquals("$open closes", false, has(dialog))
+        }
+        check("v21", true, "factory_reset", "ask_yes")
+        check("v21", true, "change_pin", "pin_new")
+        check("neo", true, "setting_neo_pump_max_plus", "ask_yes")
+        check("fdik", false, "fuel_pump_button", "ask_yes")
+    }
+
+    /** What can still be pressed, by tag or text. */
+    private fun pressable(): Set<String> = rule.onAllNodes(hasClickAction().and(isEnabled())).fetchSemanticsNodes().map { n ->
+        n.config.getOrNull(SemanticsProperties.TestTag) ?: n.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ")
+            ?: n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ") ?: "?"
+    }.toSet()
+
+    /** Out of range, only Disconnect, the emergency stop and the app's own settings can be pressed. */
+    @Test
+    fun nothing_is_sent_to_a_heater_that_is_out_of_range() {
+        show("cronus-lost", page = true, snap = heaters.getValue("cronus").copy(link = "reconnecting", fresh = false, statusAge = 9.0))
+        val appsOwn = pressable()                                          // it has no setting of its own and no controls
+        for ((name, snap) in heaters) {
+            val lost = snap.copy(link = "reconnecting", fresh = false, statusAge = 9.0, state = snap.state?.apply { phase = "running"; powerOn = true })
+            show("$name-lost", snap = lost)
+            assertEquals(name, setOfNotNull("Disconnect", "E-STOP".takeIf { snap.controlsLocked == null }), pressable())
+            assertEquals(name, true, says("Connection lost"))
+            show("$name-lost", page = true, snap = lost)
+            assertEquals("$name settings", appsOwn, pressable())
+        }
+    }
+
+    /** An ending still owed can be given up while the heater is out of range, but only after a warning. */
+    @Test
+    fun giving_up_on_an_owed_ending_asks_first() {
+        val owed = com.dieselheater.core.programs.ProgramStatus("turbo", null, null, 0.0, 1800.0, null, null, null)
+        show("fdik-owed", snap = heaters.getValue("fdik").copy(link = "reconnecting", fresh = false, statusAge = 9.0, program = owed))
+        rule.onNodeWithText("Disconnect").performClick()
+        assertEquals(true, says("Turbo's end hasn't reached the heater yet"))
+        rule.onNodeWithText("Stay connected").performClick()
+        assertEquals(false, says("Turbo's end hasn't reached the heater yet"))
+        assertEquals(true, says("E-STOP"))
+    }
+
+    /** While the app is still putting a setting back, or has given up on it, the heater can be stopped as usual. */
+    @Test
+    fun stop_stays_in_reach_while_an_ending_is_owed() {
+        for (finishing in listOf("restore", "stop", "failed")) for ((name, snap) in heaters) {
+            if (snap.controlsLocked != null || snap.caps?.modes.isNullOrEmpty()) continue
+            val owed = com.dieselheater.core.programs.ProgramStatus(null, null, null, null, null, null, finishing, null)
+            show("$name-$finishing", snap = snap.copy(link = "connected", fresh = true, program = owed, state = snap.state?.apply { phase = "running"; powerOn = true }))
+            rule.onNodeWithTag("power_button").performScrollTo().assertIsEnabled()
+            assertEquals("$name $finishing", true, says("Stop") && says("E-STOP"))
+        }
     }
 
     /** Every setting of every heater is on the page, has its place elsewhere, or waits for its switch. */

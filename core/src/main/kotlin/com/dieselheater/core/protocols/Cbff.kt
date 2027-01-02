@@ -190,8 +190,10 @@ class CbffProtocol(
         return listOf(out(buildFeaa(0x01, if (on) 0x01 else 0x00, payload)))
     }
 
-    private fun ventSupported(): Boolean = allowVentilation || state.mode == "ventilation" ||
-        (modes?.let { it and 4 != 0 } ?: (board in FAN_BOARDS))
+    /** The heater itself lists fan only. */
+    private fun ventOffered(): Boolean = modes?.let { it and 4 != 0 } ?: (board in FAN_BOARDS)
+
+    private fun ventSupported(): Boolean = allowVentilation || state.mode == "ventilation" || ventOffered()
 
     private fun boostSupported(): Boolean = modes?.let { it and 8 != 0 } ?: (board in BOOST_BOARDS)
 
@@ -272,6 +274,9 @@ class CbffProtocol(
         return p
     }
 
+    // A previously observed mode may still be displayed after it has been excluded.
+    override fun supportsProgrammes(): Boolean = metadata && (modes?.and(1) ?: 1) != 0
+
     override fun capabilities(): Capabilities {
         val st = state.settings
         val inF = state.tempUnit == "F"            // offsets and differences are in the heater's own unit
@@ -331,7 +336,7 @@ class CbffProtocol(
 
     private fun timer(t: ByteArray): Timer {
         val byTimes = t.u(0) and BY_TIMES != 0
-        val mode = if (t.size == 8) TIMER_MODES[t.u(6)] else null
+        val mode = if (t.size == 8 && t.u(6) !in setOf(0, 255)) TIMER_MODES[t.u(6)] ?: "other" else null
         return Timer(t.u(0) and 1 != 0, if (t.u(1) == EVERY_DAY) 127 else if (t.u(1) in ONCE) 0 else t.u(1) and 127,
             (t.u(2) * 60 + t.u(3)) % 1440, off = if (byTimes) (t.u(4) * 60 + t.u(5)) % 1440 else 0,
             minutes = if (byTimes) null else t.u16le(4), repeat = t.u(1) !in ONCE,
@@ -341,22 +346,25 @@ class CbffProtocol(
     private fun timerSpec(): TimerSpec? {
         if (timerSlots.isEmpty()) return null
         val modes = (if (timerKind == 1) emptyList() else listOf("level", "temperature")) +
-            (if (timerKind != 1 && timerSlots.size > 1) listOfNotNull("ventilation".takeIf { ventSupported() },
+            (if (timerKind != 1 && timerSlots.size > 1) listOfNotNull("ventilation".takeIf { ventOffered() },     // trying it by hand gives no right to a timer
                 "boost".takeIf { boostSupported() }) else emptyList())
+        val kept = (state.timers.orEmpty().mapNotNull { it.mode }.toSet() - modes.toSet()).sorted()
         return TimerSpec(timerSlots.size, fixed = true, chooseDays = timerSlots.size > 1,
             runTime = timerSlots.none { it.u(0) and BY_TIMES != 0 },
-            modes = (modes + state.timers.orEmpty().mapNotNull { it.mode }).distinct(),
+            modes = modes + kept, kept = kept,
             minuteStep = if (fineTimers) 5 else 1, runStep = if (fineTimers) 10 else 30)
     }
 
     override fun cmdTimers(items: List<Timer>): List<ByteArray> {
         val wanted = checkTimers(items)
+        val kept = timerSpec()?.kept.orEmpty()
         val inF = state.tempUnit == "F"
         val (lo, hi) = tempRange().let { (a, b) -> if (inF) cToF(a.toDouble()) to cToF(b.toDouble()) else a to b }
         val frames = mutableListOf<ByteArray>()
         for ((i, item) in wanted.withIndex()) {
             val old = timerSlots[i]
             if (item == timer(old)) continue
+            require(item.mode !in kept || item.mode == timer(old).mode) { "That mode can only be kept by a timer that already has it." }
             val t = if (item.mode == "boost") item.copy(value = BOOST_PARAM) else item
             val top = when (t.mode) { "temperature", "smart" -> lo to hi; "level", "ventilation" -> 1 to maxLevel; else -> null }
             require(top == null || (t.value ?: 0) in top.first..top.second) {
@@ -367,7 +375,7 @@ class CbffProtocol(
             val body = mutableListOf(timerKind shl 4 or wanted.size)
             if (wanted.size > 1) body += i
             body += listOf(if (t.enabled) 1 else 0, week, t.on / 60, t.on % 60) + end
-            if (timerKind != 1) body += t.mode?.let { listOf(TIMER_CODES.getValue(it), t.value ?: 0) } ?: listOf(255, 255)
+            if (timerKind != 1) body += t.mode?.let { listOf((TIMER_CODES[it] ?: old.u(6)), t.value ?: 0) } ?: listOf(255, 255)
             frames += out(buildFeaa(0x02, 0x02, ByteArray(body.size) { body[it].toByte() }))
         }
         return cmdSetting("sync_clock", 0) + frames + readTimers()

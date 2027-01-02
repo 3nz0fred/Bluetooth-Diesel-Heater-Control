@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 /** HeaterCC and FDIK have one button for start and stop, so a second Stop must never start the heater (twin of test_one_button_stop.py). */
-class OneButtonStopTest {
+class RepeatedStopTest {
     /** Heating, and obeys every press. [mute]: its readings no longer arrive. [lose]: presses that never reach it. */
     private class OneButton(scope: CoroutineScope, val fdik: Boolean) : FakeTransport(scope) {
         var on = true

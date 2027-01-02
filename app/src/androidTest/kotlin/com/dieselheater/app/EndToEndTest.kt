@@ -118,6 +118,71 @@ class EndToEndTest {
     }
 
     @Test
+    fun old_stop_buttons_cannot_control_new_demo_session() {
+        fun startAndReadButtons(): Map<String, android.app.PendingIntent> {
+            assertTrue(vm.snapshot.value.demo)
+            assertTrue(runBlocking { vm.withController { it.power(true) } }.ok)
+            waitFor("demo heating with Stop actions", 60_000) {
+                phase() == "running" && ongoingActions().containsAll(listOf("Stop", "Emergency stop"))
+            }
+            return checkNotNull(ongoing()).notification.actions.associate {
+                it.title.toString() to it.actionIntent
+            }
+        }
+        val first = startAndReadButtons()
+        assertFalse("a notification must never offer ignition", "Start" in first)
+        first.getValue("Stop").send()
+        waitFor("current Stop to finish", 120_000) { phase() == "standby" }
+        runBlocking { vm.disconnectNow() }
+        waitFor("old notification to go") { !ongoingPresent() }
+        runBlocking { vm.startDemoNow() }
+        rule.waitUntil(30_000) { vm.snapshot.value.let { it.link == "connected" && it.fresh } }
+        val second = startAndReadButtons()
+        for (label in listOf("Stop", "Emergency stop")) {
+            assertFalse(first.getValue(label) == second.getValue(label))
+            first.getValue(label).send()
+            waitFor("refusal for old $label") {
+                app.getSystemService(NotificationManager::class.java).activeNotifications.any {
+                    it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ==
+                        "$label didn't go through"
+                }
+            }
+            assertEquals("running", phase())
+            assertTrue(vm.snapshot.value.program?.emergency == null)
+        }
+        second.getValue("Emergency stop").send()
+        waitFor("current Emergency stop", 30_000) { vm.snapshot.value.program?.emergency == "confirmed" }
+    }
+
+    @Test
+    fun stale_notification_cannot_disconnect_new_session() {
+        val shortcuts = app.getSystemService(android.content.pm.ShortcutManager::class.java)
+        assertTrue(shortcuts.manifestShortcuts.isEmpty() && shortcuts.dynamicShortcuts.isEmpty())
+        fun disconnectButton() = ongoing()?.notification?.actions
+            ?.firstOrNull { it.title.toString() == "Disconnect" }?.actionIntent
+        waitFor("initial Disconnect action") { disconnectButton() != null }
+        val old = checkNotNull(disconnectButton())
+        runBlocking { vm.disconnectNow() }
+        waitFor("old notification to go") { !ongoingPresent() }
+        runBlocking { vm.startDemoNow() }
+        waitFor("new Disconnect action", 30_000) {
+            vm.snapshot.value.link == "connected" && vm.snapshot.value.fresh && disconnectButton() != null
+        }
+        val current = checkNotNull(disconnectButton())
+        assertFalse("each session has its own pending intent", old == current)
+        old.send()
+        waitFor("stale notification refusal") {
+            app.getSystemService(NotificationManager::class.java).activeNotifications.any {
+                it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() ==
+                    "Disconnect didn't go through"
+            }
+        }
+        assertEquals("connected", vm.snapshot.value.link)
+        current.send()
+        waitFor("current notification disconnect") { vm.snapshot.value.link == "idle" && !ongoingPresent() }
+    }
+
+    @Test
     fun launcher_icon_is_adaptive_with_a_themed_layer() {
         val info = app.packageManager.getApplicationInfo(app.packageName, 0)
         assertTrue("the app declares a launcher icon", info.icon != 0)

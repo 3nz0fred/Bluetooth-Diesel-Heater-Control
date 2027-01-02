@@ -1,5 +1,8 @@
 package com.dieselheater.app.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,7 +98,7 @@ fun DashboardScreen(vm: HeaterViewModel, twoPane: Boolean) {
 @Composable
 internal fun DashboardHeader(vm: HeaterViewModel, snap: Snapshot) {
     val ctx = LocalContext.current
-    var confirmDisconnect by rememberSaveable { mutableStateOf<String?>(null) }
+    var confirmDisconnect by rememberSaveable(snap.device?.address) { mutableStateOf<String?>(null) }
     val t = LocalHeaterTokens.current
     val corners = LocalCornerInsets.current
     val name = snap.device?.name ?: "Heater"
@@ -103,6 +106,14 @@ internal fun DashboardHeader(vm: HeaterViewModel, snap: Snapshot) {
         snap.link == "reconnecting" -> "Out of range · reconnecting"
         snap.stale -> "No reply for ${Math.round(snap.statusAge ?: 0.0)} s"
         else -> if (snap.demo) "Demo heater · connected" else "Connected · " + (snap.familyLabel ?: "Unknown protocol")
+    }
+    BoxWithConstraints {
+    val tight = maxWidth / LocalDensity.current.fontScale < 260.dp          // large text: Disconnect goes under the name, which keeps the width
+    val disconnect: @Composable () -> Unit = {
+        LinkText("Disconnect", {
+            val warn = disconnectWarning(snap)
+            if (warn != null) confirmDisconnect = warn else vm.disconnect()
+        })
     }
     Row(
         Modifier.fillMaxWidth().absolutePadding(left = 16.dp + corners.topLeft, right = 16.dp + corners.topRight, top = 6.dp, bottom = 6.dp),
@@ -113,7 +124,7 @@ internal fun DashboardHeader(vm: HeaterViewModel, snap: Snapshot) {
             Text(
                 name,
                 style = TextStyle(color = t.text, fontFamily = t.fonts.body, fontWeight = FontWeight.Bold, fontSize = 15.sp),
-                maxLines = 1,
+                maxLines = if (tight) 2 else 1, overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 val dot = if (snap.live) t.ok else t.dangerText
@@ -121,17 +132,16 @@ internal fun DashboardHeader(vm: HeaterViewModel, snap: Snapshot) {
                     drawCircle(dot.copy(alpha = 0.3f), radius = size.minDimension)
                     drawCircle(dot)
                 }
-                Text(link, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp), maxLines = 1)
+                Text(link, style = TextStyle(color = t.muted, fontFamily = t.fonts.body, fontSize = 12.sp), maxLines = if (tight) 2 else 1, overflow = TextOverflow.Ellipsis)
             }
+            if (tight) disconnect()
         }
-        LinkText("Disconnect", {
-            val warn = disconnectWarning(snap)
-            if (warn != null) confirmDisconnect = warn else vm.disconnect()
-        })
+        if (!tight) disconnect()
         if (snap.controlsLocked == null) EStopButton({
             Haptics.strongBuzz(ctx)
             vm.emergencyStop()
         })
+    }
     }
     confirmDisconnect?.let { question ->
         AlertDialog(
